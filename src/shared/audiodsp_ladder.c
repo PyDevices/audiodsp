@@ -274,9 +274,17 @@ void audiodsp_ladder_reset(audiodsp_ladder_state_t *state) {
     audiodsp_ladder_state_init(state);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+#define LADDER_INLINE static inline __attribute__((always_inline))
+#else
+#define LADDER_INLINE static inline
+#endif
+
 // Solve y + a*sat(y) = c for y. See the file header for why this is a solve
-// and not a delay, and why it converges.
-static float ladder_solve(const audiodsp_ladder_coeffs_t *coeffs, float c,
+// and not a delay, and why it converges. Inline: called, it cost a call and
+// a spill of every float the sample loop holds in caller-saved registers,
+// twice a sample at 2x oversampling.
+LADDER_INLINE float ladder_solve(const audiodsp_ladder_coeffs_t *coeffs, float c,
     float seed) {
     const float saturated = coeffs->loop_gain * (2.0f / 3.0f);
     // Where the saturator is clamped the equation is linear, so these two
@@ -314,12 +322,6 @@ typedef struct {
     float previous_last;
     float previous_input;
 } ladder_lane_t;
-
-#if defined(__GNUC__) || defined(__clang__)
-#define LADDER_INLINE static inline __attribute__((always_inline))
-#else
-#define LADDER_INLINE static inline
-#endif
 
 LADDER_INLINE void lane_load(ladder_lane_t *lane,
     const audiodsp_ladder_state_t *state, uint32_t channel) {

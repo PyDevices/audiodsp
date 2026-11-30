@@ -264,7 +264,13 @@ static void sync_reset(audiodsp_oscillator_state_t *state, float *next,
     }
 }
 
-static int16_t to_s16(float value) {
+// Inline: called, as the compiler chose to, it was a call a sample.
+#if defined(__GNUC__) || defined(__clang__)
+static inline __attribute__((always_inline))
+#else
+static inline
+#endif
+int16_t to_s16(float value) {
     if (value > 32767.0f) {
         return 32767;
     }
@@ -433,6 +439,72 @@ static void pitched_sine(
     state->phase = phase;
 }
 
+// A mono saw with its pitch, its pulse width or both patched in: every synth
+// voice's oscillator. The loop below, sample for sample, with what a saw never
+// reads left out and what it carries from sample to sample kept in locals
+// rather than written back through the state every frame. The pulse's
+// high/low state still moves as it would, since the pulse width input can
+// move it, so a waveform switched on later starts from the same place.
+AUDIODSP_GRAPH_HOT
+static void patched_saw(
+    const audiodsp_oscillator_config_t *config,
+    audiodsp_oscillator_state_t *state, int16_t *out, uint32_t frames,
+    const int16_t *pitch, uint32_t pitch_stride, const int16_t *pwm,
+    uint32_t pwm_stride) {
+    const float gain = config->gain;
+    float phase = state->phase;
+    uint8_t high = state->pulse_high;
+    float saw = state->pending[SAW];
+    for (uint32_t frame = 0; frame < frames; ++frame) {
+        float dt = config->base_dt;
+        if (pitch != NULL) {
+            const int32_t value = pitch[frame * pitch_stride];
+            if (value != state->pitch_last ||
+                config->pitch_scale != state->pitch_scale) {
+                state->pitch_last = value;
+                state->pitch_scale = config->pitch_scale;
+                state->pitch_ratio = audiodsp_exp2_poly((float)value
+                    * config->pitch_scale);
+            }
+            dt = config->frequency * config->inv_rate * state->pitch_ratio;
+        }
+        dt = clampf(dt, config->dt_min, config->dt_max);
+        float inv_dt = 0.0f;
+        float pw = config->pulse_width;
+        if (pwm != NULL) {
+            pw = clampf(pw + (float)pwm[frame * pwm_stride]
+                * config->pwm_scale, PW_MIN, PW_MAX);
+        }
+        // run_segment() for a saw alone.
+        float next = 0.0f;
+        float end = phase + dt;
+        for (;;) {
+            if (high && end >= pw) {
+                high = 0;
+            }
+            if (end < 1.0f) {
+                break;
+            }
+            end -= 1.0f;
+            const float t = clamp_t(0.0f + end * seg_inv_dt(dt, &inv_dt));
+            blep(&saw, &next, -2.0f, t);
+            high = 1;
+        }
+        phase = end;
+        next += 2.0f * phase - 1.0f;
+        out[frame] = to_s16((0.0f + saw) * gain);
+        saw = next;
+    }
+    if (frames > 0u) {
+        state->pending[SAW] = saw;
+        state->pending[PULSE] = 0.0f;
+        state->pending[TRIANGLE] = 0.0f;
+        state->pending[SINE] = 0.0f;
+    }
+    state->pulse_high = high;
+    state->phase = phase;
+}
+
 AUDIODSP_GRAPH_HOT
 void audiodsp_oscillator_process_s16(
     const audiodsp_oscillator_config_t *config,
@@ -457,6 +529,13 @@ void audiodsp_oscillator_process_s16(
         (channels == 1u || config->waveform[1] == AUDIODSP_OSCILLATOR_SINE) &&
         frames > 0u) {
         pitched_sine(config, state, out, frames, channels, pitch, strides[0]);
+        return;
+    }
+    if (fm == NULL && sync == NULL && channels == 1u &&
+        waves == AUDIODSP_OSCILLATOR_SAW &&
+        config->waveform[0] == AUDIODSP_OSCILLATOR_SAW) {
+        patched_saw(config, state, out, frames, pitch, strides[0], pwm,
+            strides[2]);
         return;
     }
     for (uint32_t frame = 0; frame < frames; ++frame) {
