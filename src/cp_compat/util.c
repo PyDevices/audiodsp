@@ -17,12 +17,12 @@ void raise_deinited_error(void) {
 
 void properties_print_helper(const mp_print_t *print, mp_obj_t self_in, const mp_arg_t *properties, size_t n_properties) {
     const mp_obj_type_t *type = mp_obj_get_type(self_in);
-    mp_printf(print, "%q(", type->name);
+    mp_printf(print, "%q(", (qstr)type->name);
     for (size_t i = 0; i < n_properties; i++) {
         if (i > 0) {
             mp_print_str(print, ", ");
         }
-        mp_printf(print, "%q=", properties[i].qst);
+        mp_printf(print, "%q=", (qstr)properties[i].qst);
         mp_obj_print_helper(print, mp_load_attr(self_in, properties[i].qst), PRINT_REPR);
     }
     mp_print_str(print, ")");
