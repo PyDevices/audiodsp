@@ -1,3 +1,8 @@
+## v0.6.18.dev0 (2026-11-30)
+
+- cp_compat: print qstr names as qstr (#458)
+- audiometer: a spectrum meter's buffers go in PSRAM on a board that has it (#459)
+
 ## v0.6.17 (2026-11-26)
 
 
