@@ -193,26 +193,50 @@ class WaveFile(_AudioSample):
         self._file_owner = file
         self._stream = open(file, "rb") if isinstance(file, (str, bytes)) else file
         self._close_stream = self._stream is not file
+        # The header is read from the start of the file wherever the file
+        # was left, as the native builds seek there first.
+        self._stream.seek(0)
         self._wave = wave.open(self._stream, "rb")
         self.channel_count = self._wave.getnchannels()
         self.sample_rate = self._wave.getframerate()
         self.bits_per_sample = self._wave.getsampwidth() * 8
         self.samples_signed = self.bits_per_sample != 8
-        self._buffer_size = memoryview(buffer).nbytes if buffer is not None else 1024
+        # The native builds split the buffer in two, one half filling while
+        # the other plays, so a block is half of it: 256 bytes when the sample
+        # allocates its own (`src/audiocore/WaveFile.c`, `self->len`).
+        self._block_bytes = memoryview(buffer).nbytes // 2 if buffer is not None else 256
         self._buffer_owner = buffer
         self._deinited = False
+        # Nothing is ready to read until the first reset, as on the native
+        # builds and CircuitPython, which count the bytes left only in
+        # `reset_buffer`. A player resets a sample before its first pull.
+        self._bytes_remaining = 0
 
     def _reset_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
+        if single_channel_output and audio_channel == 1:
+            return
         self._wave.rewind()
+        frame_size = self.channel_count * self.bits_per_sample // 8
+        self._bytes_remaining = self._wave.getnframes() * frame_size
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
-        frame_size = self.channel_count * self.bits_per_sample // 8
-        data = self._wave.readframes(max(1, self._buffer_size // frame_size))
-        if not data:
+        if self._bytes_remaining == 0:
             return GET_BUFFER_DONE, memoryview(b"")
-        result = GET_BUFFER_DONE if self._wave.tell() >= self._wave.getnframes() else GET_BUFFER_MORE_DATA
+        frame_size = self.channel_count * self.bits_per_sample // 8
+        frames = min(self._block_bytes, self._bytes_remaining) // frame_size
+        data = self._wave.readframes(max(1, frames))
+        if not data:
+            self._bytes_remaining = 0
+            return GET_BUFFER_ERROR, memoryview(b"")
+        self._bytes_remaining = max(0, self._bytes_remaining - len(data))
+        if self._bytes_remaining == 0 and len(data) % 4:
+            # The last block is padded to a whole 32-bit word with silence,
+            # as the native builds pad it.
+            silence = b"\x80" if self.bits_per_sample == 8 else b"\x00"
+            data += silence * (4 - len(data) % 4)
+        result = GET_BUFFER_DONE if self._bytes_remaining == 0 else GET_BUFFER_MORE_DATA
         # Two, as `audiocore/WaveFile.h`'s `buffer` / `second_buffer` are.
         return result, self._publish(data, 2)
 

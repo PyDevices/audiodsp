@@ -22,11 +22,9 @@ build without its fix:
 
 Every line is compared with what CircuitPython 11.0.0-alpha.1 prints for the
 same script, which is EXPECTED below, and the oracle passes it too.
-MicroPython and CircuitPython only. The CPython package reads WAV files
-through the standard library in its own block sizes, so the release job's run
-of every probe under CPython finds this one standing aside, and CI runs it on
-the MicroPython build and requires the PASS line. The cut MP3 is checked on
-CPython by tests/test_cpython_audiomp3.py.
+CI runs it on the MicroPython build and requires the PASS line, and the
+release job runs it under CPython, whose WaveFile reads the same blocks. A
+build without `audiomp3` checks the WaveFile lines alone.
 """
 
 import os
@@ -34,15 +32,11 @@ import sys
 
 import audiocore
 
-if sys.implementation.name == "cpython":
-    print("CP11 FILES SKIPPED: CPython reads WAV files its own way")
-    sys.exit(0)
 
 try:
     import audiomp3
 except ImportError:
-    print("CP11 FILES SKIPPED: no audiomp3 here")
-    sys.exit(0)
+    audiomp3 = None
 
 EXPECTED = (
     "wav8_5 0 0 8 10 11 12 13 14 80 80 80",
@@ -121,25 +115,30 @@ try:
         refused("wav_buffer_8",
                 lambda: audiocore.WaveFile(handle, bytearray(8)))
 
-    with open(FIXTURE, "rb") as handle:
-        whole = handle.read()
-    # Two thirds of the file and then some, so the cut falls inside a frame.
-    with open(MP3, "wb") as handle:
-        handle.write(whole[:len(whole) * 2 // 3 + 77])
-    with open(MP3, "rb") as handle:
-        decoder = audiomp3.MP3Decoder(handle)
-        # Only how each lap ends is compared, not its bytes: this port clears
-        # the decoder's state on a rewind and 11.0.0-alpha.1 does not yet
-        # (docs/dev/upstream-and-parity.md), so the second laps differ by design.
-        for lap in (1, 2):
-            buffers = 0
-            while True:
-                result, view = audiocore.get_buffer(decoder)
-                buffers += 1
-                if result != 1:
-                    break
-            emit("mp3_cut lap", lap, "result", result, "buffers", buffers)
-            audiocore.reset_buffer(decoder)
+    if audiomp3 is None:
+        print("(no audiomp3 here: the MP3 lines are not checked)")
+        EXPECTED = tuple(line for line in EXPECTED if not line.startswith("mp3_"))
+    else:
+        with open(FIXTURE, "rb") as handle:
+            whole = handle.read()
+        # Two thirds of the file and then some, so the cut falls inside a frame.
+        with open(MP3, "wb") as handle:
+            handle.write(whole[:len(whole) * 2 // 3 + 77])
+        with open(MP3, "rb") as handle:
+            decoder = audiomp3.MP3Decoder(handle)
+            # Only how each lap ends is compared, not its bytes: this port
+            # clears the decoder's state on a rewind and 11.0.0-alpha.1 does
+            # not yet (docs/dev/upstream-and-parity.md), so the second laps
+            # differ by design.
+            for lap in (1, 2):
+                buffers = 0
+                while True:
+                    result, view = audiocore.get_buffer(decoder)
+                    buffers += 1
+                    if result != 1:
+                        break
+                emit("mp3_cut lap", lap, "result", result, "buffers", buffers)
+                audiocore.reset_buffer(decoder)
 finally:
     for name in (WAV, MP3):
         try:
