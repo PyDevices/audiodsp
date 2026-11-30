@@ -67,6 +67,7 @@ struct audiodsp_meter {
     float *win_hi, *win_lo;
     float *lin, *scratch, *spec, *pw;
     float *tab_hi, *tab_lo;
+    bool hooked;                            // the buffers came from the port's mem_alloc
     audiodsp_rfft_t fft_hi, fft_lo;
     float norm_hi, norm_lo;
     biquad_t lp[NSEC];
@@ -186,21 +187,47 @@ static void meter_hann(float *w, int n, float *norm) {
     *norm = (float)(2.0 / (n * s2));
 }
 
+// The buffers (about 38 KB) go where the port puts a decoder's state
+// (shared/audiodsp_port.h, "memory for a decoder"): PSRAM on a board that has
+// it, which leaves internal RAM to Wi-Fi and DMA. The meter only runs on the
+// thread that reads it, so the slower memory costs it nothing.
+static float *meter_alloc(const audiodsp_meter_t *m, size_t floats) {
+    const size_t n = floats * sizeof(float);
+    float *p = m->hooked ? audiodsp_port()->mem_alloc(n) : malloc(n);
+    if (p != NULL) {
+        memset(p, 0, n);
+    }
+    return p;
+}
+
+static void meter_release(const audiodsp_meter_t *m, float *p) {
+    if (p == NULL) {
+        return;
+    }
+    if (m->hooked) {
+        audiodsp_port()->mem_free(p);
+    } else {
+        free(p);
+    }
+}
+
 audiodsp_meter_t *audiodsp_meter_new(void) {
     audiodsp_meter_t *m = calloc(1, sizeof(audiodsp_meter_t));
     if (m == NULL) {
         return NULL;
     }
-    m->hi_ring = calloc(HI_N, sizeof(float));
-    m->lo_ring = calloc(LO_N, sizeof(float));
-    m->win_hi = malloc(HI_N * sizeof(float));
-    m->win_lo = malloc(LO_N * sizeof(float));
-    m->lin = malloc(HI_N * sizeof(float));
-    m->scratch = malloc(HI_N * sizeof(float));
-    m->spec = malloc((HI_N + 2) * sizeof(float));
-    m->pw = malloc(HI_N / 2 * sizeof(float));
-    m->tab_hi = malloc(audiodsp_rfft_table_floats(HI_N) * sizeof(float));
-    m->tab_lo = malloc(audiodsp_rfft_table_floats(LO_N) * sizeof(float));
+    const audiodsp_port_ops_t *port = audiodsp_port();
+    m->hooked = port->mem_alloc != NULL && port->mem_free != NULL;
+    m->hi_ring = meter_alloc(m, HI_N);
+    m->lo_ring = meter_alloc(m, LO_N);
+    m->win_hi = meter_alloc(m, HI_N);
+    m->win_lo = meter_alloc(m, LO_N);
+    m->lin = meter_alloc(m, HI_N);
+    m->scratch = meter_alloc(m, HI_N);
+    m->spec = meter_alloc(m, HI_N + 2);
+    m->pw = meter_alloc(m, HI_N / 2);
+    m->tab_hi = meter_alloc(m, audiodsp_rfft_table_floats(HI_N));
+    m->tab_lo = meter_alloc(m, audiodsp_rfft_table_floats(LO_N));
     if (!m->hi_ring || !m->lo_ring || !m->win_hi || !m->win_lo || !m->lin || !m->scratch
         || !m->spec || !m->pw || !m->tab_hi || !m->tab_lo) {
         audiodsp_meter_free(m);
@@ -218,8 +245,10 @@ void audiodsp_meter_free(audiodsp_meter_t *m) {
     if (m == NULL) {
         return;
     }
-    free(m->hi_ring), free(m->lo_ring), free(m->win_hi), free(m->win_lo), free(m->lin);
-    free(m->scratch), free(m->spec), free(m->pw), free(m->tab_hi), free(m->tab_lo);
+    meter_release(m, m->hi_ring), meter_release(m, m->lo_ring), meter_release(m, m->win_hi);
+    meter_release(m, m->win_lo), meter_release(m, m->lin), meter_release(m, m->scratch);
+    meter_release(m, m->spec), meter_release(m, m->pw), meter_release(m, m->tab_hi);
+    meter_release(m, m->tab_lo);
     free(m);
 }
 
