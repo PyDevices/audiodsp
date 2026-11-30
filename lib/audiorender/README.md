@@ -26,8 +26,8 @@ the one thing that fails, on numpy.
 
 The quick start below also renders through `audioinstruments` voices; that
 package lives in
-[audiocomponents](https://github.com/PyDevices/audiocomponents#installation)
-now and installs from there.
+[audioinstruments](https://github.com/PyDevices/audioinstruments#readme)
+and installs from there.
 
 ## Quick start
 
