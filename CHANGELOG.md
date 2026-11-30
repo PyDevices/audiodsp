@@ -1,3 +1,8 @@
+## v0.6.18.dev2 (2026-11-30)
+
+- audiooscillator, audioladder: a synth voice costs a tenth less on a board, same samples (#467)
+- gitignore: comment wording (#466)
+
 ## v0.6.18.dev1 (2026-11-30)
 
 - audiocore: WaveFile on CPython reads the blocks a board reads (#464)
