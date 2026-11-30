@@ -31,5 +31,5 @@ int cp_enum_value(const mp_obj_type_t *type, mp_obj_t obj, qstr arg_name) {
 void cp_enum_obj_print_helper(uint16_t module, const mp_print_t *print, mp_obj_t self_in, mp_print_kind_t kind) {
     (void)kind;
     cp_enum_obj_t *self = MP_OBJ_TO_PTR(self_in);
-    mp_printf(print, "%q.%q.%q", module, self->base.type->name, self->name);
+    mp_printf(print, "%q.%q.%q", (qstr)module, (qstr)self->base.type->name, (qstr)(uint16_t)self->name);
 }
