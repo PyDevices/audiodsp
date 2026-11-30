@@ -49,8 +49,8 @@ packages = ["audiorender", "audiodsp_util"]
 # audiorender and audiodsp_util are the pure-Python packages this wheel
 # carries. The instrument and effect libraries (audioinstruments,
 # audioeffects) are not in this repository any more: they are developed and
-# published from https://github.com/PyDevices/audiocomponents as their own
-# distributions, each depending on omnipython-audiodsp.
+# published from https://github.com/PyDevices/audioinstruments and
+# https://github.com/PyDevices/audioeffects as their own distributions, each depending on omnipython-audiodsp.
 #
 # audiodsp_util is `struct` and two functions, and it is here rather than
 # beside the wrappers because it is the one pure-Python thing in this

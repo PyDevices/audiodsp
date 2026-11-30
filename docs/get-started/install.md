@@ -37,9 +37,10 @@ python -m pip install "omnipython-audiodsp[render]"
 
 The instrument and effect libraries, `audioinstruments` and `audioeffects`,
 are not part of this distribution. They live in the
-[audiocomponents](https://github.com/PyDevices/audiocomponents) repository
-as their own packages, each depending on `omnipython-audiodsp`; see that
-repository for how to install them.
+[audioinstruments](https://github.com/PyDevices/audioinstruments) and
+[audioeffects](https://github.com/PyDevices/audioeffects) repositories as
+their own packages, each depending on `omnipython-audiodsp`; see each
+repository for how to install it.
 
 To render on several threads, see
 [Render on several threads](../guides/run-the-audio-pump.md#render-on-several-threads).

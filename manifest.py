@@ -21,8 +21,8 @@ There is no Python to freeze:
   ships in the wheel and stops there.
 - The instrument and effect libraries (``audioinstruments``,
   ``audioeffects``) no longer live in this repository. They are developed
-  and published from https://github.com/PyDevices/audiocomponents and reach
-  boards by MIP from there. The opt-in ``AUDIODSP_FREEZE_LIBS`` switch that
+  and published from https://github.com/PyDevices/audioinstruments and
+  https://github.com/PyDevices/audioeffects and reach boards by MIP from there. The opt-in ``AUDIODSP_FREEZE_LIBS`` switch that
   used to freeze this repository's copies went with them; a frozen copy
   would shadow the mip-installed one, and what is running would stop being
   what was published - the trap ``omnipython``'s own manifest refuses to walk
