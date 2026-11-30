@@ -349,10 +349,10 @@ PROBES = (
     # CircuitPython's own modules, so held to CircuitPython's bytes.
     ("cp11_fixes_probe.py", "synthio", {}, None),
     # The file-backed half (WaveFile's pad and buffer length, an MP3 cut off
-    # mid-frame) is cp11_files_probe.py. It cannot be compared here: CPython
-    # reads WAV files through the standard library in its own block sizes,
-    # which leaves one interpreter in CI. It checks itself against
-    # CircuitPython's answers instead, in clean-build.yml.
+    # mid-frame) is cp11_files_probe.py. It checks itself against
+    # CircuitPython's answers instead of being compared here: on MicroPython
+    # in clean-build.yml, and on CPython in the release job's run of every
+    # probe.
     #
     # audiomp3: CPython compiles the same Helix decoder, so an MP3's two laps
     # come out the same on both. CircuitPython keeps the decoder's state

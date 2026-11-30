@@ -76,11 +76,18 @@ class WaveFile:
     plays. Uncompressed PCM of 16 bits or fewer, mono or stereo, is
     supported: 8-bit samples are unsigned and 16-bit samples are signed.
 
+    A new `WaveFile` has nothing to read until it is rewound. A player or a
+    mixer voice does that when it starts the sample; to read one yourself
+    with `get_buffer`, call `reset_buffer` first. Each block is half the
+    buffer, 256 bytes when the sample allocates its own, and the last block
+    is padded with silence to a multiple of 4 bytes.
+
     Args:
         file: A path, or a binary file object opened for reading.
         buffer: A writable buffer, 8 to 1024 bytes and a multiple of 8, to
-            read blocks into. Leave it out to let the sample allocate its
-            own.
+            read blocks into. The sample reads into one half while the other
+            plays. Leave it out to let the sample allocate its own, 512
+            bytes.
 
     Raises:
         ValueError: The file is not a supported WAV file, or the buffer is
@@ -125,7 +132,9 @@ def get_buffer(
         ``(status, block)``. ``status`` is 0 when this was the last block, 1
         when more follow and 2 on an error; ``block`` is a copy of the audio
         as a byte `memoryview`, and None when the status is 2. Its length is
-        in bytes, whatever the sample width.
+        in bytes, whatever the sample width. A sample that has nothing left,
+        such as a `WaveFile` not yet rewound with `reset_buffer`, gives
+        ``(0, block)`` with an empty block.
 
     Raises:
         TypeError: ``sample`` is not an audio sample.
