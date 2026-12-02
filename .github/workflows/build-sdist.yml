@@ -1,0 +1,121 @@
+name: Build sdist
+
+# The source distribution PyPI offers where no wheel fits: macOS on Intel,
+# musl Linux, 32-bit Windows, a CPython the wheels don't cover. setup.py
+# fetches the MP3 decoder, picotts and its voice into .deps/ when it builds
+# the sdist, and MANIFEST.in carries them, so pip builds it without git or a
+# network. This workflow proves that before the sdist goes anywhere: it builds
+# a wheel from the sdist with networking off, installs it and runs the tests
+# of the two fetched modules.
+#
+# The publish workflow calls it for every release; a pull request that
+# touches the packaging runs it too.
+
+on:
+  workflow_call:
+    inputs:
+      release-ref:
+        description: The tag or ref to build
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - setup.py
+      - MANIFEST.in
+      - pyproject.toml
+      - DEPENDENCIES.lock
+      - patches/**
+      - .github/workflows/build-sdist.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release-ref || github.ref }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Build the sdist
+        run: |
+          python -m pip install --disable-pip-version-check build packaging twine
+          python -m build --sdist --outdir sdist
+
+      - name: Check its name, version, contents and size
+        run: |
+          python - <<'PY'
+          import tarfile
+          from pathlib import Path
+          from packaging.utils import parse_sdist_filename
+
+          sdists = sorted(Path("sdist").iterdir())
+          if len(sdists) != 1 or not sdists[0].name.endswith(".tar.gz"):
+              raise SystemExit(f"expected one .tar.gz, found {[p.name for p in sdists]}")
+          sdist = sdists[0]
+          name, version = parse_sdist_filename(sdist.name)
+          expected = Path("VERSION").read_text().strip()
+          if name != "omnipython-audiodsp" or str(version) != expected:
+              raise SystemExit(f"unexpected sdist identity: {sdist.name} (VERSION says {expected})")
+          # PyPI refuses a file over 100 MB unless the project's limit is raised.
+          size = sdist.stat().st_size
+          if size > 100 * 1024 * 1024:
+              raise SystemExit(f"{sdist.name} is {size} bytes, over PyPI's 100 MB file limit")
+          root = sdist.name.removesuffix(".tar.gz")
+          with tarfile.open(sdist) as tar:
+              members = set(tar.getnames())
+          for path in (
+              ".deps/mp3/src/mp3dec.c",
+              ".deps/picotts/modules/picotts/src/cpython/_picotts.c",
+              ".deps/picotts/modules/picotts/py/picotts.py",
+              ".deps/picotts_voice/en_US_ta.bin",
+              ".deps/picotts_voice/en_US_lh0_sg.bin",
+          ):
+              if f"{root}/{path}" not in members:
+                  raise SystemExit(f"{sdist.name} lacks {path}")
+          print(f"{sdist.name}: {size} bytes, {len(members)} members")
+          PY
+          python -m twine check sdist/*
+
+      - name: Build a wheel from it with networking off
+        run: |
+          python -m pip download --disable-pip-version-check --dest wheelhouse "setuptools>=77"
+          python=$(command -v python)
+          # A network namespace with only loopback. The first command proves
+          # the network is really gone; pip then builds in its own isolated
+          # environment from the local setuptools wheel alone.
+          sudo unshare --net -- sudo -u "$USER" -- "$python" -c "
+          import socket
+          try:
+              socket.create_connection(('pypi.org', 443), timeout=5)
+          except OSError as error:
+              print('network is off:', error)
+          else:
+              raise SystemExit('the network is still reachable')
+          "
+          sudo unshare --net -- sudo -u "$USER" -- "$python" -m pip wheel \
+            --disable-pip-version-check --no-cache-dir --no-index \
+            --find-links wheelhouse --wheel-dir built sdist/*.tar.gz
+
+      - name: Test the fetched modules from that wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --disable-pip-version-check --no-index built/*.whl
+          # From outside the checkout, so the tests import the installed wheel.
+          cd "$RUNNER_TEMP"
+          for test in test_cpython_audiomp3.py test_cpython_picotts.py; do
+            "$RUNNER_TEMP/venv/bin/python" -m unittest discover -v -s "$GITHUB_WORKSPACE/tests" -p "$test"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist-omnipython-audiodsp
+          path: sdist/*.tar.gz
+          if-no-files-found: error

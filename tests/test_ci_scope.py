@@ -38,6 +38,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.jobs(".github/workflows/clean-build.yml"), {"build"})
         self.assertEqual(self.jobs(".github/workflows/lint.yml"), {"lint"})
         self.assertEqual(self.jobs(".github/workflows/prepare-release.yml"), set())
+        self.assertEqual(self.jobs(".github/workflows/build-sdist.yml"), set())
 
     def test_a_stub_reaches_the_tests_the_wheel_and_the_interpreter_build(self):
         # The comparison with the MicroPython module runs only in the build.
