@@ -1,3 +1,7 @@
+## v0.6.18 (2026-12-02)
+
+- Releases: an sdist on PyPI beside the wheels (#473)
+
 ## v0.6.18.dev3 (2026-12-02)
 
 - picotts: text to speech in the wheel, voice included (#470)
