@@ -5,9 +5,9 @@ audio pump holding up under live use such as a stompbox or a stage rig.
 
 ## Later
 
-- An RP2 pump driver: the pump on the second core with an I2S (PIO) sink, so
-  RP2 boards get the same off-thread audio as ESP32. See
-  [docs/how-it-works/pump-ports.md](docs/how-it-works/pump-ports.md) for how a port plugs in.
+- An RP2 pump driver: the pump on the RP2040's or RP2350's second core with a
+  PIO I2S sink, so a Pico and an I2S DAC board such as Waveshare's Pico-Audio get
+  the same off-thread audio as an ESP32 ([how a port plugs in](docs/how-it-works/pump-ports.md)).
 - An LC3 codec module beside `audiomp3`, frame by frame: encode PCM to one
   frame, decode a frame (or a lost one) to PCM. Leaves room for LE Audio later.
 - `audiopump.DriftResampler` converting down as well as up, with its filter's
