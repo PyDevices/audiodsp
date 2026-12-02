@@ -1,3 +1,8 @@
+## v0.6.18.dev3 (2026-12-02)
+
+- picotts: text to speech in the wheel, voice included (#470)
+- ROADMAP: planned work for audiodsp (#469)
+
 ## v0.6.18.dev2 (2026-11-30)
 
 - audiooscillator, audioladder: a synth voice costs a tenth less on a board, same samples (#467)
