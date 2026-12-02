@@ -29,6 +29,7 @@
 #include <alloca.h>
 #endif
 
+#include "shared/audiodsp_c_heap.h"
 #include "shared/audiodsp_port.h"
 #include "shared/audiodsp_vorbis.h"
 #include "shared/audiodsp_tremor_names.h"

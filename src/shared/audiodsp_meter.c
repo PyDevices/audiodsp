@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "shared/audiodsp_c_heap.h"
 #include "shared/audiodsp_fft.h"
 #include "shared/audiodsp_hot.h"
 #include "shared/audiodsp_meter.h"

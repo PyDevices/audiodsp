@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "shared/audiodsp_c_heap.h"
 #include "shared/audiodsp_microfrontend_names.h"
 
 #if defined(_MSC_VER)
