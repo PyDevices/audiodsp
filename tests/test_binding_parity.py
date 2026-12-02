@@ -187,8 +187,9 @@ class TheCircuitPythonRingIsThePumpsRing(unittest.TestCase):
     MicroPython binding is `src/audiopump/audiopump_drift.c`.
 
     It is held here by name rather than through `MODULES`, because the rest of
-    MicroPython's `audiopump` (the pump itself, `Events`, `Tap`) has no
-    CircuitPython counterpart on purpose. `from_usb` is MicroPython's only:
+    MicroPython's `audiopump` (the pump itself, `Events`) has no
+    CircuitPython counterpart on purpose. `Tap` has one binding that both
+    build, `src/audiopump/audiopump_tap.c`, so there is nothing to compare. `from_usb` is MicroPython's only:
     it needs a USB device stack that streams into a C sink, which
     CircuitPython's does not."""
 
@@ -210,14 +211,14 @@ class TheCircuitPythonRingIsThePumpsRing(unittest.TestCase):
         self.assertEqual(micropython["audiopump_driftresampler"],
                          circuitpython["audiopump_driftresampler"])
 
-    def test_the_circuitpython_module_carries_only_the_ring_and_resampler(self):
+    def test_the_circuitpython_module_carries_the_ring_resampler_and_tap(self):
         source = (ROOT / "src" / "circuitpython" / "shared-bindings"
                   / "audiopump" / "__init__.c").read_text()
         table = re.search(r"globals_table\[\]\s*=\s*\{(.*?)\n\};", source, re.DOTALL)
         self.assertIsNotNone(table)
         # The key of each entry, not its value: `__name__`'s value is a qstr too.
         keys = re.findall(r"\{\s*MP_ROM_QSTR\(MP_QSTR_(\w+)\)", table.group(1))
-        self.assertEqual(sorted(keys), ["DriftResampler", "Ring", "__name__"])
+        self.assertEqual(sorted(keys), ["DriftResampler", "Ring", "Tap", "__name__"])
 
     def test_the_circuitpython_build_compiles_it(self):
         glue = (ROOT / "circuitpython.mk").read_text()

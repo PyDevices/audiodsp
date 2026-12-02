@@ -5,9 +5,18 @@
 
 #include <string.h>
 
-#include "cp_compat/context_manager_helpers.h"
 #include "py/runtime.h"
+
+#if AUDIODSP_CIRCUITPYTHON
+// CircuitPython's outputs pull a sample from a background task on the
+// interpreter's own thread, so there is no pump thread to keep out.
+#include "shared/runtime/context_manager_helpers.h"
+#define audiodsp_pump_lock_acquire() ((void)0)
+#define audiodsp_pump_lock_release() ((void)0)
+#else
+#include "cp_compat/context_manager_helpers.h"
 #include "shared/audiodsp_pump_lock.h"
+#endif
 
 static audiofm_patch_obj_t *audiofm_check_patch(mp_obj_t value) {
     if (!mp_obj_is_type(value, &audiofm_patch_type)) {
@@ -339,6 +348,17 @@ static const audiosample_p_t audiofm_synth_proto = {
     .get_buffer = audiofm_synth_get_buffer,
 };
 
+#if AUDIODSP_CIRCUITPYTHON
+// CircuitPython reads and writes the properties itself.
+MP_DEFINE_CONST_OBJ_TYPE(
+    audiofm_synth_type,
+    MP_QSTR_Synth,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, audiofm_synth_make_new,
+    locals_dict, &audiofm_synth_locals,
+    protocol, &audiofm_synth_proto
+    );
+#else
 MP_DEFINE_CONST_OBJ_TYPE(
     audiofm_synth_type,
     MP_QSTR_Synth,
@@ -348,3 +368,4 @@ MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &audiofm_synth_locals,
     protocol, &audiofm_synth_proto
     );
+#endif

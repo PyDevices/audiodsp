@@ -145,21 +145,13 @@ PROBES = (
     ("modal_probe.py", "audiomodal", {}, None),
     ("sampler_probe.py", "audiosampler", {}, None),
     # audiofm renders fixed point from integer inputs, so every interpreter
-    # agrees to the bit. Not built into CircuitPython (circuitpython.mk).
-    ("fm_probe.py", "audiofm",
-     {"circuitpython": "audiofm is not added to CircuitPython"}, None),
+    # agrees to the bit.
+    ("fm_probe.py", "audiofm", {}, None),
     # audiometer reads levels rather than rendering PCM; the bytes it prints
-    # are the comparison. Not built into CircuitPython (circuitpython.mk).
-    ("meter_probe.py", "audiometer",
-     {"circuitpython": "audiometer is not added to CircuitPython (the meter's "
-                       "sources are the sound card's and the pump's, neither of "
-                       "which CircuitPython has)"}, None),
-    # audiofeatures prints feature slices, not PCM. Not built into
-    # CircuitPython either, for the same reason.
-    ("features_probe.py", "audiofeatures",
-     {"circuitpython": "audiofeatures is not added to CircuitPython (its "
-                       "sources are the sound card's and the pump's, neither of "
-                       "which CircuitPython has)"}, None),
+    # are the comparison.
+    ("meter_probe.py", "audiometer", {}, None),
+    # audiofeatures prints feature slices, not PCM.
+    ("features_probe.py", "audiofeatures", {}, None),
     # synthio.Biquad and audiofilters.Filter are CircuitPython's, so they are
     # held to CircuitPython's bytes and NOT to a stored digest -- which is the
     # whole of audiodsp#77: graded against its own capture, this probe reported

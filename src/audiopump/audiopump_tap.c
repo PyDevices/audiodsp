@@ -36,6 +36,19 @@
 
 #include "audiopump/audiopump_tap.h"
 
+#if AUDIODSP_CIRCUITPYTHON
+// CircuitPython has no pump. Its outputs pull a sample themselves, so there
+// the tap is a sample too: play() a source through it, hand the tap to the
+// output, and it copies each block it passes on. The ring and its readers
+// are the same as on MicroPython.
+#include "py/objproperty.h"
+#include "shared-bindings/audiocore/__init__.h"
+#include "shared-module/audiocore/__init__.h"
+#endif
+
+// The block of silence a tap with nothing to play hands out, in frames.
+#define AUDIOPUMP_TAP_SILENCE_FRAMES 256u
+
 #if defined(__GNUC__) || defined(__clang__)
 #define AUDIOPUMP_TAP_LOAD_ACQ(p)     __atomic_load_n((p), __ATOMIC_ACQUIRE)
 #define AUDIOPUMP_TAP_STORE_REL(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
@@ -45,7 +58,12 @@
 #endif
 
 typedef struct {
+    #if AUDIODSP_CIRCUITPYTHON
+    audiosample_base_t base;
+    mp_obj_t source;     // what play() was given; MP_OBJ_NULL plays silence
+    #else
     mp_obj_base_t base;
+    #endif
     uint8_t *buf;
     uint32_t cap;        // a power of two, in bytes
     uint32_t frame;      // bytes per frame, so a read lands on a boundary
@@ -265,15 +283,120 @@ static mp_obj_t audiopump_tap_make_new(const mp_obj_type_t *type,
     self->reads = 0;
     self->torn = 0;
     self->last_read = 0;
+    #if AUDIODSP_CIRCUITPYTHON
+    self->source = MP_OBJ_NULL;
+    self->base.sample_rate = 0;
+    self->base.bits_per_sample = 16;
+    self->base.channel_count = (uint8_t)channels;
+    self->base.samples_signed = 1;
+    self->base.single_buffer = false;
+    self->base.max_buffer_length = AUDIOPUMP_TAP_SILENCE_FRAMES * frame;
+    #endif
     return MP_OBJ_FROM_PTR(self);
 }
+
+#if AUDIODSP_CIRCUITPYTHON
+
+#define AUDIOPUMP_TAP_SILENCE_BYTES (AUDIOPUMP_TAP_SILENCE_FRAMES * 4u)
+static const uint8_t audiopump_tap_silence[AUDIOPUMP_TAP_SILENCE_BYTES];
+
+// play(sample): the source this tap passes on and copies.
+static mp_obj_t audiopump_tap_play(mp_obj_t self_in, mp_obj_t sample) {
+    audiopump_tap_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    audiosample_base_t *source = audiosample_check(sample);
+    if (source->bits_per_sample != 16 || !source->samples_signed ||
+        source->channel_count != self->base.channel_count) {
+        mp_raise_ValueError(MP_ERROR_TEXT(
+            "the tap takes signed 16-bit audio with its own channel_count"));
+    }
+    audiosample_reset_buffer(sample, false, 0);
+    self->base.sample_rate = source->sample_rate;
+    self->base.single_buffer = source->single_buffer;
+    self->base.max_buffer_length = source->max_buffer_length;
+    self->source = sample;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(audiopump_tap_play_obj, audiopump_tap_play);
+
+// stop(): play silence from here on, keeping the output running.
+static mp_obj_t audiopump_tap_stop(mp_obj_t self_in) {
+    audiopump_tap_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    self->source = MP_OBJ_NULL;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(audiopump_tap_stop_obj, audiopump_tap_stop);
+
+static mp_obj_t audiopump_tap_get_playing(mp_obj_t self_in) {
+    audiopump_tap_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    return mp_obj_new_bool(self->source != MP_OBJ_NULL);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(audiopump_tap_get_playing_obj,
+    audiopump_tap_get_playing);
+MP_PROPERTY_GETTER(audiopump_tap_playing_obj,
+    (mp_obj_t)&audiopump_tap_get_playing_obj);
+
+static void audiopump_tap_reset_buffer(mp_obj_t self_in,
+    bool single_channel_output, uint8_t channel) {
+    audiopump_tap_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (self->source != MP_OBJ_NULL) {
+        audiosample_reset_buffer(self->source, single_channel_output, channel);
+    }
+}
+
+// The source's own block, passed on untouched after it is copied in. An
+// output that asks for each channel of a block separately gets it copied
+// once, on channel 0.
+static audioio_get_buffer_result_t AUDIODSP_HOT audiopump_tap_get_buffer(
+    mp_obj_t self_in, bool single_channel_output, uint8_t channel,
+    uint8_t **buffer, uint32_t *buffer_length) {
+    audiopump_tap_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (self->source == MP_OBJ_NULL) {
+        uint32_t length = self->base.max_buffer_length;
+        if (length > sizeof(audiopump_tap_silence)) {
+            length = sizeof(audiopump_tap_silence);
+        }
+        *buffer = (uint8_t *)audiopump_tap_silence;
+        *buffer_length = length - length % self->frame;
+        return GET_BUFFER_MORE_DATA;
+    }
+    audioio_get_buffer_result_t result = audiosample_get_buffer(self->source,
+        single_channel_output, channel, buffer, buffer_length);
+    if (result != GET_BUFFER_ERROR && (!single_channel_output || channel == 0)) {
+        audiopump_tap_write(self_in, *buffer, *buffer_length);
+    }
+    return result;
+}
+
+static const audiosample_p_t audiopump_tap_proto = {
+    MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
+    .reset_buffer = audiopump_tap_reset_buffer,
+    .get_buffer = audiopump_tap_get_buffer,
+};
+
+#endif
 
 static const mp_rom_map_elem_t audiopump_tap_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_readinto), MP_ROM_PTR(&audiopump_tap_readinto_obj) },
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&audiopump_tap_stats_obj) },
+    #if AUDIODSP_CIRCUITPYTHON
+    { MP_ROM_QSTR(MP_QSTR_play), MP_ROM_PTR(&audiopump_tap_play_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&audiopump_tap_stop_obj) },
+    { MP_ROM_QSTR(MP_QSTR_playing), MP_ROM_PTR(&audiopump_tap_playing_obj) },
+    AUDIOSAMPLE_FIELDS,
+    #endif
 };
 static MP_DEFINE_CONST_DICT(audiopump_tap_locals, audiopump_tap_locals_table);
 
+#if AUDIODSP_CIRCUITPYTHON
+MP_DEFINE_CONST_OBJ_TYPE(
+    audiopump_tap_type,
+    MP_QSTR_Tap,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, audiopump_tap_make_new,
+    locals_dict, &audiopump_tap_locals,
+    protocol, &audiopump_tap_proto
+    );
+#else
 MP_DEFINE_CONST_OBJ_TYPE(
     audiopump_tap_type,
     MP_QSTR_Tap,
@@ -281,3 +404,4 @@ MP_DEFINE_CONST_OBJ_TYPE(
     make_new, audiopump_tap_make_new,
     locals_dict, &audiopump_tap_locals
     );
+#endif

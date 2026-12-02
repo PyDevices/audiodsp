@@ -29,3 +29,24 @@ real music barely moves a bar. The window, the filter, the band edges and
 the dB rounding avoid libm, so a desktop and a board read the same bytes for
 the same samples; [`tests/parity/meter_probe.py`](../../tests/parity/meter_probe.py) checks that.
 
+## On CircuitPython
+
+CircuitPython has no pump: its outputs pull a sample themselves. There the
+`audiopump.Tap` is a sample too. Play your source through it and play the tap,
+and the meter reads it in C as it would the pump's:
+
+```python
+import audiobusio, audiometer, audiopump, board
+
+tap = audiopump.Tap(channel_count=1)
+tap.play(synth)
+i2s = audiobusio.I2SOut(board.I2S_BCLK, board.I2S_WCLK, board.I2S_DOUT)
+i2s.play(tap)
+meter = audiometer.Meter(16)
+meter.attach(tap, synth.sample_rate)
+seq, levels, peak, rms = meter.levels()
+```
+
+The source has to be signed 16-bit with the tap's `channel_count`. The tap
+hands its source's blocks on untouched, so it costs one copy a block, and
+`tap.stop()` plays silence without stopping the output.

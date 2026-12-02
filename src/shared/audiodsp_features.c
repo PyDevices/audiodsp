@@ -155,7 +155,8 @@ static bool rs_configure(rs_t *rs, uint32_t rate) {
     rs->L = AUDIODSP_FEATURES_RATE / g;
     rs->M = rate / g;
     double W = (double)RS_ZEROS * rs->M / rs->L;   // the kernel's half-width in input samples
-    rs->J0 = (int)ceil(W);
+    // ceil(), which CircuitPython's RP2040 build has no double version of.
+    rs->J0 = (int)W + ((double)(int)W < W ? 1 : 0);
     rs->T = 2 * rs->J0 + 2;
     rs->cap = rs->T + RS_BLOCK;
     rs->buf = malloc((size_t)rs->cap * sizeof(float));
@@ -455,7 +456,7 @@ static bool features_slice(audiodsp_features_t *f, const int16_t *x, size_t n, s
     }
     int input_shift = 15 - MostSignificantBit32(st->window.max_abs_output_value);
     FftCompute(&st->fft, st->window.output, input_shift);
-    int32_t *energy = (int32_t *)st->fft.output;
+    int32_t *energy = (int32_t *)(void *)st->fft.output;
     FilterbankConvertFftComplexToEnergy(&st->filterbank, st->fft.output, energy);
     FilterbankAccumulateChannels(&st->filterbank, energy);
     uint32_t *scaled = FilterbankSqrt(&st->filterbank, input_shift);

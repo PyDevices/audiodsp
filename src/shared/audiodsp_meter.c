@@ -116,16 +116,43 @@ static double meter_ln(double x) {
     return 2.0 * sum + e * 0.69314718055994530942;
 }
 
+// floor(), for values well inside an int. libm's floor() and ldexp() are
+// not here because CircuitPython's RP2040 build has no double versions of
+// them to link (tests/test_circuitpython_libm.py); these give the same
+// results.
+static int meter_floor(double x) {
+    const int i = (int)x;
+    return (double)i > x ? i - 1 : i;
+}
+
+// x * 2^k, exactly, while the result is a normal double.
+static double meter_scale2(double x, int k) {
+    while (k > 1000) {
+        x *= 0x1p1000;
+        k -= 1000;
+    }
+    while (k < -1000) {
+        x *= 0x1p-1000;
+        k += 1000;
+    }
+    union {
+        uint64_t u;
+        double d;
+    } p;
+    p.u = (uint64_t)(k + 1023) << 52;
+    return x * p.d;
+}
+
 static double meter_exp(double y) {
     const double ln2 = 0.69314718055994530942;
-    const int k = (int)floor(y / ln2 + 0.5);
+    const int k = meter_floor(y / ln2 + 0.5);
     const double f = y - k * ln2;     // |f| <= 0.347
     double sum = 1.0, term = 1.0;
     for (int i = 1; i <= 14; i++) {
         term *= f / i;
         sum += term;
     }
-    return ldexp(sum, k);
+    return meter_scale2(sum, k);
 }
 
 // Byte b is 2 * (10 log10 p + 100), rounded: p at or above step[b - 1] is
@@ -304,7 +331,7 @@ static void meter_design(audiodsp_meter_t *m, uint32_t rate) {
         if (a > z) {
             a = z;
         }
-        int k0 = (int)floor(a + 0.5), k1 = (int)floor(z + 0.5);
+        int k0 = meter_floor(a + 0.5), k1 = meter_floor(z + 0.5);
         k0 = k0 > last ? last : k0;
         k1 = k1 > last ? last : k1;
         b->k0 = (uint16_t)k0;
