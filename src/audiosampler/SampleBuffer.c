@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "cp_compat/context_manager_helpers.h"
+#include "shared/audiodsp_c_heap.h"
 #include "py/runtime.h"
 #include "shared/audiodsp_port.h"
 
