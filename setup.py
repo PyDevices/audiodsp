@@ -145,7 +145,13 @@ def fetch_voice():
 
 PICOTTS_EXTENSIONS = []
 if os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
-    if not (PICOTTS_DIR / "src" / "cpython" / "_picotts.c").is_file():
+    checkout = HERE / ".deps" / "picotts"
+    if not (PICOTTS_DIR / "src" / "cpython" / "_picotts.c").is_file() or (
+        # A checkout from before the pin moved; an sdist has no .git and keeps what it carries.
+        (checkout / ".git").is_dir()
+        and subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True,
+                           text=True).stdout.strip() != pinned("picotts")[1]
+    ):
         fetch_pinned("picotts")
     if not all(voice_ok(PICOTTS_VOICE / name) for name in VOICE_SHA256):
         fetch_voice()
