@@ -8,9 +8,12 @@
 // with it. So on rp2 the C state this library keeps (a meter's buffers, a
 // feature extractor, a decoder) comes from the interpreter's heap instead,
 // through MicroPython's tracked allocator, which keeps each block alive until
-// it is freed. That allocator is there whenever the build has networking or
-// Bluetooth (MICROPY_TRACKED_ALLOC); an rp2 build with neither keeps the C
-// library's. Every other build uses the C library as it is.
+// it is freed. Every rp2 build has that allocator (MICROPY_TRACKED_ALLOC), with
+// or without networking, because the port always builds mbedtls; a build that
+// somehow lacks it stops here rather than build firmware that halts on its first
+// allocation. When the heap is full the allocator returns NULL, as malloc does,
+// and the Python call that asked raises MemoryError. Every other build uses the
+// C library as it is.
 //
 // Include this after <stdlib.h> in a file that allocates with malloc, calloc,
 // realloc or free, including the third-party code it compiles in place.
@@ -22,9 +25,10 @@
 
 #if (defined(PICO_RP2040) || defined(PICO_RP2350)) && !defined(CIRCUITPY)
 #include "py/mpconfig.h"
-#if MICROPY_TRACKED_ALLOC
-#define AUDIODSP_C_HEAP_TRACKED (1)
+#if !MICROPY_TRACKED_ALLOC
+#error "audiodsp on rp2 needs MICROPY_TRACKED_ALLOC: the C library has no heap there"
 #endif
+#define AUDIODSP_C_HEAP_TRACKED (1)
 #endif
 
 #ifdef AUDIODSP_C_HEAP_TRACKED
