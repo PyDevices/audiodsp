@@ -24,11 +24,13 @@ MICROPYTHON_BYTES = 131328
 
 
 class Output:
-    """An audio output that only remembers what it was told to play."""
+    """An audio output that remembers what it was told to play, and how often
+    it was serviced."""
 
     def __init__(self):
         self.sample = None
         self.playing = False
+        self.serviced = 0
 
     def play(self, sample, loop=False):
         self.sample = sample
@@ -36,6 +38,9 @@ class Output:
 
     def stop(self):
         self.playing = False
+
+    def service(self):
+        self.serviced += 1
 
 
 def peak(pcm):
@@ -81,6 +86,8 @@ class PicottsTest(unittest.TestCase):
             pcm += audiocore.get_buffer(out.sample)[1]
             idle = 0 if tts.speaking else idle + 1
         tts.deinit()
+        # An output pulled on the interpreter thread is serviced while TTS works.
+        self.assertGreater(out.serviced, 0)
         # The mixer plays silence while TTS buffers the sentence, then the
         # sentence: about 3 s of it, below full scale.
         loud = [i for i in range(0, len(pcm), 320) if peak(pcm[i:i + 320]) > 1000]

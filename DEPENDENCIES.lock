@@ -18,4 +18,4 @@ circuitpython https://github.com/adafruit/circuitpython.git d53b2277cfad71589028
 # picotts: omnipython-builds' modules/picotts, the SVOX Pico engine, its
 #      CPython binding and picotts.py, which the wheel builds and carries as
 #      the picotts package. setup.py also fetches the voice it names.
-picotts https://github.com/PyDevices/omnipython-builds.git c2fb20caf1a5022c779afcaa7ab1dd91ce0be14d
+picotts https://github.com/PyDevices/omnipython-builds.git 51719b13d5d2b6ca2390eca6637ed283b280ea2a
