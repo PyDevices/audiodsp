@@ -49,6 +49,7 @@ RULES = (
     (".github/workflows/stubs.yml", ()),
     (".github/workflows/prepare-release.yml", ()),
     (".github/workflows/publish-release-packages.yml", ()),
+    (".github/workflows/build-sdist.yml", ()),
     (".github/workflows/tag-release.yml", ()),
     # A type stub reaches the wheel, which carries it, and the test that holds
     # it to its module. That test compares every stub with the module built

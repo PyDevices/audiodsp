@@ -10,6 +10,12 @@ on:
         description: Exact vX.Y.Z tag to retry
         required: true
         type: string
+      dry-run:
+        description: >-
+          Build the sdist and assemble what the PyPI upload would send, but
+          build no wheels and upload nothing
+        default: false
+        type: boolean
 
 # The coordinator needs contents:write to attach release assets; a called
 # workflow may not exceed the caller's grant, so the ceiling is set here.
@@ -20,6 +26,7 @@ permissions:
 
 jobs:
   parity:
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +56,7 @@ jobs:
           echo "every probe ran"
 
   publish:
+    if: ${{ !inputs.dry-run }}
     needs:
       - parity
     # publishing-v12 (cut 2026-09-26) is the first publishing tag that carries
@@ -87,6 +95,35 @@ jobs:
       release-ref: ${{ inputs.release-ref }}
     secrets: inherit
 
+  sdist:
+    # The wheels come from the coordinator above; the sdist is built and
+    # proven here (build-sdist.yml) and joins them at the upload.
+    uses: ./.github/workflows/build-sdist.yml
+    with:
+      release-ref: ${{ inputs.release-ref || github.ref }}
+
+  attach-sdist:
+    # The coordinator attaches the wheels to the GitHub Release; this adds
+    # the sdist beside them.
+    needs:
+      - publish
+      - sdist
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdist-omnipython-audiodsp
+          path: dist
+      - name: Attach the sdist to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v${{ needs.publish.outputs.version }}" dist/*.tar.gz \
+            --clobber --repo "$GITHUB_REPOSITORY"
+
   pypi:
     # The upload has to run here, in this file. PyPI matches the Trusted
     # Publisher against the workflow that runs the upload job, and when that
@@ -94,20 +131,36 @@ jobs:
     # PyDevices/.github's, not this one: v0.6.1 failed with invalid-publisher.
     # Every version goes, pre-releases included; the pypi environment allows
     # v* tags only.
-    needs: publish
+    #
+    # A dry run (workflow_dispatch with dry-run) runs this job without the
+    # environment, the wheels or the upload: it shows the sdist arriving in
+    # dist/ beside where the wheels would be, and stops before PyPI.
+    needs:
+      - publish
+      - sdist
     if: >-
-      !cancelled() && needs.publish.outputs.pypi-publish == 'true'
+      !cancelled() && needs.sdist.result == 'success'
+      && (needs.publish.outputs.pypi-publish == 'true' || inputs.dry-run)
     runs-on: ubuntu-latest
-    environment: pypi
+    environment: ${{ !inputs.dry-run && 'pypi' || '' }}
     permissions:
       id-token: write
     steps:
-      - name: Download the validated distributions
+      - name: Download the validated wheels
+        if: ${{ !inputs.dry-run }}
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.publish.outputs.dist-artifact }}
           path: dist
+      - name: Download the sdist
+        uses: actions/download-artifact@v8
+        with:
+          name: sdist-omnipython-audiodsp
+          path: dist
+      - name: List what goes to PyPI
+        run: ls -l dist
       - name: Publish to PyPI via Trusted Publishing
+        if: ${{ !inputs.dry-run }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true
