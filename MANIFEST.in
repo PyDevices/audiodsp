@@ -13,3 +13,11 @@ include .deps/mp3/src/*.h .deps/mp3/src/buffers.c DEPENDENCIES.lock patches/adaf
 include src/cpython/*.h src/audiomp3/mp3_alloc.h
 # The type stubs build_py_with_stubs in setup.py installs beside the modules.
 include src/*/*.pyi
+# picotts: the engine, its CPython binding, picotts.py and its stubs, fetched by
+# setup.py into .deps/picotts at the pinned commit, and the checked voice files
+# in .deps/picotts_voice, so an sdist builds without git or a network.
+include .deps/picotts/modules/picotts/src/cpython/_picotts.c .deps/picotts/modules/picotts/py/picotts.py
+include .deps/picotts/modules/picotts/*.pyi .deps/picotts/modules/picotts/NOTICE .deps/picotts/modules/picotts/voices/en-US.json
+include .deps/picotts/modules/picotts/third_party/svox/*.c .deps/picotts/modules/picotts/third_party/svox/*.h
+include .deps/picotts/modules/picotts/third_party/svox/LICENSE .deps/picotts/modules/picotts/third_party/svox/NOTICE .deps/picotts/modules/picotts/third_party/svox/ORIGIN.txt
+include .deps/picotts_voice/*.bin

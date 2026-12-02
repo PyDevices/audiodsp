@@ -16,6 +16,8 @@ while read -r name url rev; do
     [[ "$name" =~ ^#|^$ ]] && continue
     # The CircuitPython oracle is a pin to test against, not a source to build.
     [[ "$name" == circuitpython ]] && continue
+    # picotts is the wheel's alone: setup.py fetches it, and no board build uses it.
+    [[ "$name" == picotts ]] && continue
     dir="$DEPS/$name"
     if [[ "$MODE" == "--check" ]]; then
         have=$(git -C "$dir" rev-parse HEAD 2>/dev/null || echo missing)

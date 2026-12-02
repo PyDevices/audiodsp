@@ -2,10 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 from setuptools import Extension, setup
@@ -46,17 +49,23 @@ MP3_SOURCES = ["bitstream.c", "dct32.c", "dequant.c", "dqchan.c", "huffman.c",
                "scalfact.c", "stproc.c", "subband.c", "trigtabs.c"]
 
 
-def fetch_mp3():
-    """Put the pinned Adafruit_MP3 under .deps/mp3, with patches/adafruit_mp3/.
+def pinned(want):
+    """The clone URL and commit DEPENDENCIES.lock pins for ``want``."""
+    lock = (HERE / "DEPENDENCIES.lock").read_text().split("\n")
+    _, url, rev = next(fields for fields in (line.split() for line in lock
+                                             if line.strip() and not line.startswith("#"))
+                       if fields[0] == want)
+    return url, rev
+
+
+def fetch_pinned(want):
+    """Put the commit DEPENDENCIES.lock pins for ``want`` under .deps/<want>.
 
     What scripts/fetch_deps.sh does, in Python, so a build on Windows needs
     no shell. An sdist already carries the sources and skips this.
     """
-    lock = (HERE / "DEPENDENCIES.lock").read_text().split("\n")
-    name, url, rev = next(fields for fields in (line.split() for line in lock
-                                                if line.strip() and not line.startswith("#"))
-                          if fields[0] == "mp3")
-    dest = HERE / ".deps" / name
+    url, rev = pinned(want)
+    dest = HERE / ".deps" / want
 
     def git(*args):
         subprocess.run(["git", "-C", str(dest), *args], check=True)
@@ -67,6 +76,16 @@ def fetch_mp3():
         git("remote", "add", "origin", url)
     git("fetch", "-q", "--depth", "1", "origin", rev)
     git("checkout", "-qf", rev)
+    return dest
+
+
+def fetch_mp3():
+    """Put the pinned Adafruit_MP3 under .deps/mp3, with patches/adafruit_mp3/."""
+    dest = fetch_pinned("mp3")
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(dest), *args], check=True)
+
     for patch in sorted((HERE / "patches" / "adafruit_mp3").glob("*.patch")):
         applied = subprocess.run(["git", "-C", str(dest), "apply", "--reverse", "--check", str(patch)],
                                  capture_output=True).returncode == 0
@@ -91,6 +110,68 @@ if os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
         "define_macros": [("AUDIODSP_HAVE_MP3", "1"), ("MP3DEC_GENERIC", "1")],
     }
 
+# picotts: text to speech on the SVOX Pico engine (Apache-2.0), the same module
+# MicroPython firmware builds. The engine, its CPython binding and picotts.py
+# come from omnipython-builds' modules/picotts at the commit DEPENDENCIES.lock
+# pins; the en-US voice comes from the URLs in that tree's voices/en-US.json,
+# checked against the hashes here. The wheel carries the voice inside the
+# picotts package, which is where picotts.py looks for it, so speaking needs
+# no download. AUDIODSP_OPTIONAL_DEPS=1 leaves picotts out, as it does mp3.
+PICOTTS_DIR = HERE / ".deps" / "picotts" / "modules" / "picotts"
+PICOTTS_VOICE = HERE / ".deps" / "picotts_voice"
+VOICE_SHA256 = {
+    "en_US_ta.bin": "3a2a4d23de2a44dbbff50f69dcb9486be53b6d0a871d77cdc35f45c3e25e82aa",
+    "en_US_lh0_sg.bin": "d6946526696d9eb085f7b23b1fbdf7a9986caca658b645e9eb73c6514fd4789d",
+}
+
+
+def voice_ok(path):
+    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == VOICE_SHA256[path.name]
+
+
+def fetch_voice():
+    """Download the en-US voice files under .deps/picotts_voice, checked."""
+    PICOTTS_VOICE.mkdir(parents=True, exist_ok=True)
+    for dest, url in json.loads((PICOTTS_DIR / "voices" / "en-US.json").read_text())["urls"]:
+        path = PICOTTS_VOICE / dest.split("/")[-1]
+        if voice_ok(path):
+            continue
+        with urllib.request.urlopen(url) as response:
+            path.write_bytes(response.read())
+        if not voice_ok(path):
+            path.unlink()
+            raise RuntimeError("picotts voice file %s does not match its hash" % path.name)
+
+
+PICOTTS_EXTENSIONS = []
+if os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
+    checkout = HERE / ".deps" / "picotts"
+    if not (PICOTTS_DIR / "src" / "cpython" / "_picotts.c").is_file() or (
+        # A checkout from before the pin moved; an sdist has no .git and keeps what it carries.
+        (checkout / ".git").is_dir()
+        and subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True,
+                           text=True).stdout.strip() != pinned("picotts")[1]
+    ):
+        fetch_pinned("picotts")
+    if not all(voice_ok(PICOTTS_VOICE / name) for name in VOICE_SHA256):
+        fetch_voice()
+    svox = PICOTTS_DIR / "third_party" / "svox"
+    PICOTTS_EXTENSIONS = [
+        Extension(
+            "_picotts",
+            sources=[(PICOTTS_DIR / "src" / "cpython" / "_picotts.c").relative_to(HERE).as_posix()]
+            + sorted(path.relative_to(HERE).as_posix() for path in svox.glob("*.c")),
+            include_dirs=[svox.relative_to(HERE).as_posix()],
+            # The engine's file-less platform: picotts.py reads the voice and
+            # hands it over in memory, as on a board.
+            # _picotts.__revision__ names the omnipython-builds commit.
+            define_macros=[("PICO_PLATFORM", "PICO_CIRCUITPY"),
+                           ("PICOTTS_REVISION", '"%s"' % pinned("picotts")[1][:7])],
+            # Third-party C, built as it came: its warnings are not ours to fix.
+            extra_compile_args=(["/w"] if sys.platform == "win32" else ["-w"]) + MACOS_COMPILE_ARGS,
+        )
+    ]
+
 class build_py_with_stubs(build_py):
     """Install each module's type stub beside the module (PEP 561).
 
@@ -107,6 +188,27 @@ class build_py_with_stubs(build_py):
             target = Path(self.build_lib) / (stub.stem + "-stubs")
             target.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(stub, target / "__init__.pyi")
+        if PICOTTS_EXTENSIONS:
+            self.copy_picotts()
+
+    def copy_picotts(self):
+        """Lay out the picotts package: picotts.py as its __init__, the voice
+        beside it, and the stubs for it and for _picotts."""
+        package = Path(self.build_lib) / "picotts"
+        package.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PICOTTS_DIR / "py" / "picotts.py", package / "__init__.py")
+        shutil.copyfile(PICOTTS_DIR / "picotts.pyi", package / "__init__.pyi")
+        (package / "py.typed").write_text("")
+        for name in VOICE_SHA256:
+            shutil.copyfile(PICOTTS_VOICE / name, package / name)
+        # Apache-2.0 asks for the licence and the engine's NOTICE to travel
+        # with the engine and the voice.
+        shutil.copyfile(PICOTTS_DIR / "third_party" / "svox" / "LICENSE", package / "LICENSE")
+        shutil.copyfile(PICOTTS_DIR / "third_party" / "svox" / "NOTICE", package / "NOTICE")
+        shutil.copyfile(PICOTTS_DIR / "NOTICE", package / "PICOTTS-NOTICE")
+        stubs = Path(self.build_lib) / "_picotts-stubs"
+        stubs.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PICOTTS_DIR / "_picotts.pyi", stubs / "__init__.pyi")
 
 
 setup(
@@ -169,5 +271,5 @@ setup(
             + MP3_EXTENSION.get("define_macros", []),
             extra_compile_args=MACOS_COMPILE_ARGS,
         )
-    ]
+    ] + PICOTTS_EXTENSIONS
 )

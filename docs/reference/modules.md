@@ -29,6 +29,7 @@ It adds modules CircuitPython doesn't have ([why each exists](../how-it-works/ad
 | `audiosampler` | Recorded notes played at any pitch, looped, under an envelope | [guide](../guides/play-recorded-notes.md) |
 | `audiometer` | Band levels for a spectrum meter | [guide](../guides/meter-levels.md) |
 | `audiofeatures` | Speech features and voice activity for a wake word model | [guide](../guides/speech-features.md) |
+| `picotts` | Text to speech with the SVOX Pico engine and its en-US voice, on CPython | [guide](../guides/speak-text.md) |
 | `audiovorbis` | Ogg Vorbis files | [guide](../guides/decode-vorbis.md), [C interface](vorbis.md) |
 | `audiopump` | The audio pull, off the interpreter thread | [guide](../guides/run-the-audio-pump.md), [reference](audiopump.md) |
 

@@ -22,6 +22,7 @@ have. Start with install, then your first program.
 - [Play FM voices](guides/play-fm-voices.md) with `audiofm`.
 - [Meter levels](guides/meter-levels.md) for a spectrum display.
 - [Speech features](guides/speech-features.md) for a wake word model.
+- [Speak text](guides/speak-text.md) with `picotts`.
 
 ## Reference
 
@@ -65,6 +66,7 @@ guides/play-fm-voices
 guides/play-computed-audio
 guides/play-recorded-notes
 guides/run-the-audio-pump
+guides/speak-text
 guides/speech-features
 how-it-works/additions
 how-it-works/audiograph
