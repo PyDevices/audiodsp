@@ -1,0 +1,7 @@
+# Names the C sources have and a stub doesn't, each with its reason.
+# Each line is a regular expression matched against the whole name.
+
+# Tap's play, stop and playing exist only on CircuitPython, which has no pump:
+# there the tap is a pass-through sample. The stubs describe MicroPython, and
+# this check reads the sources without the preprocessor, so it sees them.
+audiopump\.Tap\.(play|stop|playing)
