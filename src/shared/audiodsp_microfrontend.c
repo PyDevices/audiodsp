@@ -70,8 +70,16 @@
 // --- kissfft, 16-bit fixed point (kiss_fft_int16.cc) -----------------------
 
 #define FIXED_POINT 16
+// kissfft's one double floor(), on a positive value: CircuitPython's RP2040
+// build has no double floor() to link.
+static double audiodsp_mf_floor(double x) {
+    const double t = (double)(long long)x;
+    return t > x ? t - 1.0 : t;
+}
+#define floor audiodsp_mf_floor
 #include "kiss_fft.c"
 #include "tools/kiss_fftr.c"
+#undef floor
 
 // --- the FFT stage (fft.cc and fft_util.cc) ---------------------------------
 

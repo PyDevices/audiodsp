@@ -154,7 +154,8 @@ static bool rs_configure(rs_t *rs, uint32_t rate) {
     rs->L = AUDIODSP_FEATURES_RATE / g;
     rs->M = rate / g;
     double W = (double)RS_ZEROS * rs->M / rs->L;   // the kernel's half-width in input samples
-    rs->J0 = (int)ceil(W);
+    // ceil(), which CircuitPython's RP2040 build has no double version of.
+    rs->J0 = (int)W + ((double)(int)W < W ? 1 : 0);
     rs->T = 2 * rs->J0 + 2;
     rs->cap = rs->T + RS_BLOCK;
     rs->buf = malloc((size_t)rs->cap * sizeof(float));

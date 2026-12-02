@@ -138,5 +138,5 @@ A frontend takes about 17 to 26 KB of heap with the default queue, depending
 on the rate: 8 KB is the queue and its voice flags, the rest the frontend's
 state and the resampler's filter.
 
-CircuitPython doesn't get `audiofeatures`; see
-[additions](../how-it-works/additions.md).
+On CircuitPython, which has no pump, play your audio through a `Tap` and
+attach that, as [Meter levels](meter-levels.md#on-circuitpython) shows.

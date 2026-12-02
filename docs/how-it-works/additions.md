@@ -16,7 +16,7 @@ audio engine, which had them and CircuitPython doesn't.
 `audiofm` (six-operator FM voices) is adapted from
 [Music Synthesizer for Android](https://github.com/google/music-synthesizer-for-android),
 under its Apache-2.0 licence. It plays the classic six-operator voice format,
-which nothing in CircuitPython reads. It isn't built for CircuitPython yet.
+which nothing in CircuitPython reads.
 
 The rest have no ancestor anywhere: `audiomath`, `audioecho`, `audioshaper`,
 `audioladder`, `audiooscillator`, `audioconvolve`, `audioverb`, `audiomodal`,
@@ -30,8 +30,8 @@ CircuitPython 11 too, as a user C module; see
 
 Four more are for cases CircuitPython doesn't cover. `audiometer` (band levels
 for a spectrum meter) and `audiofeatures` (speech features for a wake word
-model) take their audio from a board's pump or a USB sound card, which
-CircuitPython has neither of, so they don't build for it. `audiovorbis` plays
+model) read what a board is playing through an `audiopump.Tap`, in C.
+`audiovorbis` plays
 Ogg Vorbis files, which CircuitPython has no module for. And `audiopump.Ring`
 lets CircuitPython play audio your own code computes, with
 `audiopump.DriftResampler` to play one filled on another device's clock

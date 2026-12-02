@@ -603,6 +603,11 @@ class Tap:
     The pump writes each block it sends into the tap's ring, and a reader takes
     the latest audio. Attach it with `tap`. The audio is signed 16-bit.
 
+    CircuitPython has no pump, so there the tap is a sample as well:
+    ``tap.play(source)``, then play the tap on an output, and it copies each
+    block it passes on. ``stop()`` plays silence and ``playing`` says whether
+    it has a source.
+
     Args:
         frames: How many frames to keep, at least 16. The size is rounded up
             to a power of two in bytes, to at most 4 MB.

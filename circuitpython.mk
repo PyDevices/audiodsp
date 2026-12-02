@@ -38,6 +38,29 @@ AUDIODSP_CP_SOURCES := \
 	$(foreach m,$(AUDIODSP_CP_MODULES),$(sort $(wildcard $(AUDIODSP_CP_GLUE)/shared-bindings/$(m)/*.c))) \
 	$(foreach m,$(AUDIODSP_CP_MODULES),$(sort $(wildcard $(AUDIODSP_CP_GLUE)/shared-module/$(m)/*.c)))
 
+# These modules have one binding, src/<module>/*.c, that both interpreters
+# compile. audiometer and audiofeatures only read memory and an
+# audiopump.Tap, and audiofm.Synth speaks the audiosample protocol, which
+# CircuitPython's audiocore has in the same shape as audiodsp's. The few
+# lines that differ are under AUDIODSP_CIRCUITPYTHON.
+AUDIODSP_CP_SHARED_MODULES := audiometer audiofeatures audiofm
+
+AUDIODSP_CP_SOURCES += \
+	$(foreach m,$(AUDIODSP_CP_SHARED_MODULES),$(sort $(wildcard $(AUDIODSP_CP_SRC)/$(m)/*.c))) \
+	$(AUDIODSP_CP_SRC)/audiopump/audiopump_tap.c \
+	$(AUDIODSP_CP_SRC)/cp_compat/audiodsp_build.c \
+	$(AUDIODSP_CP_SRC)/cp_compat/objproperty.c
+CFLAGS_USERMOD += -DAUDIODSP_CIRCUITPYTHON=1
+
+# __version__ and __revision__ on those modules, as on MicroPython.
+AUDIODSP_CP_VERSION := $(shell cat $(AUDIODSP_CP_DIR)/VERSION 2>/dev/null || echo 0.0.0+unknown)
+AUDIODSP_CP_REVISION := $(shell git -C $(AUDIODSP_CP_DIR) describe --tags --match 'v[0-9]*' --always --dirty --abbrev=7 2>/dev/null || echo unknown)
+CFLAGS_USERMOD += -DAUDIODSP_VERSION='"$(AUDIODSP_CP_VERSION)"' -DAUDIODSP_REVISION='"$(AUDIODSP_CP_REVISION)"'
+
+# audiofeatures' speech frontend and the FFT under it, vendored, which name
+# their headers by their full paths.
+CFLAGS_USERMOD += -I$(AUDIODSP_CP_DIR)/third_party/microfrontend -I$(AUDIODSP_CP_DIR)/third_party/kissfft
+
 AUDIODSP_CP_SOURCES += $(addprefix $(AUDIODSP_CP_SRC)/shared/, \
 	audiodsp_dynamics.c \
 	audiodsp_splitter.c \
@@ -63,6 +86,10 @@ AUDIODSP_CP_SOURCES += $(addprefix $(AUDIODSP_CP_SRC)/shared/, \
 	audiodsp_freeverb.c \
 	audiodsp_synth_dsp.c \
 	audiodsp_drift.c \
+	audiodsp_meter.c \
+	audiodsp_microfrontend.c \
+	audiodsp_features.c \
+	audiodsp_fm.c \
 	)
 
 # The graph's OVERDRIVE node needs double-precision libm the RP2040 build

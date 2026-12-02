@@ -9,7 +9,13 @@
 
 #include <stdint.h>
 
+#if AUDIODSP_CIRCUITPYTHON
+// CircuitPython's own audiocore: the same audiosample protocol as audiodsp's.
+#include "shared-bindings/audiocore/__init__.h"
+#include "shared-module/audiocore/__init__.h"
+#else
 #include "audiocore/__init__.h"
+#endif
 #include "audiofm/Patch.h"
 #include "py/obj.h"
 #include "shared/audiodsp_fm.h"

@@ -297,8 +297,8 @@ SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiomodal/module.c
 # audiofm: six-operator FM voices that play the classic six-operator voice
 # format. The kernel is adapted from Music Synthesizer for Android
-# (Apache-2.0); third_party/msfa/ORIGIN.txt says what came from where. Not
-# added to CircuitPython (circuitpython.mk).
+# (Apache-2.0); third_party/msfa/ORIGIN.txt says what came from where.
+# circuitpython.mk builds the same binding for CircuitPython.
 SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiofm/Patch.c \
     $(MPAUDIO_SRC_DIR)/audiofm/Synth.c \

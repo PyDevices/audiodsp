@@ -105,8 +105,8 @@ make BOARD=... USER_C_MODULES=/path/to/audiodsp
 
 Run that in a CircuitPython port. Your sounds play through CircuitPython's
 own `audiobusio`, `audioio` and `audiopwmio`; `audiocore`, `synthio`,
-`audiomixer` and the effects modules stay CircuitPython's. Two modules differ
-there: `audiopump` carries only `Ring` (see
-[Play computed audio](../guides/play-computed-audio.md)), and `audiometer`
-and `audiofeatures` aren't built, because their sources are a board's pump and
-a USB sound card, and CircuitPython has neither.
+`audiomixer` and the effects modules stay CircuitPython's. One module
+differs there: `audiopump` has no pump, only `Ring`, `DriftResampler` and
+`Tap` (see [Play computed audio](../guides/play-computed-audio.md)), and a
+`Tap` is a sample you play your audio through, so `audiometer` and
+`audiofeatures` can read it ([Meter levels](../guides/meter-levels.md#on-circuitpython)).

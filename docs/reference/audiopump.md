@@ -89,10 +89,12 @@ while playing:                 # from your app's timer, say every 20 ms
 their own tick. What CPython does not have is `pull()` under a heap lock,
 because it has no heap lock, and audiocore's pull-depth cap: a graph that
 leads back into itself is caught at Python's recursion limit instead, and
-reported as the same fault. **CircuitPython carries only `Ring` and
-`DriftResampler`**: its playback layer already pulls natively from its own
-audio thread, and a second pull loop would be a second owner of the same
-graph, so there a board's audio output pulls the `Ring` itself. It still takes the lock and the
+reported as the same fault. **CircuitPython carries only `Ring`,
+`DriftResampler` and `Tap`**: its playback layer already pulls natively from
+its own audio thread, and a second pull loop would be a second owner of the
+same graph, so there a board's audio output pulls the `Ring` itself. A `Tap`
+there is a sample as well: `tap.play(source)`, then play the tap, and it
+copies each block it passes on (`stop()` plays silence, `playing` says which). It still takes the lock and the
 hook table, on default hooks, which cost a load and a branch.
 
 The hardware — the channel a board writes into, and a live microphone as a
