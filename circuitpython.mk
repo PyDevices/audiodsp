@@ -108,3 +108,11 @@ SRC_USERMOD_C += $(AUDIODSP_CP_SOURCES)
 AUDIODSP_CP_OBJ_CFLAGS := -Wno-float-equal -Wno-double-promotion
 $(foreach _s,$(filter $(AUDIODSP_CP_SRC)/shared/%,$(AUDIODSP_CP_SOURCES)),\
     $(eval $(BUILD)/$(notdir $(AUDIODSP_CP_DIR))/$(patsubst $(AUDIODSP_CP_DIR)/%.c,%.o,$(_s)): CFLAGS += $(AUDIODSP_CP_OBJ_CFLAGS)))
+
+# CircuitPython compiles with -fsingle-precision-constant, which would round
+# the double constants in the meter, the speech frontend and the FM kernel to
+# float and break their agreement with MicroPython and CPython. Those four
+# keep their constants as written.
+AUDIODSP_CP_DOUBLE_SOURCES := audiodsp_meter.c audiodsp_features.c audiodsp_microfrontend.c audiodsp_fm.c
+$(foreach _s,$(AUDIODSP_CP_DOUBLE_SOURCES),\
+    $(eval $(BUILD)/$(notdir $(AUDIODSP_CP_DIR))/src/shared/$(_s:.c=.o): CFLAGS += -fno-single-precision-constant))

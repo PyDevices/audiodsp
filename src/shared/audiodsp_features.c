@@ -455,7 +455,7 @@ static bool features_slice(audiodsp_features_t *f, const int16_t *x, size_t n, s
     }
     int input_shift = 15 - MostSignificantBit32(st->window.max_abs_output_value);
     FftCompute(&st->fft, st->window.output, input_shift);
-    int32_t *energy = (int32_t *)st->fft.output;
+    int32_t *energy = (int32_t *)(void *)st->fft.output;
     FilterbankConvertFftComplexToEnergy(&st->filterbank, st->fft.output, energy);
     FilterbankAccumulateChannels(&st->filterbank, energy);
     uint32_t *scaled = FilterbankSqrt(&st->filterbank, input_shift);
