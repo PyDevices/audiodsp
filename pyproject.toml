@@ -13,7 +13,10 @@ requires-python = ">=3.11"
 # microfrontend (Apache-2.0) and kissfft (BSD-3-Clause). Their texts travel
 # with the wheel. audiomp3 compiles the Helix MP3 decoder, under the
 # RealNetworks Public Source License 1.0, which its source files state
-# themselves (the sdist carries them).
+# themselves (the sdist carries them). picotts compiles the SVOX Pico engine
+# and carries its voice, both Apache-2.0: the engine's LICENSE and NOTICE are
+# installed inside the picotts package (setup.py), since they are fetched at
+# build time.
 license = "MIT AND BSD-3-Clause AND Apache-2.0 AND RPSL-1.0"
 license-files = ["LICENSE", "NOTICE", "third_party/tremor/COPYING", "third_party/microfrontend/LICENSE", "third_party/kissfft/COPYING", "third_party/msfa/LICENSE"]
 authors = [{name = "PyDevices contributors"}]
@@ -88,7 +91,7 @@ build = "cp311-* cp312-* cp313-* cp314-* cp315-* cp315t-*"
 # Pyodide have no 3.15 users yet, and each would add wheels the release's
 # expected count would have to follow.
 skip = "*musllinux* *-win32 cp315*-android_* cp315*-pyodide_*"
-test-command = "python -c \"from array import array; import audiocore, synthio; s=synthio.Synthesizer(sample_rate=8000); s.press(69); r,b=audiocore.get_buffer(s); assert r == 1 and b.format == 'B' and len(b) == 512; import audiopump; assert audiopump.driver() == 'none'\""
+test-command = "python -c \"from array import array; import audiocore, synthio; s=synthio.Synthesizer(sample_rate=8000); s.press(69); r,b=audiocore.get_buffer(s); assert r == 1 and b.format == 'B' and len(b) == 512; import audiopump; assert audiopump.driver() == 'none'; import _picotts, picotts; assert _picotts.SAMPLE_RATE == 16000 and picotts.TTS\""
 
 # auto64 -- the runner's own 64-bit architecture -- NOT ["x86_64",
 # "aarch64"]. Naming both would make the x86_64 release runner try to

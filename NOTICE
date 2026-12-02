@@ -38,3 +38,14 @@ audiomp3 compiles the Helix fixed-point MP3 decoder (Portions Copyright (c)
 names, under the RealNetworks Public Source License 1.0 its source files
 carry. It is fetched into .deps/mp3 rather than kept in this repository, and
 patches/adafruit_mp3/ holds the changes made to it.
+
+picotts compiles the SVOX Pico text-to-speech engine (Copyright (C)
+2008-2009 SVOX AG) under the Apache-2.0 license, and the wheel carries SVOX's
+en-US voice files under the same license. The engine, its CPython binding and
+picotts.py come from omnipython-builds' modules/picotts
+(https://github.com/PyDevices/omnipython-builds) at the commit
+DEPENDENCIES.lock names, and the voice from Adafruit_CircuitPython_PicoTTS at
+the commit that tree's voices/en-US.json names. Neither is kept in this
+repository. The installed picotts package carries the engine's LICENSE and
+NOTICE, and picotts' own NOTICE as PICOTTS-NOTICE, which lists where every
+file came from.
