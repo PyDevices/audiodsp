@@ -1,3 +1,7 @@
+## v0.6.20 (2026-12-04)
+
+- Meter: scale by 2^k correctly where double is a 32-bit float (#482)
+
 ## v0.6.19 (2026-12-04)
 
 - Roadmap: the RP2 pump driver names its chips and the DAC it plays to (#480)
