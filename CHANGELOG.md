@@ -1,3 +1,10 @@
+## v0.6.19 (2026-12-04)
+
+- Roadmap: the RP2 pump driver names its chips and the DAC it plays to (#480)
+- audiometer, audiofeatures and audiofm on CircuitPython (#479)
+- audiometer: every rp2 build takes C state from the interpreter's heap (#478)
+- audiometer: Meter() on rp2 takes its memory from the interpreter's heap (#476)
+
 ## v0.6.18 (2026-12-02)
 
 - Releases: an sdist on PyPI beside the wheels (#473)
