@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,21 +126,32 @@ static int meter_floor(double x) {
     return (double)i > x ? i - 1 : i;
 }
 
-// x * 2^k, exactly, while the result is a normal double.
+// x * 2^k, exactly, while the result is a normal number. Some firmware builds
+// make double a 32-bit float (MICROPY_FLOAT_IMPL_FLOAT on a single-precision
+// part), so the steps stay inside float's range (2^100) and the power of two
+// is built in whichever format double really is.
 static double meter_scale2(double x, int k) {
-    while (k > 1000) {
-        x *= 0x1p1000;
-        k -= 1000;
+    while (k > 100) {
+        x *= 0x1p100;
+        k -= 100;
     }
-    while (k < -1000) {
-        x *= 0x1p-1000;
-        k += 1000;
+    while (k < -100) {
+        x *= 0x1p-100;
+        k += 100;
     }
+#if DBL_MANT_DIG == 24
+    union {
+        uint32_t u;
+        float d;
+    } p;
+    p.u = (uint32_t)(k + 127) << 23;
+#else
     union {
         uint64_t u;
         double d;
     } p;
     p.u = (uint64_t)(k + 1023) << 52;
+#endif
     return x * p.d;
 }
 
