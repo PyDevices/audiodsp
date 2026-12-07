@@ -43,6 +43,7 @@ have. Start with install, then your first program.
 - [The correctness standard](how-it-works/correctness-standard.md)
 - [The graph runner](how-it-works/audiograph.md)
 - [The drift resampler](how-it-works/drift-resampler.md)
+- [MP3 decoding speed](how-it-works/mp3-speed.md)
 - [Writing a pump port](how-it-works/pump-ports.md)
 - [Wheels and platforms](how-it-works/wheels-and-platforms.md)
 
@@ -73,6 +74,7 @@ how-it-works/audiograph
 how-it-works/correctness-standard
 how-it-works/drift-resampler
 how-it-works/index
+how-it-works/mp3-speed
 how-it-works/pump-ports
 how-it-works/sound-stability
 how-it-works/upstream-diff

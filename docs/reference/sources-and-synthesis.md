@@ -15,6 +15,7 @@ Generated from [`audiocore.pyi`](https://github.com/PyDevices/audiodsp/blob/main
 ## `audiomp3`
 
 Generated from [`audiomp3.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiomp3/audiomp3.pyi); the file reads on its own.
+How fast it decodes on a small board: [MP3 decoding speed](../how-it-works/mp3-speed.md).
 
 ```{eval-rst}
 .. automodule:: audiomp3

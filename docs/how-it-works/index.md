@@ -123,5 +123,6 @@ through any of its outputs.
 - [The correctness standard](correctness-standard.md): how each module is held to a reference.
 - [The graph runner](audiograph.md): how `audiograph.Graph` renders a patch.
 - [The drift resampler](drift-resampler.md): how `audiopump.DriftResampler` holds a Ring filled on another clock.
+- [MP3 decoding speed](mp3-speed.md): how fast `audiomp3` decodes on a classic ESP32, and what slows it.
 - [Writing a pump port](pump-ports.md): how a platform plugs in a clock, a thread and a sink.
 - [Wheels and platforms](wheels-and-platforms.md): what the release builds, and what it skips.
