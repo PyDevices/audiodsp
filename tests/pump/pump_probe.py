@@ -8,11 +8,12 @@
 
 Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
-``tail``, ``switch``, ``hotmem`` (all by default).
+``tail``, ``switch``, ``hotmem``, ``park`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
-``refused`` (table), ``drop`` (tail), ``locked`` (reads), ``leak`` (hotmem).
+``refused`` (table), ``drop`` (tail), ``locked`` (reads), ``leak`` (hotmem),
+``kept`` (park).
 Each one must make this exit non-zero; a probe whose failing mode is never
 run is not a gate.
 
@@ -143,6 +144,15 @@ What each case is for
     ``split`` commits half a batch and lets the pump pull before the rest,
     ``late`` commits two blocks after the bound, and ``unqueued`` writes past
     the queue with ``_set_now()``. Each must fail.
+
+``park``    A park that times out is withdrawn. ``park(0)`` on a pump that is
+    playing returns False, plain and fading, and the pump must carry on: the
+    speaker draining its ring keeps getting blocks for the next 200 ms, and
+    the status block does not say parked. A request left standing after the
+    timeout parked the pump at its next boundary with nobody to unpark it,
+    and the output went silent. Only a pump with a thread can time out, so
+    a build without one skips it. ``--fault kept`` leaves a park standing
+    after the timeout, and must fail.
 """
 
 import gc
@@ -1798,6 +1808,52 @@ def switch(fault):
     return ok
 
 
+# --- park --------------------------------------------------------------------
+
+
+def _park_timed_out(fade, fault):
+    """park(0) on a playing pump, then 200 ms of a speaker draining the
+    ring. Returns (what park returned, bytes heard, bytes a speaker wanted,
+    the PARKED status word at the end)."""
+    block = status()
+    ring = bytearray(BLOCK_FRAMES * CHANNELS * 2 * 8)
+    piece = bytearray(BLOCK_FRAMES * CHANNELS * 2)
+    audiopump.spawn(_flat(8000), 1 << 30, block, ring=ring, loop=True)
+    period = BLOCK_FRAMES * 1000000 // RATE
+    _sleep_us(20000)            # let the pump fill the ring, then play
+    for _ in range(10):
+        audiopump.drain(piece)
+        _sleep_us(period)
+    got = audiopump.park(0, fade=fade)
+    if got:
+        audiopump.unpark()      # it landed after all: nothing left to wait out
+    elif fault == "kept":
+        audiopump.park(fade=fade)
+    heard = wanted = 0
+    for _ in range(200000 // period):
+        heard += audiopump.drain(piece)
+        wanted += len(piece)
+        _sleep_us(period)
+    parked = struct.unpack_from("<Q", block, 7 * 8)[0]
+    audiopump.unpark()
+    audiopump.stop()
+    audiopump.join()
+    audiopump.shutdown()
+    return got, heard, wanted, parked
+
+
+def park(fault):
+    if not audiopump.threaded():
+        return say("park", True, "skipped: the pump has no thread here, so a park cannot time out")
+    ok = True
+    for name, fade in (("park", False), ("park: fading", True)):
+        got, heard, wanted, parked = _park_timed_out(fade, fault)
+        good = heard * 4 >= wanted * 3 and not parked
+        ok = say(name, good, "park(0) returned %s, then %d of %d bytes and %s" % (
+            got, heard, wanted, "not parked" if not parked else "PARKED")) and ok
+    return ok
+
+
 def _pumpsink_bytes():
     import _pumpsink
     return _pumpsink.taken()[0]
@@ -1807,7 +1863,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
          ("graph", graph), ("table", table), ("tail", tail),
-         ("switch", switch), ("csink", csink), ("hotmem", hotmem))
+         ("switch", switch), ("csink", csink), ("hotmem", hotmem),
+         ("park", park))
 
 
 def main():

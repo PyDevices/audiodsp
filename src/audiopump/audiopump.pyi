@@ -235,7 +235,9 @@ def park(timeout_us: int = 100000, *, fade: bool = False) -> bool:
             holds goes out faded, and the pump feeds silence until `unpark`.
 
     Returns:
-        True once the pump is parked, or has ended.
+        True once the pump is parked, or has ended. False when it did not
+        reach a boundary in time: the request is withdrawn, the pump carries
+        on, and there is nothing to `unpark`.
     """
 
 def unpark() -> None:

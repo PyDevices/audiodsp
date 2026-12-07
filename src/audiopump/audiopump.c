@@ -1012,6 +1012,24 @@ static void AUDIODSP_HOT audiopump_hold(audiopump_ctx_t *ctx,
     ctx->held_faded = false;
 }
 
+// A block held for a fading park whose request went before the pump waited
+// on it: unpark() or a park() that timed out, landing between the pull and
+// the next turn. The block is next in line, so it goes out as it was.
+// Without this it was never written, and the next fading park sent it out of
+// order.
+static void AUDIODSP_HOT audiopump_release_held(audiopump_ctx_t *ctx,
+    const audiodsp_port_ops_t *port, audiopump_out_t *out) {
+    if (!ctx->held_faded) {
+        audiopump_emit_faded(ctx, port, ctx->fade, ctx->held_len, ctx->fade_in,
+            false, out);
+        ctx->fade_in = false;
+    } else {
+        ctx->fade_in = true;
+    }
+    ctx->holding = false;
+    ctx->held_faded = false;
+}
+
 // The tail a retarget or a fading swap adopts. Inside the lock.
 static void audiopump_adopt(audiopump_ctx_t *ctx, mp_obj_t sample,
     const audiosample_p_t *protocol, int loop) {
@@ -1276,6 +1294,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // this was parked -- an unpark is not a promise that there is
             // room -- and pulling here would drop exactly the block the wait
             // above exists to keep.
+            continue;
+        }
+        if (ctx->holding) {
+            audiopump_release_held(ctx, port, &out);
             continue;
         }
         // The other end of the park above: park_req has gone, so charge the
@@ -2384,7 +2406,24 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade) {
         mp_hal_delay_us(20);
         waited += 20;
     }
-    return audiopump_ctx.parked || audiopump_ctx.finished;
+    if (audiopump_ctx.parked || audiopump_ctx.finished) {
+        return true;
+    }
+    // Not in time: take the request back. The caller has been told the pump
+    // is not parked, so it will not call unpark(), and a request left
+    // standing parked the pump at its next block boundary with nobody to let
+    // it go -- silence until something else unparked it. A pump that parks
+    // in the moment between the wait and this store sees the request gone
+    // and carries on; the caller never touched the graph, so that is right.
+    audiopump_ctx.park_req = false;
+    audiopump_ctx.park_fade = false;
+    {
+        const audiodsp_port_ops_t *port = audiodsp_port();
+        if (port->thread_wake != NULL) {
+            port->thread_wake();
+        }
+    }
+    return false;
 }
 
 bool audiopump_c_park(uint32_t timeout_us) {
