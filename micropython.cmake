@@ -10,6 +10,61 @@ set(MPAUDIO_SRC_DIR ${MPAUDIO_MOD_DIR}/src)
 
 add_library(usermod_mpaudio INTERFACE)
 
+# --- which modules: AUDIODSP_MODULES ----------------------------------------
+#
+# Every module by default. A firmware short of flash names the ones it needs,
+# from its board or variant .cmake file or on the command line:
+#
+#   set(AUDIODSP_MODULES audiocore audiopump audiomixer synthio audiometer)
+#   idf.py build -DAUDIODSP_MODULES="audiopump;audiometer"
+#
+# Each named module brings the ones it needs (MPAUDIO_NEEDS_<name>, already
+# followed all the way down), audiocore always comes, and the rest aren't
+# compiled: importing one raises ImportError, as for any module a firmware
+# doesn't have. micropython.mk reads the same variable for the Make ports.
+set(MPAUDIO_ALL_MODULES
+    audiobiquad audioconvolve audiocore audiodelays audiodynamics audioecho
+    audiofeatures audiofilters audiofm audiofreeverb audiograph audioladder
+    audiomath audiometer audiomixer audiomodal audiomp3 audiooscillator
+    audiopump audioroute audiosampler audioshaper audiospeed audioverb
+    audiovorbis synthio)
+# What each module's C calls into besides audiocore. audiopump's events
+# strike an audiomodal.Bank and audiocore checks for an audiospeed.Resampler;
+# both are compiled out when that module is (AUDIODSP_WITHOUT_<NAME>), so
+# neither is a need.
+set(MPAUDIO_NEEDS_audiomixer synthio)
+set(MPAUDIO_NEEDS_audiopump audiomixer synthio)
+set(MPAUDIO_NEEDS_audiometer audiopump audiomixer synthio)
+set(MPAUDIO_NEEDS_audiofeatures audiopump audiomixer synthio)
+set(MPAUDIO_NEEDS_audiograph audiopump audiomixer synthio)
+set(MPAUDIO_NEEDS_audiobiquad synthio)
+set(MPAUDIO_NEEDS_audiofilters synthio)
+set(MPAUDIO_NEEDS_audiodelays audiofilters synthio)
+set(MPAUDIO_NEEDS_audiofreeverb audiofilters synthio)
+
+set(MPAUDIO_MODULES ${MPAUDIO_ALL_MODULES})
+set(MPAUDIO_LEFT_OUT)
+if(AUDIODSP_MODULES)
+    string(REPLACE "," ";" _mpaudio_named "${AUDIODSP_MODULES}")
+    string(REPLACE " " ";" _mpaudio_named "${_mpaudio_named}")
+    list(REMOVE_ITEM _mpaudio_named "")
+    set(MPAUDIO_MODULES audiocore)
+    foreach(_mod ${_mpaudio_named})
+        if(NOT _mod IN_LIST MPAUDIO_ALL_MODULES)
+            message(FATAL_ERROR "audiodsp: AUDIODSP_MODULES names ${_mod}, which isn't one of audiodsp's modules: ${MPAUDIO_ALL_MODULES}")
+        endif()
+        list(APPEND MPAUDIO_MODULES ${_mod} ${MPAUDIO_NEEDS_${_mod}})
+    endforeach()
+    list(REMOVE_DUPLICATES MPAUDIO_MODULES)
+    foreach(_mod ${MPAUDIO_ALL_MODULES})
+        if(NOT _mod IN_LIST MPAUDIO_MODULES)
+            list(APPEND MPAUDIO_LEFT_OUT ${_mod})
+        endif()
+    endforeach()
+    list(SORT MPAUDIO_MODULES)
+    message(STATUS "audiodsp: building ${MPAUDIO_MODULES}; left out: ${MPAUDIO_LEFT_OUT}")
+endif()
+
 # --- cp_compat: see micropython.mk for provenance/rationale (identical
 #     source list, kept in sync by hand -- both build flavors compile the
 #     same C files).
@@ -201,7 +256,8 @@ if(NOT EXISTS ${MPAUDIO_MP3_SRC_DIR}/mp3dec.c)
 endif()
 # Neither there: fetch our own pinned copy (DEPENDENCIES.lock, plus our
 # patches) into .deps/, the way a fresh clone with nothing beside it builds.
-if(NOT EXISTS ${MPAUDIO_MP3_SRC_DIR}/mp3dec.c AND NOT DEFINED ENV{AUDIODSP_OPTIONAL_DEPS})
+if("audiomp3" IN_LIST MPAUDIO_MODULES AND NOT EXISTS ${MPAUDIO_MP3_SRC_DIR}/mp3dec.c
+        AND NOT DEFINED ENV{AUDIODSP_OPTIONAL_DEPS})
     message(STATUS "audiodsp: fetching Adafruit_MP3 into .deps/ (scripts/fetch_deps.sh)")
     execute_process(COMMAND bash ${MPAUDIO_MOD_DIR}/scripts/fetch_deps.sh RESULT_VARIABLE _mpaudio_fetch_rc)
     set(MPAUDIO_MP3_SRC_DIR ${MPAUDIO_MOD_DIR}/.deps/mp3/src)
@@ -209,7 +265,7 @@ if(NOT EXISTS ${MPAUDIO_MP3_SRC_DIR}/mp3dec.c AND NOT DEFINED ENV{AUDIODSP_OPTIO
         message(FATAL_ERROR "audiodsp: fetching Adafruit_MP3 failed (scripts/fetch_deps.sh exit ${_mpaudio_fetch_rc}). Set AUDIODSP_OPTIONAL_DEPS=1 to build without audiomp3.")
     endif()
 endif()
-if(EXISTS ${MPAUDIO_MP3_SRC_DIR}/mp3dec.c)
+if("audiomp3" IN_LIST MPAUDIO_MODULES AND EXISTS ${MPAUDIO_MP3_SRC_DIR}/mp3dec.c)
     target_include_directories(usermod_mpaudio INTERFACE ${MPAUDIO_MP3_SRC_DIR})
     target_sources(usermod_mpaudio INTERFACE
         ${MPAUDIO_MP3_SRC_DIR}/bitstream.c
@@ -248,11 +304,13 @@ endif()
 # and silences its warnings for its own code only, so IDF's -Werror=all sees
 # nothing. Its memory comes through the driver's hooks (PSRAM on a board with
 # it); see docs/reference/vorbis.md.
-target_sources(usermod_mpaudio INTERFACE
-    ${MPAUDIO_SRC_DIR}/shared/audiodsp_vorbis.c
-    ${MPAUDIO_SRC_DIR}/audiovorbis/VorbisDecoder.c
-    ${MPAUDIO_SRC_DIR}/audiovorbis/module.c
-)
+if("audiovorbis" IN_LIST MPAUDIO_MODULES)
+    target_sources(usermod_mpaudio INTERFACE
+        ${MPAUDIO_SRC_DIR}/shared/audiodsp_vorbis.c
+        ${MPAUDIO_SRC_DIR}/audiovorbis/VorbisDecoder.c
+        ${MPAUDIO_SRC_DIR}/audiovorbis/module.c
+    )
+endif()
 
 # --- audiofeatures (Frontend) ---
 #
@@ -260,15 +318,33 @@ target_sources(usermod_mpaudio INTERFACE
 # third_party, compiled as one translation unit by
 # src/shared/audiodsp_microfrontend.c, which renames their symbols and silences
 # their warnings for their own code only.
-target_sources(usermod_mpaudio INTERFACE
-    ${MPAUDIO_SRC_DIR}/shared/audiodsp_microfrontend.c
-    ${MPAUDIO_SRC_DIR}/shared/audiodsp_features.c
-    ${MPAUDIO_SRC_DIR}/audiofeatures/module.c
-)
-target_include_directories(usermod_mpaudio INTERFACE
-    ${MPAUDIO_MOD_DIR}/third_party/microfrontend
-    ${MPAUDIO_MOD_DIR}/third_party/kissfft
-)
+if("audiofeatures" IN_LIST MPAUDIO_MODULES)
+    target_sources(usermod_mpaudio INTERFACE
+        ${MPAUDIO_SRC_DIR}/shared/audiodsp_microfrontend.c
+        ${MPAUDIO_SRC_DIR}/shared/audiodsp_features.c
+        ${MPAUDIO_SRC_DIR}/audiofeatures/module.c
+    )
+    target_include_directories(usermod_mpaudio INTERFACE
+        ${MPAUDIO_MOD_DIR}/third_party/microfrontend
+        ${MPAUDIO_MOD_DIR}/third_party/kissfft
+    )
+endif()
+
+# --- the modules AUDIODSP_MODULES left out (see the top of this file) -------
+#
+# Their own folders' sources come out of the build, and AUDIODSP_WITHOUT_<NAME>
+# tells the C that stays (audiocore, audiopump) that they're gone. The
+# definitions go to the QSTR pass too, as MP3DEC_GENERIC does above.
+if(MPAUDIO_LEFT_OUT)
+    get_target_property(_mpaudio_sources usermod_mpaudio INTERFACE_SOURCES)
+    foreach(_mod ${MPAUDIO_LEFT_OUT})
+        list(FILTER _mpaudio_sources EXCLUDE REGEX "/src/${_mod}/")
+        string(TOUPPER ${_mod} _mod_upper)
+        target_compile_definitions(usermod_mpaudio INTERFACE AUDIODSP_WITHOUT_${_mod_upper}=1)
+        list(APPEND MICROPY_CPP_DEF_EXTRA AUDIODSP_WITHOUT_${_mod_upper}=1)
+    endforeach()
+    set_target_properties(usermod_mpaudio PROPERTIES INTERFACE_SOURCES "${_mpaudio_sources}")
+endif()
 
 
 # CIRCUITPY_SYNTHIO_MAX_CHANNELS (decided while building the ESP32-P4

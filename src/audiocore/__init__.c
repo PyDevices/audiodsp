@@ -414,16 +414,24 @@ void audiosample_convert_s16s_u8s(uint8_t *buffer_out, const int16_t *buffer_in,
     }
 }
 
+// Whether a sample is an audiospeed.Resampler. Upstream gates this on
+// CIRCUITPY_AUDIOSPEED; here a firmware built without audiospeed
+// (AUDIODSP_MODULES) has no Resampler to find.
+#ifdef AUDIODSP_WITHOUT_AUDIOSPEED
+#define AUDIOSAMPLE_IS_RESAMPLER(obj) ((void)(obj), false)
+#else
+#define AUDIOSAMPLE_IS_RESAMPLER(obj) mp_obj_is_type((obj), &audiospeed_resampler_type)
+#endif
+
 void audiosample_must_match(audiosample_base_t *self, mp_obj_t other_in, bool allow_mono_to_stereo) {
     const audiosample_base_t *other = audiosample_check(other_in);
     audiosample_check_for_deinit(other);
     // A Resampler is exempt from the rate check, because a rate it does not
     // match is the entire reason to use one: it is handed the destination's
     // rate at the bottom of this function and resamples to it. Upstream does
-    // exactly this, gated on CIRCUITPY_AUDIOSPEED; audiodsp always builds
-    // audiospeed, so there is nothing to gate on.
+    // exactly this.
     if (other->sample_rate != self->sample_rate &&
-        !mp_obj_is_type(other_in, &audiospeed_resampler_type)) {
+        !AUDIOSAMPLE_IS_RESAMPLER(other_in)) {
         mp_raise_ValueError_varg(MP_ERROR_TEXT("The sample's %q does not match"), MP_QSTR_sample_rate);
     }
     if ((!allow_mono_to_stereo || (allow_mono_to_stereo && self->channel_count != 2)) && other->channel_count != self->channel_count) {
@@ -440,10 +448,12 @@ void audiosample_must_match(audiosample_base_t *self, mp_obj_t other_in, bool al
     // happens, and it covers the whole palette because every node's `play()`
     // comes through here -- which is why upstream put it here too, rather
     // than in each node.
-    if (mp_obj_is_type(other_in, &audiospeed_resampler_type)) {
+    #ifndef AUDIODSP_WITHOUT_AUDIOSPEED
+    if (AUDIOSAMPLE_IS_RESAMPLER(other_in)) {
         audiospeed_resampler_set_sample_rate(MP_OBJ_TO_PTR(other_in),
             self->sample_rate);
     }
+    #endif
 }
 
 bool audiosample_deinited(const audiosample_base_t *self) {

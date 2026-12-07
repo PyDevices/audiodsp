@@ -82,6 +82,20 @@ the **build** step — `micropython.mk`/`micropython.cmake` read it, not
 `fetch_deps.sh`, and on CMake ports it is an *environment* variable, not a
 `-D` cache entry.
 
+To fit a firmware into less flash, name the modules it needs in
+`AUDIODSP_MODULES` and leave the rest out. Each module you name brings the
+ones it needs, and `audiocore` always comes:
+
+```sh
+make AUDIODSP_MODULES="audiopump audiometer"            # unix, windows
+cmake -DAUDIODSP_MODULES="audiopump;audiometer" ...     # esp32, rp2
+```
+
+On a CMake port a board can set it in its own `.cmake` file instead, with
+`set(AUDIODSP_MODULES audiopump audiometer)`. A module left out isn't
+compiled, so importing it raises `ImportError`. Leave the variable unset and
+every module is built.
+
 
 **Older than 1.29?** Manifests there have no `c_module()`, so do not include
 this one; use `USER_C_MODULES`. On esp32 and rp2 point it at this checkout;
