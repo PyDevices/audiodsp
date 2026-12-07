@@ -13,4 +13,4 @@ permissions:
 
 jobs:
   style:
-    uses: PyDevices/.github/.github/workflows/reusable-style-check.yml@publishing-v28
+    uses: PyDevices/.github/.github/workflows/reusable-style-check.yml@publishing-v33
