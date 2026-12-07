@@ -1,3 +1,8 @@
+## v0.6.21.dev0 (2026-12-07)
+
+- audiomp3: how fast it decodes on a classic ESP32, and what slows it (#486)
+- audiopump: a park that times out no longer leaves the pump parked (#484)
+
 ## v0.6.20 (2026-12-04)
 
 - Meter: scale by 2^k correctly where double is a 32-bit float (#482)
