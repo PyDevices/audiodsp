@@ -1,3 +1,7 @@
+## v0.6.21.dev1 (2026-12-07)
+
+- MicroPython builds: name the modules a firmware needs (AUDIODSP_MODULES) (#488)
+
 ## v0.6.21.dev0 (2026-12-07)
 
 - audiomp3: how fast it decodes on a classic ESP32, and what slows it (#486)
