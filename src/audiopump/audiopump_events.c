@@ -190,6 +190,7 @@ static void audiopump_apply_play(audiopump_event_t *e, uint32_t *refused) {
 // `audiodsp_modal_config_finish` is not called here because `get_buffer`
 // already calls it at the top of every block, so the coefficients derived
 // from these numbers are recomputed before the first sample that uses them.
+#ifndef AUDIODSP_WITHOUT_AUDIOMODAL
 static void audiopump_apply_strike(audiopump_event_t *e) {
     audiomodal_bank_obj_t *bank = MP_OBJ_TO_PTR(e->target);
     mp_buffer_info_t table;
@@ -209,6 +210,7 @@ static void audiopump_apply_strike(audiopump_event_t *e) {
             AUDIODSP_MODAL_MIN_DECAY, 0.0f);
     }
 }
+#endif
 
 uint32_t AUDIODSP_HOT audiopump_events_apply(mp_obj_t queue, uint32_t now,
     uint32_t block_frames) {
@@ -249,6 +251,7 @@ uint32_t AUDIODSP_HOT audiopump_events_apply(mp_obj_t queue, uint32_t now,
                 ((audiomixer_mixervoice_obj_t *)MP_OBJ_TO_PTR(e->target))
                 ->level.obj = e->arg;
                 break;
+            #ifndef AUDIODSP_WITHOUT_AUDIOMODAL
             case AUDIOPUMP_OP_STRIKE:
                 audiopump_apply_strike(e);
                 break;
@@ -257,6 +260,7 @@ uint32_t AUDIODSP_HOT audiopump_events_apply(mp_obj_t queue, uint32_t now,
                     &((audiomodal_bank_obj_t *)MP_OBJ_TO_PTR(e->target))
                     ->state);
                 break;
+            #endif
             default:
                 break;
         }
@@ -349,6 +353,12 @@ static void audiopump_events_validate(audiopump_events_obj_t *q, uint32_t op,
         }
         case AUDIOPUMP_OP_STRIKE:
         case AUDIOPUMP_OP_CHOKE: {
+            #ifdef AUDIODSP_WITHOUT_AUDIOMODAL
+            // A firmware built without audiomodal (AUDIODSP_MODULES) has no
+            // Bank for these to reach.
+            mp_raise_TypeError(MP_ERROR_TEXT(
+                "strike/choke want an audiomodal.Bank"));
+            #else
             if (!mp_obj_is_type(target, &audiomodal_bank_type)) {
                 mp_raise_TypeError(MP_ERROR_TEXT(
                     "strike/choke want an audiomodal.Bank"));
@@ -386,6 +396,7 @@ static void audiopump_events_validate(audiopump_events_obj_t *q, uint32_t op,
             // the same contract a scheduled Note already has.
             out->arg = arg;
             break;
+            #endif
         }
         default:
             mp_raise_ValueError(MP_ERROR_TEXT("unknown op"));

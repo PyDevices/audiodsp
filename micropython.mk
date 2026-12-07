@@ -18,6 +18,42 @@ MPAUDIO_SRC_DIR := $(MPAUDIO_MOD_DIR)/src
 
 CFLAGS_USERMOD += -I$(MPAUDIO_SRC_DIR)
 
+# --- which modules: AUDIODSP_MODULES ----------------------------------------
+#
+# Every module by default. A firmware short of flash names the ones it needs,
+# with spaces or commas: `make AUDIODSP_MODULES="audiopump audiometer"`. Each
+# named module brings the ones it needs, audiocore always comes, and the rest
+# aren't compiled, so importing one raises ImportError. micropython.cmake reads
+# the same variable and keeps the same table; change both together.
+MPAUDIO_ALL_MODULES := audiobiquad audioconvolve audiocore audiodelays \
+    audiodynamics audioecho audiofeatures audiofilters audiofm audiofreeverb \
+    audiograph audioladder audiomath audiometer audiomixer audiomodal audiomp3 \
+    audiooscillator audiopump audioroute audiosampler audioshaper audiospeed \
+    audioverb audiovorbis synthio
+MPAUDIO_NEEDS_audiomixer := synthio
+MPAUDIO_NEEDS_audiopump := audiomixer synthio
+MPAUDIO_NEEDS_audiometer := audiopump audiomixer synthio
+MPAUDIO_NEEDS_audiofeatures := audiopump audiomixer synthio
+MPAUDIO_NEEDS_audiograph := audiopump audiomixer synthio
+MPAUDIO_NEEDS_audiobiquad := synthio
+MPAUDIO_NEEDS_audiofilters := synthio
+MPAUDIO_NEEDS_audiodelays := audiofilters synthio
+MPAUDIO_NEEDS_audiofreeverb := audiofilters synthio
+MPAUDIO_COMMA := ,
+MPAUDIO_NAMED := $(strip $(subst $(MPAUDIO_COMMA), ,$(AUDIODSP_MODULES)))
+ifeq ($(MPAUDIO_NAMED),)
+MPAUDIO_MODULES := $(MPAUDIO_ALL_MODULES)
+else
+ifneq ($(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_NAMED)),)
+$(error audiodsp: AUDIODSP_MODULES names $(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_NAMED)), which isn't one of audiodsp's modules: $(MPAUDIO_ALL_MODULES))
+endif
+MPAUDIO_MODULES := $(sort audiocore $(MPAUDIO_NAMED) $(foreach m,$(MPAUDIO_NAMED),$(MPAUDIO_NEEDS_$(m))))
+endif
+MPAUDIO_LEFT_OUT := $(filter-out $(MPAUDIO_MODULES),$(MPAUDIO_ALL_MODULES))
+ifneq ($(MPAUDIO_LEFT_OUT),)
+$(info audiodsp: building $(MPAUDIO_MODULES); left out: $(MPAUDIO_LEFT_OUT))
+endif
+
 # The stm32 port compiles with -Werror=double-promotion. The engine computes
 # some coefficients in double on purpose, where the parity gates hold it to
 # the reference, so the warning is off for this module's own objects; the rest
@@ -358,6 +394,7 @@ ifneq ($(filter aarch64% arm64%,$(MPAUDIO_CC_MACHINE)),)
 CFLAGS_USERMOD += -DMP3DEC_GENERIC
 endif
 
+ifneq ($(filter audiomp3,$(MPAUDIO_MODULES)),)
 MPAUDIO_MP3_SRC_DIR := $(abspath $(MPAUDIO_MOD_DIR)/.deps/mp3/src)
 ifeq ($(wildcard $(MPAUDIO_MP3_SRC_DIR)/mp3dec.c),)
 MPAUDIO_MP3_SRC_DIR := $(abspath $(MPAUDIO_MOD_DIR)/../mp3/src)
@@ -404,6 +441,7 @@ SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiomp3/MP3Decoder.c \
     $(MPAUDIO_SRC_DIR)/audiomp3/module.c
 endif
+endif # audiomp3
 
 # --- audiovorbis (VorbisDecoder) ---
 #
@@ -412,10 +450,12 @@ endif
 # symbols and silences its warnings for its own code only. No qstrs in that
 # file, so it skips the qstr scan. Unlike audiomp3 there is nothing to fetch:
 # the decoder is in this repository. docs/reference/vorbis.md has what it needs.
+ifneq ($(filter audiovorbis,$(MPAUDIO_MODULES)),)
 SRC_USERMOD_LIB_C += $(MPAUDIO_SRC_DIR)/shared/audiodsp_vorbis.c
 SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiovorbis/VorbisDecoder.c \
     $(MPAUDIO_SRC_DIR)/audiovorbis/module.c
+endif
 
 # --- audiofeatures (Frontend) ---
 #
@@ -425,10 +465,21 @@ SRC_USERMOD_C += \
 # src/shared/audiodsp_microfrontend.c the way Tremor is. The library names its
 # headers by their full tensorflow/... path, hence the two include directories.
 # docs/guides/speech-features.md has what it does.
+ifneq ($(filter audiofeatures,$(MPAUDIO_MODULES)),)
 CFLAGS_USERMOD += -I$(MPAUDIO_MOD_DIR)/third_party/microfrontend -I$(MPAUDIO_MOD_DIR)/third_party/kissfft
 SRC_USERMOD_LIB_C += \
     $(MPAUDIO_SRC_DIR)/shared/audiodsp_microfrontend.c \
     $(MPAUDIO_SRC_DIR)/shared/audiodsp_features.c
 SRC_USERMOD_C += $(MPAUDIO_SRC_DIR)/audiofeatures/module.c
+endif
+
+# --- the modules AUDIODSP_MODULES left out (see the top of this file) -------
+#
+# Their own folders' sources come out of the build, and AUDIODSP_WITHOUT_<NAME>
+# tells the C that stays (audiocore, audiopump) that they're gone.
+ifneq ($(MPAUDIO_LEFT_OUT),)
+SRC_USERMOD_C := $(filter-out $(foreach m,$(MPAUDIO_LEFT_OUT),$(MPAUDIO_SRC_DIR)/$(m)/%),$(SRC_USERMOD_C))
+CFLAGS_USERMOD += $(addprefix -DAUDIODSP_WITHOUT_,$(addsuffix =1,$(shell echo $(MPAUDIO_LEFT_OUT) | tr a-z A-Z)))
+endif
 
 endif # not CircuitPython

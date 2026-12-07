@@ -440,6 +440,15 @@ jobs:
                 -DMICROPY_DIR="$GITHUB_WORKSPACE/micropython" \
                 -DMICROPY_FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py" \
                 -DUSER_C_MODULES="$GITHUB_WORKSPACE/audiodsp"
+      # A firmware that names only some modules: the rest have no sources and
+      # are marked left out, and what the named ones need comes with them.
+      - name: Configure with only some modules (AUDIODSP_MODULES)
+        run: |
+          cmake -S audiodsp/tests/cmake -B cmake-build-some \
+                -DMICROPY_DIR="$GITHUB_WORKSPACE/micropython" \
+                -DMICROPY_FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py" \
+                -DUSER_C_MODULES="$GITHUB_WORKSPACE/audiodsp" \
+                -DAUDIODSP_MODULES="audiometer;audiomath"
       # The same for CMake, where the revision was fixed when CMake configured
       # and stayed in CMakeCache.txt (audiodsp#156). Build, move HEAD, build
       # again without reconfiguring.
