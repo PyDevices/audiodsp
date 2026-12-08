@@ -13,6 +13,9 @@ audio pump holding up under live use such as a stompbox or a stage rig.
 - `audiopump.DriftResampler` converting down as well as up, with its filter's
   cutoff following the output rate, so a 48 kHz stream can play on a
   44.1 kHz output.
+- `audiocore.get_buffer` filling a buffer you pass in, instead of copying each
+  buffer into a new one: an MP3 played from Python makes about 176 KB of garbage
+  a second that way, and the collections it causes can starve a small ring.
 
 Bugs, and things you need that don't work yet, go to
 [issues](https://github.com/PyDevices/audiodsp/issues).
