@@ -173,6 +173,30 @@ static void audiosample_exit_pull(void) {
     audiosample_pull_depth--;
 }
 
+// --- file sources pull without the lock ------------------------------------
+//
+// WaveFile, MP3Decoder and VorbisDecoder read through the VFS inside their
+// pull. The pump refuses them (audiopump_refuse_unpumpable) and they fault
+// UNPUMPABLE on the pump's thread, so only the interpreter ever pulls one,
+// and nothing sits upstream of one to close a loop. Taking the pump lock for
+// that pull held it through a whole MP3 frame's decode and its file read,
+// and the pump waited behind it: on a classic ESP32 playing an MP3 into a
+// ring, a quarter of the pump's busy time was that wait, and the ring ran
+// dry (audiodsp#491). So their pulls skip the lock and the loop guard.
+//
+// The pump's own pull of one (a file behind a node that hides its sources)
+// still holds the lock, because the pump takes it before it pulls the graph,
+// and the source's deinit still takes it, so the pump never finds one half
+// torn down. What the lock no longer orders is the interpreter's pull of a
+// file source against a deinit of the same source from another Python
+// thread; like closing a file another thread is reading, that is the
+// caller's to avoid.
+static bool audiosample_is_file_source(mp_obj_t sample_obj) {
+    qstr name = mp_obj_get_type(sample_obj)->name;
+    return name == MP_QSTR_WaveFile || name == MP_QSTR_MP3Decoder
+           || name == MP_QSTR_VorbisDecoder;
+}
+
 void audiosample_reset_buffer(mp_obj_t sample_obj, bool single_channel_output, uint8_t audio_channel) {
     micropython_sample_adapter_t adapter;
     audiodsp_sample_source_t source;
@@ -193,6 +217,11 @@ void audiosample_reset_buffer(mp_obj_t sample_obj, bool single_channel_output, u
         if (audiodsp_pump_on_pump_thread()) {
             audiodsp_pump_fault_set(AUDIODSP_PUMP_FAULT_DEINITED);
         }
+        return;
+    }
+    if (audiosample_is_file_source(sample_obj)) {
+        (void)audiodsp_sample_reset(&source, single_channel_output,
+            audio_channel);
         return;
     }
     audiodsp_pump_lock_acquire_nested();
@@ -229,15 +258,21 @@ audioio_get_buffer_result_t audiosample_get_buffer(mp_obj_t sample_obj,
     }
     const uint8_t *shared_buffer = NULL;
     audiodsp_buffer_result_t result = AUDIODSP_BUFFER_ERROR;
-    audiodsp_pump_lock_acquire_nested();
-    if (!audiosample_enter_pull()) {
+    audiodsp_status_t status;
+    if (audiosample_is_file_source(sample_obj)) {
+        status = audiodsp_sample_get(&source, single_channel_output,
+            channel, &shared_buffer, buffer_length, &result);
+    } else {
+        audiodsp_pump_lock_acquire_nested();
+        if (!audiosample_enter_pull()) {
+            audiodsp_pump_lock_release_nested();
+            return GET_BUFFER_ERROR;
+        }
+        status = audiodsp_sample_get(&source, single_channel_output,
+            channel, &shared_buffer, buffer_length, &result);
+        audiosample_exit_pull();
         audiodsp_pump_lock_release_nested();
-        return GET_BUFFER_ERROR;
     }
-    audiodsp_status_t status = audiodsp_sample_get(&source, single_channel_output,
-        channel, &shared_buffer, buffer_length, &result);
-    audiosample_exit_pull();
-    audiodsp_pump_lock_release_nested();
     if (status != AUDIODSP_STATUS_OK) {
         *buffer = NULL;
         *buffer_length = 0;
