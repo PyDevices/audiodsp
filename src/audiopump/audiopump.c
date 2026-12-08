@@ -207,6 +207,9 @@ enum {
 // whose wake is lost -- or one whose park_spin is still the old yield -- costs
 // a bounded stall rather than a hung pump.
 #define AUDIOPUMP_RING_WAIT_US (20000)
+// One wait for a starved ring in front of a sink with a lead: short, so the
+// first block after the ring refills goes out soon after.
+#define AUDIOPUMP_LEAD_WAIT_US (5000)
 
 #define FNV_OFFSET (0xcbf29ce484222325ULL)
 #define FNV_PRIME  (0x100000001b3ULL)
@@ -282,6 +285,14 @@ typedef struct {
     // pump keeps (the sink's capacity - csink_room) queued and no more,
     // however large the sink's ring is. 0: write whenever anything fits.
     uint32_t csink_room;
+    // A sink that plays from a buffer of its own (a Bluetooth source) says
+    // how big it is, in bytes, and how much of it it wants kept. While it
+    // holds more than `csink_lead` and the tail is a ring with less than a
+    // block in it, the pump waits for the ring instead of writing a block of
+    // silence: the sink's lead carries the sound across the wait. 0 for
+    // every other sink, which keeps the silent block.
+    uint32_t csink_cap;
+    uint32_t csink_lead;
     // The level the blocks go to the sink at, 32768 for as they are. The
     // interpreter stores it (sink_gain()), the pump loads it: one word.
     uint32_t csink_gain;
@@ -1309,6 +1320,30 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             ctx->status[STATUS_PARK_US] = park_us;
         }
 
+        // A starved ring in front of a sink that still has plenty queued:
+        // wait for the ring rather than write silence into the middle of
+        // the sound. A garbage collection on the interpreter can stop the
+        // ring's producer for longer than the ring holds, and the sink's own
+        // lead outlasts it. Below that lead the silent block goes as before,
+        // so the sink never runs dry because of this.
+        if (ctx->csink_lead && !ctx->service_mode && port->park_spin != NULL
+            && !ctx->csink_gone && audiopump_ring_starved(ctx->sample)) {
+            const int room = ctx->csink.space(ctx->csink.ctx);
+            if (room >= 0 && (uint32_t)room < ctx->csink_cap
+                && ctx->csink_cap - (uint32_t)room > ctx->csink_lead) {
+                const uint64_t w0 = audiopump_now_us();
+                AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_RING_WAIT);
+                port->park_spin(AUDIOPUMP_LEAD_WAIT_US);
+                // Charged as time waiting on the sink, which it is: the
+                // sink's lead is what decides how long it can last. The
+                // busy figures stay what the pump spent working.
+                out.sink_us += audiopump_now_us() - w0;
+                ctx->status[STATUS_SINK_US] = out.sink_us;
+                // Round again: stop, park and retarget are all at the top.
+                continue;
+            }
+        }
+
         const uint8_t *buffer = NULL;
         uint32_t length = 0;
         const uint64_t t0 = audiopump_now_us();
@@ -2028,7 +2063,7 @@ static mp_obj_t audiopump_spawn(size_t n_args, const mp_obj_t *pos_args,
     mp_map_t *kw_args) {
     enum { ARG_sample, ARG_blocks, ARG_status, ARG_sink, ARG_ring, ARG_core,
            ARG_prio, ARG_stack, ARG_psram, ARG_timeout_ms, ARG_pace, ARG_loop,
-           ARG_sink_room, ARG_sink_gain };
+           ARG_sink_room, ARG_sink_gain, ARG_sink_capacity, ARG_sink_lead };
     static const mp_arg_t allowed[] = {
         { MP_QSTR_sample,     MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
         { MP_QSTR_blocks,     MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
@@ -2049,6 +2084,10 @@ static mp_obj_t audiopump_spawn(size_t n_args, const mp_obj_t *pos_args,
         { MP_QSTR_sink_room,  MP_ARG_INT,  { .u_int = 0 } },
         // For a C sink: the level the audio goes to it at, 0.0 to 1.0.
         { MP_QSTR_sink_gain,  MP_ARG_OBJ,  { .u_obj = mp_const_none } },
+        // For a C sink with a buffer of its own: its size in bytes, and the
+        // bytes it must still hold for the pump to wait on a starved ring.
+        { MP_QSTR_sink_capacity, MP_ARG_INT, { .u_int = 0 } },
+        { MP_QSTR_sink_lead,  MP_ARG_INT,  { .u_int = 0 } },
     };
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed),
@@ -2082,6 +2121,11 @@ static mp_obj_t audiopump_spawn(size_t n_args, const mp_obj_t *pos_args,
         ? (uint32_t)args[ARG_sink_room].u_int : 0;
     AUDIOPUMP_STORE_REL(&audiopump_ctx.csink_gain,
         audiopump_csink_gain_from(args[ARG_sink_gain].u_obj));
+    if (audiopump_ctx.csink_on && args[ARG_sink_capacity].u_int > 0
+        && args[ARG_sink_lead].u_int > 0) {
+        audiopump_ctx.csink_cap = (uint32_t)args[ARG_sink_capacity].u_int;
+        audiopump_ctx.csink_lead = (uint32_t)args[ARG_sink_lead].u_int;
+    }
     if (args[ARG_pace].u_bool) {
         audiopump_ctx.paced = true;
         audiopump_ctx.pace_rate =
@@ -2913,6 +2957,9 @@ static const mp_rom_map_elem_t audiopump_globals_table[] = {
       MP_ROM_INT(AUDIOPUMP_STATUS_WORDS) },
     // spawn(sink=<bytes>) takes a published C sink in this build.
     { MP_ROM_QSTR(MP_QSTR_C_SINK), MP_ROM_TRUE },
+    // spawn(sink_capacity=, sink_lead=): the pump waits on a starved ring
+    // while such a sink still holds its lead.
+    { MP_ROM_QSTR(MP_QSTR_SINK_LEAD), MP_ROM_TRUE },
     { MP_ROM_QSTR(MP_QSTR_sink_gain), MP_ROM_PTR(&audiopump_sink_gain_obj) },
 };
 static MP_DEFINE_CONST_DICT(audiopump_globals, audiopump_globals_table);

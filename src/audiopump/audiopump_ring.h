@@ -37,5 +37,6 @@ uint32_t audiopump_ring_sink_write(void *ctx, const uint8_t *src, uint32_t len);
 // because the ring ran short, as an underrun of the ring.
 uint32_t audiopump_ring_capacity(void *ctx);
 uint32_t audiopump_ring_readable(void *ctx);
+bool audiopump_ring_starved(mp_obj_t obj);
 void audiopump_ring_read(void *ctx, uint8_t *dst, uint32_t len);
 void audiopump_ring_starve(void *ctx, uint32_t len);

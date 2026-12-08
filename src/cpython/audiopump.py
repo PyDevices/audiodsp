@@ -55,6 +55,7 @@ STATUS_BYTES = STATUS_WORDS * 8
 # Why a service() call gave the thread back, packed as `blocks << 2 | why`.
 SERVICE_SHIFT = 2
 C_SINK = False
+SINK_LEAD = False
 SERVICE_MASK = 3
 SERVICE_MORE = 0
 SERVICE_FULL = 1
@@ -537,12 +538,12 @@ def sink_gain(level, /):
 
 def spawn(sample, blocks, status, sink=None, ring=None, core=-1, prio=21,
           stack=16384, psram=False, timeout_ms=200, pace=False, loop=False,
-          sink_room=0, sink_gain=None):
+          sink_room=0, sink_gain=None, sink_capacity=0, sink_lead=0):
     """Adopt `sample` as the pump's tail. Returns -2: there is no thread.
 
     Not one block is pulled here. `service()` runs the loop; `core`, `prio`,
-    `stack`, `psram`, `timeout_ms` and `pace` are accepted for the boards'
-    sake and mean nothing without a thread.
+    `stack`, `psram`, `timeout_ms`, `pace`, `sink_capacity` and `sink_lead`
+    are accepted for the boards' sake and mean nothing without a thread.
     """
     global _live
     if _live:
