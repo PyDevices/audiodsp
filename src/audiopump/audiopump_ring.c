@@ -207,6 +207,16 @@ uint32_t audiopump_ring_readable(void *ctx) {
     return AUDIOPUMP_RING_LOAD_ACQ(&self->w) - self->r;
 }
 
+// Whether the next pull would find less than a block, and so hand out
+// silence. For a ring that is the tail; any other object answers false.
+bool audiopump_ring_starved(mp_obj_t obj) {
+    if (!mp_obj_is_type(obj, &audiopump_ring_type)) {
+        return false;
+    }
+    audiopump_ring_obj_t *self = MP_OBJ_TO_PTR(obj);
+    return AUDIOPUMP_RING_LOAD_ACQ(&self->w) - self->r < self->block;
+}
+
 void AUDIODSP_HOT audiopump_ring_read(void *ctx, uint8_t *dst, uint32_t len) {
     audiopump_ring_obj_t *self = ctx;
     const uint32_t r = self->r;

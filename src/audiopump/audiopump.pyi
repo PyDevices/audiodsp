@@ -52,6 +52,8 @@ SERVICE_DONE: int
 """`service` result: the pump has ended."""
 C_SINK: bool
 """Whether `spawn` takes a C sink as ``sink``. False on CPython."""
+SINK_LEAD: bool
+"""Whether `spawn` takes ``sink_capacity`` and ``sink_lead``. False on CPython."""
 SERVICE_MASK: int
 """Mask for the reason in a `service` result: ``result & SERVICE_MASK``."""
 SERVICE_SHIFT: int
@@ -90,6 +92,8 @@ def spawn(
     loop: bool = False,
     sink_room: int = 0,
     sink_gain: float | None = None,
+    sink_capacity: int = 0,
+    sink_lead: int = 0,
 ) -> int:
     """Start pulling a graph on a thread of its own.
 
@@ -136,6 +140,14 @@ def spawn(
             the sink's own buffer is. 0 writes whenever anything fits.
         sink_gain: For a C sink, the level the audio goes to it at, 0.0 to
             1.0. None is 1.0. `sink_gain` changes it while the pump plays.
+        sink_capacity: For a C sink, the most it can hold, in bytes. Given
+            with ``sink_lead``.
+        sink_lead: For a C sink that plays from a buffer of its own, such as
+            a Bluetooth source: while it holds more than this many bytes,
+            the pump waits for the graph's `Ring` to fill again rather than
+            write a block of silence when the ring runs dry. 0, the default,
+            keeps the silent block, which a sink clocked by its own wire
+            needs. Only on a thread; service mode ignores it.
 
     Returns:
         The core the thread runs on, or -1 when it has no core affinity, or -2
