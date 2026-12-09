@@ -1,3 +1,6 @@
+## v0.6.21rc1 (2026-12-09)
+
+
 ## v0.6.21.dev2 (2026-12-09)
 
 - ROADMAP: get_buffer into a buffer the caller passes (#494)
