@@ -3,6 +3,24 @@
 audiodsp is heading toward more of the audio graph on more boards, with the
 audio pump holding up under live use such as a stompbox or a stage rig.
 
+## On stock MicroPython
+
+- The effects, FM and sampler, MP3 and Vorbis modules as native modules for each
+  architecture, so stock MicroPython installs them with mip. OmniPython firmware
+  shares the pump's lock with them through a published function table.
+- Ogg Vorbis leaves the default firmware and installs as a native module, once
+  its tables are const. Code that decodes Vorbis installs that module first.
+
+## One audio surface
+
+- CircuitPython's module names behave exactly as CircuitPython's. Our additions,
+  such as `Mixer.level_ramp`, a tuple `Note.filter` and 64 voices, move to our
+  own modules, and code that uses them changes its imports.
+- Our own modules fold into a handful of names, one per native module, with
+  one filter, one reverb and one delay among them. No aliases stay behind.
+- `audiopump` becomes internal: you play through `audiobusio` or `audioio`, and
+  its status names go private. audiograph's node kinds get names.
+
 ## Later
 
 - An RP2 pump driver: the pump on the RP2040's or RP2350's second core with a
