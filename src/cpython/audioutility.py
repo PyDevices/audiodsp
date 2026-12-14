@@ -7,7 +7,6 @@
 Route audio: fan one stream out to parallel branches, or move it between
 the channels.
 
-Unlike the rest of this package, `audioutility` is not a CircuitPython module.
 `Splitter` comes from micropython-vst3's `vstaudio` engine, where the effects
 library's exciters, Haas wideners and multiband splits are built on it.
 `MidSide` is audiodsp's own and has no ancestor anywhere: it turns a stereo
@@ -29,10 +28,8 @@ drags it forward: that branch skips ahead rather than stalling the graph.
 Arithmetic on audio streams: one multiplied by another, and one divided
 down in frequency.
 
-Unlike most of this package, `audioutility` is not a CircuitPython module and did
-not come from micropython-vst3's engine either - audiodsp adds it. Nothing else
-in the palette multiplies two *streams*: `synthio` rings a note against an
-oscillator, which cannot reach a microphone, a sampler, or the output of
+`Multiply` is audiodsp's own too. Nothing else in the palette multiplies two
+*streams*: `synthio` rings a note against an oscillator, which cannot reach a microphone, a sampler, or the output of
 another effect, and an LFO-driven parameter updates once per block (about
 187 Hz at 48 kHz) where a ring modulator wants hundreds of hertz.
 

@@ -27,7 +27,7 @@
 //| stream, a second codec) at the output's rate, steering its ratio so the
 //| Ring neither runs dry nor overflows.
 //|
-//| `Tap` copies what goes out, for `audioanalysis` and `audioanalysis` to read
+//| `Tap` copies what goes out, for `audioanalysis.Meter` and `audioanalysis.Frontend` to read
 //| in C. Here it is a sample too: ``tap.play(source)``, then play the tap::
 //|
 //|     tap = Tap(channel_count=2)

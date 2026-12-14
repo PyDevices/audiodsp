@@ -39,7 +39,7 @@
 #define AUDIODSP_HOT
 #endif
 
-// The same, for audioanalysis's per-block feed and analysis and the real FFT it
+// The same, for audioanalysis.Meter's per-block feed and analysis and the real FFT it
 // runs 90 times a second (shared/audiodsp_meter.c, shared/audiodsp_fft.c).
 // Separate from AUDIODSP_HOT because it is ON by default where it exists:
 // the meter runs in usbif's sound-card pump, and from flash it cost that core

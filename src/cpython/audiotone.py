@@ -118,14 +118,14 @@ of it reaches -- and `post_gain` is what decides whether that overshoot
 then clips. Keep `post_gain * max(abs(curve))` at or below `CLIP_HEADROOM`
 (about 0.74 of full scale) for a curve that reaches the rails, and put the
 rest of the wanted level on a mixer voice after this node rather than on
-this knob. Measured table: `docs/dev/upstream-record.md`, "`audiotone`"
+this knob. Measured table: `docs/dev/upstream-record.md`, "`audiotone.Waveshaper`"
 (audiodsp#99).
 
 `hysteresis` is off by default and is the one thing a table cannot do: give
 the curve a memory, so a slow triangle in and out traces two different paths
 and encloses an area. At zero the node is a static table, sample for sample.
 
-A new module rather than arguments on `Distortion`, deliberately: an argument
+A class of ours rather than arguments on `Distortion`, deliberately: an argument
 added to audiodsp's copy of a CircuitPython module would not exist on a stock
 board, so an effect written against it would silently be a different effect
 there. This either installs whole or is absent and says so on import.
@@ -171,7 +171,7 @@ Connect it with `modulate(cutoff=source)` or in the constructor. Only its
 first channel is read, as a fraction `v` of full scale (-1..1), and the
 cutoff is `cutoff_hz * 2 ** (v * cutoff_octaves)`, clamped to the same band
 `cutoff_hz` is. `cutoff_octaves` defaults to 10, the same scale as
-`audiovoices`'s pitch input. An input that is not connected, or runs
+`audiovoices.Oscillator`'s pitch input. An input that is not connected, or runs
 dry, counts as zero, and zero is the filter exactly as `cutoff_hz` sets it.
 
     ladder.modulate(cutoff=lfo)
@@ -183,7 +183,7 @@ CircuitPython effects: a host running 64-frame blocks passes
 no latency and a cutoff that can move every 64 frames. It defaults to 256
 frames, which is also the most it can be. The filter is the same at any size.
 
-A module of its own rather than arguments on `audiofilters.Filter`,
+A class of its own rather than arguments on `audiofilters.Filter`,
 deliberately: an argument added to audiodsp's copy of a CircuitPython module
 would not exist on a stock board, so an effect written against it would
 silently be a different effect there. This either installs whole or is absent
@@ -192,8 +192,7 @@ and says so on import.
 Envelope-follower dynamics processing: compression, limiting, downward
 expansion, gating and transient shaping.
 
-Unlike the rest of this package, `audiotone` is not a CircuitPython module.
-It comes from micropython-vst3's `vstaudio` engine, which grew it for its
+`Dynamics` comes from micropython-vst3's `vstaudio` engine, which grew it for its
 effects library, and it is provided here for MicroPython, CPython and patched
 CircuitPython alike.
 
@@ -536,7 +535,7 @@ GROUP_DELAY_SAMPLES = {1: 0.0, 2: 2.2, 4: 3.3, 8: 3.9}
 #: Above roughly this fraction of full scale, `post_gain` on a curve that
 #: reaches the rails re-clips the decimator's own overshoot at the base
 #: rate rather than anything the oversampling can still fix -- see the
-#: docstring above and docs/dev/upstream-record.md's `audiotone` section for
+#: docstring above and docs/dev/upstream-record.md's "`audiotone.Waveshaper`" section for
 #: the measured table (audiodsp#99). Documentation only, the same as
 #: `GROUP_DELAY_SAMPLES` above it: neither the MicroPython usermod's module
 #: globals (`src/audiotone/module.c`) nor the CircuitPython spike's
@@ -969,7 +968,7 @@ class Ladder(_AudioSample):
         # source frames it has already taken, the rule CircuitPython's effects
         # follow and the one clear() always had: the source was not reset, so
         # dropping them would skip that much of it.
-        # Like audiospace and unlike audiotone, all of its own state goes: a
+        # Like audiospace.FeedbackDelay and unlike Dynamics, all of its own state goes: a
         # self-oscillating filter restarted with its integrators still
         # charged carries the previous take's tone into the new one.
         self._state.reset()

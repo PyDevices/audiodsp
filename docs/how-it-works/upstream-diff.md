@@ -192,7 +192,7 @@ Here a low-pass settles at exact zero at 400 Hz and above, and within a few
 counts of it at 100 Hz and 40 Hz, which you can't hear.
 
 For a filter whose tail must reach exact zero at any frequency, use
-`audiotone`, which keeps its state in floating point. Above a few hundred
+`audiotone.Biquad`, which keeps its state in floating point. Above a few hundred
 hertz the two differ by a few LSB, so a sketch ported from CircuitPython can
 keep its `audiofilters.Filter`.
 

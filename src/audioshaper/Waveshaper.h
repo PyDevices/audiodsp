@@ -1,11 +1,11 @@
 // audiotone.Waveshaper -- MicroPython bindings over the runtime-neutral
 // waveshaper in shared/audiodsp_shaper.c.
 //
-// A separate module rather than arguments on `audiofilters.Distortion`,
-// deliberately, and for the same reason `audiospace` is not `audiodelays`:
+// A separate class rather than arguments on `audiofilters.Distortion`,
+// deliberately, and for the same reason `audiospace.FeedbackDelay` is not `audiodelays.Echo`:
 // `Distortion` is CircuitPython's, and an argument added to audiodsp's copy of
 // it would not exist on a stock board -- so an `Overdrive` written against it
-// would silently be a different effect there. A new module either installs
+// would silently be a different effect there. A module of ours either installs
 // whole, as a user C module, or is absent and says so on import.
 //
 // SPDX-License-Identifier: MIT

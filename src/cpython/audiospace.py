@@ -116,7 +116,7 @@ always lands:
 It is the same setting as `delay_ms`, so `delay_slew` glides to it too. Give
 one or the other: naming both in one call raises `TypeError`.
 
-A new module rather than arguments on `Echo`, deliberately: an argument added
+A class of ours rather than arguments on `Echo`, deliberately: an argument added
 to audiodsp's copy of a CircuitPython module would not exist on a stock board,
 so an effect written against it would silently be a different effect there.
 This either installs whole or is absent and says so on import.
@@ -170,7 +170,7 @@ Every filter is off at zero -- `damping_hz`, `bandwidth_hz`, `low_cut_hz`,
 `audiospace.FeedbackDelay` adopted, so a rack built out of several of these
 nodes has one meaning for the word.
 
-A new module rather than arguments on `Freeverb`, deliberately: an argument
+A class of ours rather than arguments on `Freeverb`, deliberately: an argument
 added to audiodsp's copy of a CircuitPython module would not exist on a stock
 board, so an effect written against it would silently be a different effect
 there. This either installs whole or is absent and says so on import.
@@ -328,7 +328,7 @@ class FeedbackDelay(_AudioSample):
         # source frames it has already taken, the rule CircuitPython's effects
         # follow and the one clear() always had: the source was not reset, so
         # dropping them would skip that much of it.
-        # Unlike audiotone, all of its own state goes. A delay's whole
+        # Unlike audiotone.Dynamics, all of its own state goes. A delay's whole
         # state is audible: a chain restarted with the old repeats still in
         # the line plays the previous take over the new one.
         self._state.reset()
@@ -499,7 +499,7 @@ class Tank(_AudioSample):
         # source frames it has already taken, the rule CircuitPython's effects
         # follow and the one clear() always had: the source was not reset, so
         # dropping them would skip that much of it.
-        # Unlike audiotone, all of its own state goes. A reverberation tail
+        # Unlike audiotone.Dynamics, all of its own state goes. A reverberation tail
         # is entirely state: a chain restarted with the old tail still in the
         # lines plays the previous take underneath the new one.
         self._state.reset()

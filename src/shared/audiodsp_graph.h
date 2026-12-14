@@ -122,7 +122,7 @@ typedef enum {
     AUDIODSP_GRAPH_LAG,
     // inputs: signal, clock. params: lag coefficient, rate Hz. Holds the
     // signal at each rising edge of the clock (vrack's SampleAndHoldCore);
-    // with the clock open and a rate set, audiotone's sample-and-hold
+    // with the clock open and a rate set, audiotone.SampleHold's
     // kernel refreshes it that many times a second instead.
     AUDIODSP_GRAPH_SAMPLE_HOLD,
     // inputs: audio, cutoff CV. params: type, cutoff Hz, depth, resonance,

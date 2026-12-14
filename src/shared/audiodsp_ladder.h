@@ -14,7 +14,7 @@
 //     comes from.
 //   * Nothing else in the palette closes a loop of the right shape. An
 //     audiodsp graph is a pull DAG in which no node accepts its own output, so
-//     a loop exists only inside one C kernel. `audiospace`'s loop is
+//     a loop exists only inside one C kernel. `audiospace.FeedbackDelay`'s loop is
 //     `echo * decay + sample` into a delay line -- one tap, no filter in the
 //     path (audiodsp_echo.c:24, :31). `audiospace.FeedbackDelay`'s loop is a
 //     comb: its resonances are harmonics of 1/delay, not one movable cutoff.
@@ -32,8 +32,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-//: Frames one output block carries. The same 256 audiotone, audioutility and
-//: audiospace use, so a chain built out of several of them moves in one block
+//: Frames one output block carries. The same 256 audiotone.Dynamics, audioutility.Multiply and
+//: audiospace.FeedbackDelay use, so a chain built out of several of them moves in one block
 //: size.
 #define AUDIODSP_LADDER_FRAMES 256u
 
@@ -185,7 +185,7 @@ void audiodsp_ladder_set_channel_count(audiodsp_ladder_config_t *config,
 void audiodsp_ladder_state_init(audiodsp_ladder_state_t *state);
 
 // Clears the integrators, the solver's history and the upsampler's. Like
-// audiospace and unlike audiotone, everything goes: a self-oscillating
+// audiospace.FeedbackDelay and unlike audiotone.Dynamics, everything goes: a self-oscillating
 // filter restarted with its integrators still charged carries the previous
 // take's tone into the new one.
 void audiodsp_ladder_reset(audiodsp_ladder_state_t *state);

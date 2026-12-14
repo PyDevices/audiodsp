@@ -108,7 +108,7 @@ static mp_obj_t audiobiquad_allpass_make_new(const mp_obj_type_t *type,
         (uint32_t)channel_count, (uint32_t)stages);
     // `stages` sizes the state, so the binding allocates it and the DSP
     // layer only borrows the pointer -- the same division of labour
-    // audiospace and audiospace use.
+    // audiospace.FeedbackDelay and audiospace.Convolver use.
     const uint32_t count = (uint32_t)(channel_count * stages);
     float *lanes = m_malloc((size_t)count * sizeof(float));
     memset(lanes, 0, (size_t)count * sizeof(float));

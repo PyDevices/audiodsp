@@ -1,4 +1,4 @@
-// audioanalysis's engine. See audiodsp_meter.h for the method.
+// audioanalysis.Meter's engine. See audiodsp_meter.h for the method.
 //
 // SPDX-License-Identifier: MIT
 

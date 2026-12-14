@@ -126,7 +126,7 @@ typedef struct {
     bool high;
     float held;
     float out;
-    // The free-running hold when the clock is open: audiotone's kernel.
+    // The free-running hold when the clock is open: audiotone.SampleHold's kernel.
     audiodsp_samplehold_config_t config;
     audiodsp_samplehold_state_t state;
     uint32_t rate;

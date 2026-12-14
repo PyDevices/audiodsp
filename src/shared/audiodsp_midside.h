@@ -25,7 +25,7 @@
 
 #include <stdint.h>
 
-//: Frames one output block carries. The same 256 audioutility and audiotone
+//: Frames one output block carries. The same 256 audioutility.Multiply and audiotone.Dynamics
 //: use, so a chain built out of any of them moves in one block size.
 #define AUDIODSP_MIDSIDE_FRAMES 256u
 

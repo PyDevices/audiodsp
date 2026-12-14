@@ -1,4 +1,4 @@
-// audioanalysis: speech features for a wake word model. audiodsp's own; the
+// audioanalysis.Frontend: speech features for a wake word model. audiodsp's own; the
 // engine is shared/audiodsp_features.c.
 //
 //   fe = audioanalysis.Frontend()

@@ -187,7 +187,7 @@ void audiodsp_biquad_process(const audiodsp_biquad_coefficients_t *c,
 //
 // See audiodsp_biquad.h for why this exists beside the widened kernel above:
 // audiodsp#77, 2026-09-09. Upstream nodes run this so they render
-// CircuitPython's bytes; `audiotone`, which is ours, runs the widened one.
+// CircuitPython's bytes; `audiotone.Biquad`, which is ours, runs the widened one.
 //
 // It is shared-module/synthio/Biquad.c as of CircuitPython main ae47a3f15d,
 // which is ahead of the pinned 11.0.0-alpha.2 in two commits from

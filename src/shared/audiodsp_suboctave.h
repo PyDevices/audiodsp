@@ -44,8 +44,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-//: Frames one output block carries. The same 256 audiotone, audioutility's
-//: Multiply and audiospace use, so a chain built out of several of them moves
+//: Frames one output block carries. The same 256 audiotone.Dynamics, audioutility.Multiply
+//: and audiospace.FeedbackDelay use, so a chain built out of several of them moves
 //: in one block size.
 #define AUDIODSP_SUBOCTAVE_FRAMES 256u
 

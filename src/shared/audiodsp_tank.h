@@ -23,7 +23,7 @@
 //     fraction of a millisecond. Nothing outside the loop can reach it.
 //
 // `audiofreeverb` is untouched by this module: it is CircuitPython's, and a
-// new module either installs whole or is absent and says so on import.
+// module of ours either installs whole or is absent and says so on import.
 //
 // The pulling loop is not here, for the same reason it is not in
 // audiodsp_feedback_delay.c: each runtime reaches its audio graph differently.
@@ -223,7 +223,7 @@ void audiodsp_tank_state_init(audiodsp_tank_state_t *state,
 void audiodsp_tank_state_recut(audiodsp_tank_state_t *state,
     const audiodsp_tank_config_t *config, int16_t *buffer);
 
-// Clears every line and every filter. Like audiospace and unlike audiotone
+// Clears every line and every filter. Like audiospace.FeedbackDelay and unlike audiotone.Dynamics
 // this really does drop everything: a reverberation tail is entirely state,
 // and a chain restarted with the old tail still in the lines plays the
 // previous take underneath the new one.

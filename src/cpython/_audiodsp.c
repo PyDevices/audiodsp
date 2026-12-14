@@ -712,7 +712,7 @@ static PyObject *biquad_state_process(audiodsp_biquad_state_object_t *self,
         input.len);
     PyBuffer_Release(&input);
     if (result == NULL) return NULL;
-    // CircuitPython's kernel, not audiotone's beside it: this backs
+    // CircuitPython's kernel, not audiotone.Biquad's beside it: this backs
     // synthio.Biquad and audiofilters.Filter, which CircuitPython also has, so
     // they render CircuitPython's bytes. audiodsp#77, 2026-09-09.
     audiodsp_biquad_cp_coefficients_t coefficients;
@@ -807,7 +807,7 @@ static PyType_Spec biquad_state_spec = {
     .slots = biquad_state_slots,
 };
 
-// --- audiotone / audioutility ---------------------------------------
+// --- audiotone.Dynamics / audioutility.Splitter ---------------------------------------
 //
 // Unlike the CircuitPython-derived effects above, these two nodes come from
 // micropython-vst3's `vstaudio` usermod. The wrappers that drive them live in
@@ -1363,8 +1363,8 @@ static PyType_Spec feedback_delay_state_spec = {
     .slots = feedback_delay_state_slots,
 };
 
-// audiotone's two kernels. Both are state plus a small config, so both are
-// types rather than plain functions -- the way DynamicsState and
+// The kernels of audiotone.Biquad and audiotone.AllPass. Both are state plus a
+// small config, so both are types rather than plain functions -- the way DynamicsState and
 // FeedbackDelayState are, and unlike multiply_s16() below.
 //
 // The Python side (src/cpython/audiotone.py) resolves synthio BlockInputs
@@ -2397,7 +2397,7 @@ static PyType_Spec oscillator_state_spec = {
 
 // audiospace.Tank's twelve lines, its predelay and its filters. All state, and
 // a great deal of it: one allocation carved up by the DSP layer, exactly as in
-// the MicroPython binding and in audiospace's.
+// the MicroPython binding and in audiospace.Convolver's.
 
 typedef struct {
     PyObject_HEAD
@@ -3847,7 +3847,7 @@ static PyType_Spec convolver_state_spec = {
     .slots = convolver_state_slots,
 };
 
-// --- MeterState: audioanalysis's engine (shared/audiodsp_meter.c) -------------
+// --- MeterState: audioanalysis.Meter's engine (shared/audiodsp_meter.c) -------------
 
 typedef struct {
     PyObject_HEAD
@@ -3947,7 +3947,7 @@ static PyType_Spec meter_state_spec = {
     .slots = meter_state_slots,
 };
 
-// --- FeaturesState: audioanalysis' engine (shared/audiodsp_features.c) ------
+// --- FeaturesState: audioanalysis.Frontend's engine (shared/audiodsp_features.c) ------
 
 typedef struct {
     PyObject_HEAD

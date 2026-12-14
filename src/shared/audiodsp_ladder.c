@@ -150,7 +150,7 @@ void audiodsp_ladder_config_init(audiodsp_ladder_config_t *config,
     config->drive = 1.0f;
     config->passband_comp = 0.0f;
     config->mix = 1.0f;
-    // Ten octaves for a full-scale input, the same as audiovoices's
+    // Ten octaves for a full-scale input, the same as audiovoices.Oscillator's
     // pitch input, so one wire moves an oscillator and a filter alike.
     config->cutoff_octaves = 10.0f;
     // Off by default: a move lands at once, as it always has.
@@ -219,7 +219,7 @@ void audiodsp_ladder_configure(audiodsp_ladder_config_t *config,
             break;
         case AUDIODSP_LADDER_OPT_MIX:
             // A plain crossfade, 0 dry and 1 filtered -- deliberately NOT
-            // audiospace's and audiodelays.Echo's 0..2 convention, where the
+            // audiospace.FeedbackDelay's and audiodelays.Echo's 0..2 convention, where the
             // dry stays at unity until 1. That convention exists because a
             // delay's wet signal is something added to a signal that is
             // still there; a filter's wet signal is that signal, changed,

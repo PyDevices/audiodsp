@@ -61,7 +61,7 @@
 
 #include "shared/audiodsp_level_ramp.h"
 
-//: Frames one output block carries. The same 256 audiotone and audioutility
+//: Frames one output block carries. The same 256 audiotone.Dynamics and audioutility.Multiply
 //: use, so a chain built out of several of them moves in one block size.
 #define AUDIODSP_FEEDBACK_DELAY_FRAMES 256u
 
@@ -286,7 +286,7 @@ void audiodsp_feedback_delay_set_channel_count(
 void audiodsp_feedback_delay_state_init(audiodsp_feedback_delay_state_t *state,
     int16_t *line);
 
-// Clears the line and the filters. Unlike audiotone' reset this really
+// Clears the line and the filters. Unlike audiotone.Dynamics's reset this really
 // does drop everything: a delay's whole state is audible, and a chain that
 // restarts with the old repeats still in the line plays the previous take.
 void audiodsp_feedback_delay_reset(audiodsp_feedback_delay_state_t *state,

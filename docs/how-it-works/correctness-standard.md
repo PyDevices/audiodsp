@@ -33,7 +33,7 @@ all of them observed in this repository rather than imagined:
   tried. Every stored fixture in `flanger_probe.py` matched to the byte
   throughout. Only comparing the two targets against each other found it.
 * **A reference can outlive the thing it referenced.** The vstaudio oracle
-  pinned `audiotone` and `audioutility` to mpvst's
+  pinned `audiotone.Dynamics` and `audioutility.Splitter` to mpvst's
   `vstaudio_dsp.c` at revision `ac87f13`. That file was deleted from
   mpvst in `6ea60d3` — "Drop the effects library and the DSP that
   moved to audiodsp" — and the plug-in links audiodsp now. The relationship
@@ -107,7 +107,7 @@ bug. There is one such thing and it is dealt with: **fused multiply-add**.
 `a * b + c` may round twice or once, both are legal, and which one you get
 depends on the target -- the two ESP toolchains do not even fuse at the same
 number of sites in the same file. That was the whole of the P4-vs-S3 split on
-`audiotone` (audiodsp#66), and since audiodsp#79 every `src/shared/` file that
+`audiotone.Dynamics` (audiodsp#66), and since audiodsp#79 every `src/shared/` file that
 computes in float includes `shared/audiodsp_fp_contract.h` and forbids it.
 
 The header is where the reasoning lives: the two spellings that silently do

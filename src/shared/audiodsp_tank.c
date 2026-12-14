@@ -1,5 +1,5 @@
 // Runtime-neutral reverberation tank. See audiodsp_tank.h for what the palette
-// could not do and why this is a module of its own rather than an argument on
+// could not do and why this is a class of its own rather than an argument on
 // `audiofreeverb.Freeverb`.
 //
 // `float` working precision over `int16` lines, deliberately, exactly as in

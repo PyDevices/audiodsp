@@ -112,7 +112,7 @@ rather than its last block.
 | `ROTARY` | audio | `ROTARY_SPEED` (`ROTARY_STOP`, `ROTARY_SLOW`, `ROTARY_FAST`), `ROTARY_DRIVE` and `ROTARY_VOLUME` 0 to 10; `arg` is the right side's buffer | a rotary speaker, RotarySpeakerCore, stereo like `PAN`, [below](#rotary) |
 
 The kernel nodes take their parameters under the same numbers as the
-modules that wrap them (`audiovoices`, `audiotone` and `audiospace`). The
+classes that wrap them in `audiovoices`, `audiotone` and `audiospace`. The
 `PHASER` options come from `audiotone.AllPass`. These are also exported on
 `audiograph` so a caller needs no other module.
 An input left `None` is open: an oscillator without a pitch input plays

@@ -15,7 +15,7 @@ void audioverb_tank_reset_buffer(audioverb_tank_obj_t *self,
     // source frames it has already taken, the rule CircuitPython's effects
     // follow and the one clear() always had: the source was not reset, so
     // dropping them would skip that much of it.
-    // Unlike audiotone, all of its own state goes. A reverberation tail is
+    // Unlike audiotone.Dynamics, all of its own state goes. A reverberation tail is
     // entirely state: a chain restarted with the old tail still in the lines
     // plays the previous take underneath the new one.
     audiodsp_tank_reset(&self->state, &self->config);

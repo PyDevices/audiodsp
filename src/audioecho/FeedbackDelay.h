@@ -1,10 +1,10 @@
 // audiospace.FeedbackDelay -- MicroPython bindings over the runtime-neutral
 // delay in shared/audiodsp_feedback_delay.c.
 //
-// A separate module rather than arguments on `audiodelays.Echo`, deliberately.
+// A separate class rather than arguments on `audiodelays.Echo`, deliberately.
 // `Echo` is CircuitPython's, and an argument added to audiodsp's copy of it
 // would not exist on a stock board -- so a `TapeDelay` written against it
-// would silently be a different effect there. A new module either installs
+// would silently be a different effect there. A module of ours either installs
 // whole, as a user C module, or is absent and says so on import.
 //
 // SPDX-License-Identifier: MIT

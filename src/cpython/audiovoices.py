@@ -113,7 +113,7 @@ response, so a modal table read out of a paper goes in as published without
 solving for a filter gain first.
 
 Not a mode on `audiotone.Biquad`, and the reason is not the usual one --
-`audiotone` is already audiodsp's own, so "an argument here would not exist
+`Biquad` is already audiodsp's own, so "an argument here would not exist
 on a stock board" does not apply. Three things make it a different node:
 
 - **It sums before the quantiser.** Built instead as N band-passes in
@@ -122,7 +122,7 @@ on a stock board" does not apply. Three things make it a different node:
   48 kHz with identical excitation: spectral centroid **4113 Hz** out of
   `Biquad` nodes against **73.8 Hz** summed in float. The first is not a
   duller kick, it is noise wearing a kick's envelope.
-- **It is parameterised by decay, not Q.** `audiotone` clamps Q to 60 and
+- **It is parameterised by decay, not Q.** `Biquad` clamps Q to 60 and
   says why -- an RBJ section's pole radius goes to 1 as Q rises. A 3 kHz
   cymbal partial ringing for three seconds is Q = 4093, sixty-eight times
   that cap.

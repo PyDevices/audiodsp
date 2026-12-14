@@ -584,7 +584,7 @@ They follow `audiodelays.MultiTapDelay` and `Echo` now, on all three bindings:
   newly built node renders, except that oscillators (`wow_hz`, `mod_rate_hz`)
   resume from where they stopped rather than from the top.
 
-`audiovoices.Bank` already rang out. `audiotone`'s nodes, `audiotone.Ladder`
+`audiovoices.Bank` already rang out. `audiotone.Biquad`, `audiotone.Ladder`
 and the others still stop with their source.
 
 What moves is any render in which a source ends or a one-shot sample is played
@@ -1657,11 +1657,11 @@ modulation (`wow_hz`/`wow_depth_ms`) and a cross-feed (`cross_feed`,
 `input_pan`) in the loop. `shared/audiodsp_feedback_delay.c`, `float` working
 precision to match `audiodsp_dynamics.c`.
 
-**A new module rather than arguments on `Echo`, deliberately.** An argument
+**A class of ours rather than arguments on `Echo`, deliberately.** An argument
 added to audiodsp's copy of a CircuitPython module would not exist on a stock
 board, so a `TapeDelay` written against it would silently be a different
 effect there -- the exact failure `apply_cp_patches.sh` exists to avoid. A
-new module either installs whole or is absent and says so on import.
+module of ours either installs whole or is absent and says so on import.
 
 Details worth recording:
 
@@ -2313,7 +2313,7 @@ reads −9.05 dB; `LowPass` at 1 kHz reads −3.00 dB at cutoff and −12.33 dB 
 octave above. `tests/test_cpython_effects_library.py` pins the bell placement,
 the flat-EQ passthrough, and the Nyquist refusal.
 
-## The biquads were Q15, so they could not go low — now `audiotone` only (audiodsp#77)
+## The biquads were Q15, so they could not go low — now `audiotone.Biquad` only (audiodsp#77)
 
 > **SINCE audiodsp#310 (2026-10-30), `synthio.Biquad` no longer parks.** It runs
 > CircuitPython main's arithmetic at ae47a3f15d (adafruit/circuitpython#11679):
@@ -2327,7 +2327,7 @@ the flat-EQ passthrough, and the Nyquist refusal.
 > kept as the record.
 
 > **SCOPE CHANGED 2026-09-09 (audiodsp#77).** This deviation now
-> applies to **`audiotone`, which is ours, and to nothing CircuitPython has.**
+> applies to **`audiotone.Biquad`, which is ours, and to nothing CircuitPython has.**
 > `synthio.Biquad` — and so `audiofilters.Filter` and a `Note.filter` chain —
 > runs `audiodsp_biquad_cp_*`, CircuitPython's own Q15 arithmetic, on all three
 > targets, because `docs/how-it-works/correctness-standard.md` holds a node CircuitPython
@@ -2395,7 +2395,7 @@ the flat-EQ passthrough, and the Nyquist refusal.
 ### Which filter to reach for
 
 **Above a few hundred hertz, `audiofilters.Filter` is fine** — the difference
-from `audiotone` there is one to a few LSB, and it is the node CircuitPython
+from `audiotone.Biquad` there is one to a few LSB, and it is the node CircuitPython
 has, so it is the one a ported sketch will already be using.
 
 **Below about 100 Hz, prefer `audiotone.Biquad`.** Its float state reaches exact
@@ -2413,7 +2413,7 @@ not reachable.
 > more.
 >
 > The rest of this section is the original write-up. Read it as the case for
-> `audiotone`'s arithmetic and as the record of a failure worth recognising
+> `audiotone.Biquad`'s arithmetic and as the record of a failure worth recognising
 > again — not as a description of what `synthio.Biquad` does today.
 
 
@@ -2866,7 +2866,7 @@ behaviors). MicroPython was already correct.
 
 ## Extension: `Note.filter` accepts a serial Biquad cascade (2026-09-01)
 
-Issue #11, a deliberate extension beyond the oracle (like `audiospace`):
+Issue #11, a deliberate extension beyond the oracle (like `audiospace.FeedbackDelay`):
 `Note.filter` also accepts a tuple/list of up to four `Biquad`s applied
 in series, each stage with its own state — steeper slopes than one
 biquad's 12 dB/oct can give a noise voice. A single filter behaves
@@ -3209,8 +3209,8 @@ geometrically and so never actually *arrives*, so any state word below
 sits far above the float32 denormal floor and far below one LSB of a 16-bit
 sample, so it can only catch a tail already past −400 dB.
 
-**A new module rather than arguments on `audiofilters`**, for exactly the
-reason `audiospace` is a new module rather than arguments on
+**A class of ours rather than arguments on `audiofilters.Filter`**, for exactly the
+reason `audiospace.FeedbackDelay` is a new class rather than arguments on
 `audiodelays.Echo`: an argument added to this port's copy of a CircuitPython
 module would not exist on a stock board, so a class written against it would
 silently be a different effect there. This installs whole or is absent and
@@ -3476,7 +3476,7 @@ exercises it.
 
 ## `audiotone.Waveshaper`: set the curve from Python (2026-09-07)
 
-A new module, not a port and not from `vstaudio` either. It exists because
+A class of ours, not a port and not from `vstaudio` either. It exists because
 the palette's only steerable nonlinearity is `audiofilters.Distortion`, and
 two facts about that node put every drive circuit out of reach.
 
@@ -3511,9 +3511,9 @@ the operating point, `post_gain` and a 0..1 `mix` follow, the last being
 than `audiodelays.Echo`'s 0..2, because this is the node the drive family is
 leaving.
 
-**A new module rather than arguments on `Distortion`**, for the reason
-`audiospace` is not `audiodelays`: an argument added to audiodsp's copy of a
-CircuitPython module would not exist on a stock board, so an `Overdrive`
+**A class of ours rather than arguments on `Distortion`**, for the reason
+`audiospace.FeedbackDelay` is not `audiodelays.Echo`: an argument added to
+audiodsp's copy of a CircuitPython module would not exist on a stock board, so an `Overdrive`
 written against it would silently be a different effect there. This installs
 whole, through `apply_cp_patches.sh`, or is absent and says so on import.
 
@@ -3731,7 +3731,7 @@ cases appended to the waveshaper's, because one comparison covers a probe's
 whole output and an added case would move the very numbers that say the
 Waveshaper's bytes did not change. Its last lines are counts rather than PCM
 -- refreshes over a whole number of periods, and frames in against frames out
--- for the reason `audiotone`'s probe prints invariants: the claim this node
+-- for the reason `audiotone.Biquad`'s probe prints invariants: the claim this node
 exists for is exactness over time, and PCM says nothing about whether that
 still holds.
 
@@ -3834,11 +3834,11 @@ the int16 one. `shared/audiodsp_ladder.c`, `float` working precision to match
 `poles` (1..4, which stage the output is tapped from), `passband_comp`,
 `oversample` (1 or 2) and `mix` (a plain crossfade).
 
-**A new module rather than arguments on `audiofilters.Filter`,
-deliberately** -- the same reason `audiospace` is not arguments on
+**A class of ours rather than arguments on `audiofilters.Filter`,
+deliberately** -- the same reason `audiospace.FeedbackDelay` is not arguments on
 `audiodelays.Echo`. An argument added to audiodsp's copy of a CircuitPython
 module would not exist on a stock board, so a `LadderFilter` written against
-it would silently be a different effect there. A new module either installs
+it would silently be a different effect there. A module of ours either installs
 whole or is absent and says so on import.
 
 Three details worth recording.
@@ -3884,7 +3884,7 @@ something else afterwards.
 the filter is measured against; `cutoff_hz` is therefore stored as asked for
 and clamped where it is used, not on the way in.
 
-### `mix` is a crossfade here, and 0..2 in `audiospace`
+### `mix` is a crossfade here, and 0..2 in `audiospace.FeedbackDelay`
 
 Deliberately different, and this is the place it is written down.
 `audiodelays.Echo`'s convention -- dry at unity until 1, wet alone at 2 --
@@ -3969,8 +3969,8 @@ per tap (channel, line, offset, gain); both default to Dattorro's published
 table scaled from 29761 Hz, so a bare `Tank(sample_rate=...)` is his network
 and not a transposed one.
 
-**A new module rather than arguments on `Freeverb`, deliberately** -- the same
-reason `audiospace` is not `audiodelays`. An argument added to audiodsp's copy of
+**A class of ours rather than arguments on `Freeverb`, deliberately** -- the same
+reason `audiospace.FeedbackDelay` is not `audiodelays.Echo`. An argument added to audiodsp's copy of
 a CircuitPython module would not exist on a stock board, so a `Plate` written
 against it would silently be a different effect there. `audiofreeverb` is not
 touched by any of this.
@@ -4002,7 +4002,7 @@ Six details worth recording:
   exactly, and the knob moves all four together the way a diffusion control is
   expected to.
 - **`reset_buffer` clears all of the node's own state**, unlike
-  `audiotone`, and keeps the source frames already taken
+  `audiotone.Dynamics`, and keeps the source frames already taken
   (audiodsp#181). A reverberation tail is entirely state: a chain restarted
   with the old tail still in the lines plays the previous take underneath the
   new one.
@@ -4097,7 +4097,7 @@ in audiocomponents, which has no other way to exist.
 A band-pass at high Q *is* a resonator, so the obvious construction is N of
 them in parallel behind `audioutility.Splitter` into `audiomixer.Mixer`. That is
 the first thing this work tried, and it fails twice over. Measured, not
-argued — the same shape of answer `audiospace`'s section above gives for its
+argued — the same shape of answer `audiospace.Tank`'s section above gives for its
 own palette attempt:
 
 - **`audioutility.Splitter` carries four taps** (`AUDIOROUTE_MAX_TAPS`), so a
@@ -4116,7 +4116,7 @@ own palette attempt:
 So the sum has to happen before the quantiser, which means one node. Note that
 the usual argument in this document — an argument added to audiodsp's copy of a
 CircuitPython module would not exist on a stock board — does **not** apply
-here: `audiotone` is already ours. The reason is the one above, plus the two
+here: `audiotone.Biquad` is already ours. The reason is the one above, plus the two
 below, and together they make a different node rather than a wider one. The
 name is the room.
 

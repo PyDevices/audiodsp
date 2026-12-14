@@ -49,9 +49,10 @@ so audio at 0.5 is a quarter of full scale.
 
 An input left None is open: an oscillator without a pitch input plays
 `OSC_FREQUENCY`, a ladder without a cutoff input sits at `LADDER_CUTOFF_HZ`.
-The kernel nodes take their parameters under the same numbers as the modules
-that wrap them (`audiovoices`, `audiotone`, `audiotone`, `audiospace`,
-and `audiotone.AllPass` for `PHASER`), re-exported here so a caller needs
+The kernel nodes take their parameters under the same numbers as the classes
+that wrap them (`audiovoices.Oscillator`, `audiotone.Ladder`,
+`audiotone.Biquad`, `audiospace.FeedbackDelay`, and `audiotone.AllPass` for
+`PHASER`), re-exported here so a caller needs
 no other module.
 
 Every node kind and every parameter index is a constant below; a kind's
@@ -72,9 +73,9 @@ or the nearest one and the commit. "unknown" when the build had no git."""
 CONST: int
 """A node kind with no inputs: writes the value of parameter 0, in counts, every sample."""
 OSC: int
-"""A band-limited oscillator, `audiovoices`'s. Inputs: pitch, fm, pwm, sync."""
+"""A band-limited oscillator, `audiovoices.Oscillator`'s. Inputs: pitch, fm, pwm, sync."""
 LADDER: int
-"""A transistor ladder filter, `audiotone`'s, with the cutoff input read every sample. Inputs: audio, cutoff."""
+"""A transistor ladder filter, `audiotone.Ladder`'s, with the cutoff input read every sample. Inputs: audio, cutoff."""
 BIQUAD: int
 """A float biquad, `audiotone.Biquad`'s, which walks to new coefficients. Input: audio."""
 FBDELAY: int
@@ -424,7 +425,7 @@ LADDER_MIX: int
 LADDER_CUTOFF_OCTAVES: int
 """`LADDER` parameter: octaves for a full-scale cutoff input."""
 BIQUAD_MODE: int
-"""`BIQUAD` parameter: a mode numbered as `audiotone` numbers them."""
+"""`BIQUAD` parameter: a mode numbered as `audiotone.Biquad` numbers them."""
 BIQUAD_FREQUENCY: int
 """`BIQUAD` parameter: the corner or centre frequency in Hz."""
 BIQUAD_Q: int

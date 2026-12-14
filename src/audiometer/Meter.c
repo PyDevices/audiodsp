@@ -1,4 +1,4 @@
-// audioanalysis: band levels for a spectrum meter, plus peak and RMS. audiodsp's
+// audioanalysis.Meter: band levels for a spectrum meter, plus peak and RMS. audiodsp's
 // own; the engine is shared/audiodsp_meter.c.
 //
 //   m = audioanalysis.Meter(bands=32, low_hz=35, high_hz=20000)

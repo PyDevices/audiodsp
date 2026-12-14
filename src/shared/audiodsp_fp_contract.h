@@ -14,7 +14,7 @@
 //     xtensa-esp32s3-elf-gcc -O2   audiodsp_ladder.c           13
 //     riscv32-esp-elf-gcc    -O2   audiodsp_ladder.c           15
 //
-// That was the whole of the P4-vs-S3 split on `audiotone`' transient attack
+// That was the whole of the P4-vs-S3 split on `audiotone.Dynamics`'s transient attack
 // path (audiodsp#66, 29 against 30 sites there), which this file generalises to
 // the rest of the kernel (audiodsp#79). `docs/how-it-works/correctness-standard.md` holds our
 // nodes to every target rendering them identically; contraction is one of the
