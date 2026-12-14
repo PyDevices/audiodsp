@@ -21,6 +21,7 @@
 #include "cp_compat/audiodsp_build.h"
 
 #include "py/obj.h"
+#include "py/objtuple.h"
 #include "shared/audiodsp_filter_f32.h"
 
 // The mode numbers as a tuple, so a caller can walk them the way the CPython

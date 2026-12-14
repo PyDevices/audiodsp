@@ -11,7 +11,7 @@
 
 #include "py/obj.h"
 
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 typedef struct synthio_lfo_obj {
     synthio_block_base_t base;

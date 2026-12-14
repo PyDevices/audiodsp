@@ -378,7 +378,7 @@ the same bytes. A build from before the change prints different bytes from
 the oracle's.
 
 **`synthio_sat16` is inline (cbbde1208; adafruit/circuitpython#11621).** Taken
-as upstream has it in [`src/synthio/__init__.h`](../../src/synthio/__init__.h). The rounding is the same
+as upstream has it in [`src/audiocore/block.h`](../../src/audiocore/block.h). The rounding is the same
 arithmetic written without a branch, so it cannot change a sample; the
 `__ssat` form is for cores that define `__ARM_FEATURE_SAT`. `audiodsp_sat16`, the same
 function for the shared C and the CPython extension, is unchanged.

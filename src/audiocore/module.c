@@ -21,6 +21,8 @@
 #include "audiocore/WaveFile.h"
 #include "audiocore/__init__.h"
 #include "cp_compat/audiodsp_build.h"
+#include "shared/audiodsp_core_api.h"
+#include "shared/audiodsp_pump_lock.h"
 
 #include "py/obj.h"
 #include "py/runtime.h"
@@ -96,9 +98,24 @@ static mp_obj_t audiocore_reset_buffer(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiocore_reset_buffer_obj, 1, 3, audiocore_reset_buffer);
 
+static const audiodsp_core_api_t audiocore_api = {
+    .head = MODULE_API_HEAD(audiodsp_core_api_t, AUDIODSP_CORE_API_VERSION),
+    .pump_lock_acquire = audiodsp_pump_lock_acquire,
+    .pump_lock_release = audiodsp_pump_lock_release,
+    .pump_on_pump_thread = audiodsp_pump_on_pump_thread,
+    .pump_fault_set = audiodsp_pump_fault_set,
+    .port = audiodsp_port,
+    .reset_buffer = audiosample_reset_buffer,
+    .get_buffer = audiosample_get_buffer,
+    .lfo_tick = shared_bindings_synthio_lfo_tick,
+    .block_slot_get = synthio_block_slot_get,
+};
+MODULE_API_DEFINE_OBJ(audiocore_api_obj, audiocore_api);
+
 static const mp_rom_map_elem_t audiocore_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_audiocore) },
     AUDIODSP_BUILD_GLOBALS,
+    { MP_ROM_QSTR(MP_QSTR__api), MP_ROM_PTR(&audiocore_api_obj) },
     { MP_ROM_QSTR(MP_QSTR_RawSample), MP_ROM_PTR(&audioio_rawsample_type) },
     { MP_ROM_QSTR(MP_QSTR_WaveFile), MP_ROM_PTR(&audioio_wavefile_type) },
     { MP_ROM_QSTR(MP_QSTR_get_buffer), MP_ROM_PTR(&audiocore_get_buffer_obj) },

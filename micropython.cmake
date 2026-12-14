@@ -28,10 +28,10 @@ set(MPAUDIO_ALL_MODULES
     audiomath audiometer audiomixer audiomodal audiomp3 audiooscillator
     audiopump audioroute audiosampler audioshaper audiospeed audioverb
     audiovorbis synthio)
-# What each module's C calls into besides audiocore. audiopump's events
-# strike an audiomodal.Bank and audiocore checks for an audiospeed.Resampler;
-# both are compiled out when that module is (AUDIODSP_WITHOUT_<NAME>), so
-# neither is a need.
+# What each module needs besides audiocore. The effects don't call synthio,
+# but their filters and block inputs are synthio objects, so they bring it.
+# audiopump's events strike an audiomodal.Bank, which is compiled out when
+# that module is (AUDIODSP_WITHOUT_<NAME>), so it isn't a need.
 set(MPAUDIO_NEEDS_audiomixer synthio)
 set(MPAUDIO_NEEDS_audiopump audiomixer synthio)
 set(MPAUDIO_NEEDS_audiometer audiopump audiomixer synthio)
@@ -123,6 +123,9 @@ target_sources(usermod_mpaudio INTERFACE
     ${MPAUDIO_SRC_DIR}/audiometer/module.c
     ${MPAUDIO_SRC_DIR}/mpaudio_modules.c
     ${MPAUDIO_SRC_DIR}/audiocore/__init__.c
+    ${MPAUDIO_SRC_DIR}/audiocore/pull.c
+    ${MPAUDIO_SRC_DIR}/audiocore/block.c
+    ${MPAUDIO_SRC_DIR}/audiocore/block_clock.c
     ${MPAUDIO_SRC_DIR}/audiocore/RawSample.c
     ${MPAUDIO_SRC_DIR}/audiocore/WaveFile.c
     ${MPAUDIO_SRC_DIR}/audiocore/module.c

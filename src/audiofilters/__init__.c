@@ -30,7 +30,7 @@ void audiofilters_assign_filter_chain(audiofilters_filter_chain_t *self, mp_obj_
             &mp_type_tuple, 1, 0, &filter_in);
         mp_obj_tuple_get(filter_in, &n_items, &items);
         for (size_t i = 0; i < n_items; i++) {
-            if (!mp_obj_is_type(items[i], &synthio_biquad_type_obj)) {
+            if (mp_proto_get_exact(MP_QSTR_synthio_biquad, items[i]) == NULL) {
                 mp_raise_TypeError_varg(
                     MP_ERROR_TEXT("%q in %q must be of type %q, not %q"),
                     MP_QSTR_object,
@@ -41,7 +41,7 @@ void audiofilters_assign_filter_chain(audiofilters_filter_chain_t *self, mp_obj_
         }
     } else {
         n_items = 1;
-        if (!mp_obj_is_type(filter_in, &synthio_biquad_type_obj)) {
+        if (mp_proto_get_exact(MP_QSTR_synthio_biquad, filter_in) == NULL) {
             mp_raise_TypeError_varg(
                 MP_ERROR_TEXT("%q must be of type %q or %q, not %q"),
                 MP_QSTR_filter, MP_QSTR_Biquad, MP_QSTR_iterable, mp_obj_get_type(filter_in)->name);
@@ -91,7 +91,9 @@ void audiofilters_reset_filter_chain(audiofilters_filter_chain_t *self, uint8_t 
 
 void audiofilters_tick_filter_chain(audiofilters_filter_chain_t *self) {
     for (size_t j = 0; j < self->objs_len; j++) {
-        common_hal_synthio_biquad_tick(self->objs[j]);
+        const synthio_biquad_proto_t *proto = MP_OBJ_TYPE_GET_SLOT(
+            mp_obj_get_type(self->objs[j]), protocol);
+        proto->tick(self->objs[j]);
     }
 }
 

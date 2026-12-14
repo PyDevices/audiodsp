@@ -93,6 +93,10 @@ static MP_DEFINE_CONST_DICT(audiospeed_resampler_locals_dict,
 
 // The same two functions SpeedChanger uses, reached through the embedded
 // SpeedChanger. Nothing about the audio path differs.
+static void resampler_set_destination_rate(mp_obj_t self_in, uint32_t sample_rate) {
+    audiospeed_resampler_set_sample_rate(MP_OBJ_TO_PTR(self_in), sample_rate);
+}
+
 static const audiosample_p_t audiospeed_resampler_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
     .reset_buffer = (audiosample_reset_buffer_fun)
@@ -102,6 +106,7 @@ static const audiosample_p_t audiospeed_resampler_proto = {
     // A Resampler's first member IS a SpeedChanger, which is what lets it
     // share the three protocol functions. audiodsp#112.
     .sources = audiospeed_speedchanger_sources,
+    .set_destination_rate = resampler_set_destination_rate,
 };
 
 MP_DEFINE_CONST_OBJ_TYPE(

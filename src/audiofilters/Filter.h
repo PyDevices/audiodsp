@@ -13,9 +13,8 @@
 
 #include "audiocore/__init__.h"
 #include "audiofilters/__init__.h"
-#include "synthio/Biquad.h"
-#include "synthio/__init__.h"
-#include "synthio/block.h"
+#include "audiocore/biquad.h"
+#include "audiocore/block.h"
 
 extern const mp_obj_type_t audiofilters_filter_type;
 

@@ -28,6 +28,9 @@
 #define MP_PROTO_IMPLEMENT(n) .name = n,
 
 const void *mp_proto_get(uint16_t name, mp_const_obj_t obj);
+// The same, and NULL too for an instance of a Python class derived from a type
+// with the protocol: that object isn't laid out as the base type's struct.
+const void *mp_proto_get_exact(uint16_t name, mp_const_obj_t obj);
 const void *mp_proto_get_or_throw(uint16_t name, mp_const_obj_t obj);
 
 // mp_get_stream_raise() for an argument that must be a file. Mainline
