@@ -146,4 +146,7 @@ mp_uint_t natmod_stream_rw(mp_obj_t stream, void *buf, mp_uint_t size, int *errc
 mp_off_t natmod_stream_seek(mp_obj_t stream, mp_off_t offset, int whence, int *errcode);
 extern const mp_obj_fun_builtin_fixed_t natmod_identity_obj;
 
+// Whether `bytes` more of C stack can be used before the interpreter's limit.
+bool natmod_stack_has(size_t bytes);
+
 #endif // NATMOD_PREFIX_H

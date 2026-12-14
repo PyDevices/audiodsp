@@ -28,10 +28,11 @@ python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-nat
 | ESP32-C3, ESP32-C6 | `rv32imc` | `riscv64-unknown-elf-gcc` with picolibc |
 | Linux on x86-64 | `x64` | `gcc` |
 
-The synthesis and effects modules have run on an ESP32-S3, an ESP32-P4 and
-Linux. `audiomp3` and `audiovorbis` have run on an ESP32-P4 and Linux, and
-haven't been tried on an ESP32-S3 yet. The `rv32imc` build hasn't been tried on
-a board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
+The synthesis and effects modules have run on an ESP32-S3 with stock MicroPython
+v1.29.0, and on Linux. Those and the two decoders, `audiomp3` and `audiovorbis`,
+have run on an ESP32-P4 with a v1.30 preview, not yet with the v1.29.0 download.
+The decoders haven't been tried on an ESP32-S3, nor the `rv32imc` build on any
+board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
 for it.
 
 On Debian and Ubuntu the RISC-V compiler is

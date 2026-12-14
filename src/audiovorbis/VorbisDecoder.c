@@ -55,7 +55,9 @@
 #define AUDIOVORBIS_STACK_NEEDED (6 * 1024)
 
 static bool vorbis_stack_ok(void) {
-    #if MICROPY_STACK_CHECK
+    #if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
+    return natmod_stack_has(AUDIOVORBIS_STACK_NEEDED);
+    #elif MICROPY_STACK_CHECK
     return mp_stack_usage() + AUDIOVORBIS_STACK_NEEDED <= MP_STATE_THREAD(stack_limit);
     #else
     return true;

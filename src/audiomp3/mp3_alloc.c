@@ -36,6 +36,16 @@
 // clean and `nm` showing both symbols correctly emitted as PE weak
 // externals. unix is unaffected either way.
 //
+// Deviation from upstream, part 4: a native .mpy module frees with `m_free`.
+// `gc_free` isn't among the functions MicroPython hands a native module, and
+// the `m_free` it gives one takes a bare pointer, so part 1's reason is absent.
+//
+// Deviation from upstream, part 5: every block from the collected heap is
+// zeroed, in every build. `m_malloc_maybe` hands back a swept block with its
+// old contents, and the collector would take a stale address in it for a live
+// pointer and keep dead blocks. `AllocateBuffers` also frees through these
+// pointers when one of its own allocations fails, so they have to start NULL.
+//
 // SPDX-License-Identifier: MIT
 //
 // SPDX-FileCopyrightText: Copyright (c) 2013, 2014 Damien P. George

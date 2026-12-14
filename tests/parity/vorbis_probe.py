@@ -20,6 +20,8 @@ compared with ffmpeg's in verify_vorbis.py; this file is about behaviour:
   plays what is there and ends with DONE;
 - things that aren't Vorbis (WAV, MP3, Ogg with a damaged header, noise, an
   empty file) are refused with RuntimeError, never a crash;
+- opened with the stack nearly used up, it raises RuntimeError and the
+  interpreter carries on;
 - deinit() twice is fine, and afterwards the decoder raises ValueError;
 - the pump refuses it, as it does an MP3.
 
@@ -286,6 +288,35 @@ for name, data in (("a WAV file", wav), ("an MP3 file", read_bytes(MP3)),
                    ("an absurd codebook", huge_codebook(whole))):
     ok, kind = refused(lambda: audiovorbis.VorbisDecoder(io.BytesIO(data)))
     check(name, ok, kind)
+
+# --- a deep stack ------------------------------------------------------------
+
+print("stack")
+
+
+def open_from_the_bottom():
+    """Open the fixture from as deep as Python can recurse, then from each call
+    on the way back up, and return the first answer that isn't the interpreter
+    refusing to go deeper."""
+    try:
+        return open_from_the_bottom()
+    except RuntimeError as error:
+        if "recursion" not in str(error):
+            raise
+    try:
+        audiovorbis.VorbisDecoder(io.BytesIO(whole)).deinit()
+        return "opened"
+    except RuntimeError as error:
+        if "recursion" in str(error):
+            raise
+        return str(error)
+
+
+if sys.implementation.name == "cpython":
+    print("  CPython keeps its own stack limit")
+else:
+    said = open_from_the_bottom()
+    check("too deep is refused", "not enough stack" in said, said)
 
 # --- deinit ------------------------------------------------------------------
 

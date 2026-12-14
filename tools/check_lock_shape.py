@@ -23,6 +23,14 @@ last, with nothing between the function's opening brace and the acquire
 except the ``self`` cast, and nothing between the release and the closing
 brace except the return.
 
+One thing more may follow the release: freeing what the body detached. A
+decoder's memory can come from the collected heap, which isn't to be touched
+with the lock held, so its ``deinit()`` moves the pointer into a local and
+clears the field under the lock, then hands that local to its free function
+afterwards. Nothing else can reach the memory by then. The local has to be
+taken from a ``self`` field that is set to ``NULL`` before the release, and a
+statement that names ``self`` after it still fails.
+
 Run it::
 
     python3 tools/check_lock_shape.py              # the whole repo
@@ -80,6 +88,19 @@ PROLOGUE_OK = re.compile(
 
 #: What may follow the release: the return, and nothing else.
 EPILOGUE_OK = re.compile(r"^\s*(?:return\b[^;]*;|//.*|/\*.*\*/|)\s*$")
+
+#: A local taken from a field of `self`, under the lock.
+DETACHED = re.compile(r"\*\s*(\w+)\s*=\s*self->(\w+)\s*;")
+
+
+def frees_detached(text: str, locals_: set[str]) -> bool:
+    """Whether an epilogue line only frees a local in `locals_`."""
+    if text.strip() == "}":
+        return True
+    match = re.match(
+        r"^\s*(?:if\s*\(\s*(\w+)(?:\s*!=\s*NULL)?\s*\)\s*\{"
+        r"|\w+\s*\(\s*(\w+)\s*\)\s*;)\s*$", text)
+    return bool(match) and (match.group(1) or match.group(2)) in locals_
 
 
 def strip_comments(text: str) -> str:
@@ -151,9 +172,12 @@ def check_text(source: str, path: str) -> list[str]:
                     "%s: line %d runs before the lock is taken: %s"
                     % (where, line + offset + 1, text.strip()))
 
+        detached = {
+            local for local, field in DETACHED.findall(body[first:last])
+            if re.search(r"\bself->%s\s*=\s*NULL\s*;" % field, body[first:last])}
         epilogue = body[body.find("\n", last) + 1:]
         for offset, text in enumerate(epilogue.splitlines()):
-            if not EPILOGUE_OK.match(text):
+            if not EPILOGUE_OK.match(text) and not frees_detached(text, detached):
                 problems.append(
                     "%s: a statement runs after the lock is released: %s"
                     % (where, text.strip()))
@@ -180,6 +204,38 @@ static mp_obj_t node_deinit(mp_obj_t self_in) {
     self->source = mp_const_none;
     audiodsp_pump_lock_release();
     self->storage = NULL;
+    return mp_const_none;
+}
+""",
+    "self touched after a detached free": """
+static mp_obj_t node_deinit(mp_obj_t self_in) {
+    node_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    audiodsp_pump_lock_acquire();
+    decoder_t *old = self->decoder;
+    self->decoder = NULL;
+    audiodsp_pump_lock_release();
+    decoder_free(old);
+    self->storage = NULL;
+    return mp_const_none;
+}
+""",
+    "a free of a field that self still holds": """
+static mp_obj_t node_deinit(mp_obj_t self_in) {
+    node_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    audiodsp_pump_lock_acquire();
+    decoder_t *old = self->decoder;
+    audiodsp_pump_lock_release();
+    decoder_free(old);
+    return mp_const_none;
+}
+""",
+    "a free through self after the release": """
+static mp_obj_t node_deinit(mp_obj_t self_in) {
+    node_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    audiodsp_pump_lock_acquire();
+    audiosample_mark_deinit(&self->base);
+    audiodsp_pump_lock_release();
+    decoder_free(self->decoder);
     return mp_const_none;
 }
 """,
@@ -240,6 +296,18 @@ static mp_obj_t node_deinit(mp_obj_t self_in) {
     return mp_const_none;
 }
 
+static mp_obj_t decoder_deinit(mp_obj_t self_in) {
+    node_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    audiodsp_pump_lock_acquire();
+    decoder_t *old = self->decoder;
+    self->decoder = NULL;
+    audiodsp_pump_lock_release();
+    if (old) {
+        decoder_free(old);
+    }
+    return mp_const_none;
+}
+
 static mp_obj_t other_deinit(mp_obj_t self_in) {
     other_obj_t *self = MP_OBJ_TO_PTR(self_in);
     self->nothing_a_pull_can_see = 0;
@@ -267,6 +335,7 @@ def self_test() -> int:
         failures += 1
     else:
         print("clean: a body that holds the lock over all of itself passes, "
+              "freeing a detached local after it passes, "
               "a body with no lock is left alone, and check_for_deinit's "
               "deliberate raise-outside-the-lock is not reported")
     return 1 if failures else 0
@@ -298,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
               % len(problems))
         return 1
     print("%d C files: every deinit() that takes the pump lock holds it over "
-          "its whole body." % checked)
+          "its whole body, or frees only what it detached." % checked)
     return 0
 
 

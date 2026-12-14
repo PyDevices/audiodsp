@@ -89,10 +89,13 @@ Tremor allocates through the bound driver's memory hooks (`mem_alloc`,
 [audiodsp_port.h](../../src/shared/audiodsp_port.h)). A driver for a board with
 PSRAM puts the decoder there: it is tens of kilobytes in many small blocks that
 no DMA touches, and internal RAM is what Wi-Fi and DMA can't do without. With no
-driver hooks, a firmware or CPython build uses the C library's `malloc` (or
-MicroPython's tracked heap on RP2, which has no C heap). `gc.mem_free()` doesn't
-see that memory; `deinit()`, or the finaliser at a soft reset, frees it. A native
-`.mpy` module on stock MicroPython allocates from the collected heap instead, so
+driver hooks, a firmware or CPython build uses the C library's `malloc`.
+`gc.mem_free()` doesn't see either kind; `deinit()`, or the finaliser at a soft
+reset, frees it.
+
+Two builds use MicroPython's own heap, where `gc.mem_free()` does see it. RP2 has
+no C heap, so its blocks are tracked ones that stay until `deinit()` or the
+finaliser. A native `.mpy` module on stock MicroPython takes ordinary blocks, so
 the collector frees a decoder you drop, and `deinit()` frees it at once.
 
 What a stream needs, measured on a 64-bit desktop with the decoder's own
