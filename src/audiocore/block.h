@@ -61,8 +61,15 @@ bool synthio_obj_is_block(mp_obj_t obj);
 
 // The block clock. A tick starts a new block: every block input is worked out
 // at most once until the next.
-extern mp_float_t synthio_global_rate_scale, synthio_global_W_scale;
-extern uint8_t synthio_global_tick;
+typedef struct {
+    mp_float_t rate_scale, W_scale;
+    uint8_t tick;
+} synthio_block_clock_t;
+synthio_block_clock_t *synthio_block_clock(void);
+// CircuitPython's names for its three parts.
+#define synthio_global_rate_scale (synthio_block_clock()->rate_scale)
+#define synthio_global_W_scale (synthio_block_clock()->W_scale)
+#define synthio_global_tick (synthio_block_clock()->tick)
 void shared_bindings_synthio_lfo_tick(uint32_t sample_rate, uint16_t num_samples);
 
 int16_t synthio_mix_down_sample(int32_t sample, int32_t scale);

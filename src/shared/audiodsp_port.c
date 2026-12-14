@@ -26,11 +26,12 @@ AUDIODSP_PORT_WEAK const audiodsp_port_ops_t *audiodsp_port_driver(void) {
     return &audiodsp_port_none_ops;
 }
 
+static const audiodsp_port_ops_t *bound;
+
 const audiodsp_port_ops_t *audiodsp_port(void) {
     // Resolved once. The call is a link-time constant in practice, but the
     // cache also means a driver that answered once cannot answer differently
     // half way through a run.
-    static const audiodsp_port_ops_t *bound;
     if (bound == NULL) {
         const audiodsp_port_ops_t *ops = audiodsp_port_driver();
         bound = (ops != NULL && ops->name != NULL) ? ops : &audiodsp_port_none_ops;

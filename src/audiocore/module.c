@@ -109,6 +109,7 @@ static const audiodsp_core_api_t audiocore_api = {
     .get_buffer = audiosample_get_buffer,
     .lfo_tick = shared_bindings_synthio_lfo_tick,
     .block_slot_get = synthio_block_slot_get,
+    .block_clock = synthio_block_clock,
 };
 MODULE_API_DEFINE_OBJ(audiocore_api_obj, audiocore_api);
 

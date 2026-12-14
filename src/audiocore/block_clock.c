@@ -13,14 +13,17 @@
 
 #define MP_PI MICROPY_FLOAT_CONST(3.14159265358979323846)
 
-mp_float_t synthio_global_rate_scale, synthio_global_W_scale;
-uint8_t synthio_global_tick;
+static synthio_block_clock_t block_clock;
+
+synthio_block_clock_t *synthio_block_clock(void) {
+    return &block_clock;
+}
 
 void shared_bindings_synthio_lfo_tick(uint32_t sample_rate, uint16_t num_samples) {
     mp_float_t recip_sample_rate = MICROPY_FLOAT_CONST(1.) / sample_rate;
-    synthio_global_rate_scale = num_samples * recip_sample_rate;
-    synthio_global_W_scale = (2 * MP_PI) * recip_sample_rate;
-    synthio_global_tick++;
+    block_clock.rate_scale = num_samples * recip_sample_rate;
+    block_clock.W_scale = (2 * MP_PI) * recip_sample_rate;
+    block_clock.tick++;
 }
 
 mp_float_t synthio_block_slot_get(synthio_block_slot_t *slot) {
@@ -29,11 +32,11 @@ mp_float_t synthio_block_slot_get(synthio_block_slot_t *slot) {
     }
 
     synthio_block_base_t *block = MP_OBJ_TO_PTR(slot->obj);
-    if (block->last_tick == synthio_global_tick) {
+    if (block->last_tick == block_clock.tick) {
         return block->value;
     }
 
-    block->last_tick = synthio_global_tick;
+    block->last_tick = block_clock.tick;
     const synthio_block_proto_t *p = MP_OBJ_TYPE_GET_SLOT(mp_obj_get_type(slot->obj), protocol);
     mp_float_t value = p->tick(slot->obj);
     block->value = value;

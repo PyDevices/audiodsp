@@ -23,7 +23,7 @@
 
 // Raise it for any change other than a new member at the end. It also covers
 // the layouts the two sides share: audiosample_base_t, audiosample_p_t,
-// synthio_block_proto_t and synthio_biquad_t.
+// synthio_block_clock_t, synthio_block_proto_t and synthio_biquad_t.
 #define AUDIODSP_CORE_API_VERSION (1)
 
 typedef struct {
@@ -42,6 +42,7 @@ typedef struct {
     // audiocore's block clock, and reading a block input against it
     void (*lfo_tick)(uint32_t sample_rate, uint16_t num_samples);
     mp_float_t (*block_slot_get)(synthio_block_slot_t *slot);
+    synthio_block_clock_t *(*block_clock)(void);
 } audiodsp_core_api_t;
 
 #endif // AUDIODSP_CORE_API_H
