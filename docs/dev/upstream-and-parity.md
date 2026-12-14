@@ -224,7 +224,7 @@ is the same commit (aac02afd9f) as at the pin.
   ARM `smulwb` path and the `__ARM_FEATURE_DSP` guards are not here, as before:
   this port's `mult16signed` is the portable C, which upstream says gives the
   same bytes.
-- **synthio** (cbbde1208). `synthio_sat16` is inline in [`src/synthio/__init__.h`](../../src/synthio/__init__.h)
+- **synthio** (cbbde1208). `synthio_sat16` is inline in [`src/audiocore/block.h`](../../src/audiocore/block.h)
   as upstream has it, with the `__ssat` form on cores that define
   `__ARM_FEATURE_SAT`. It cannot change a sample.
 

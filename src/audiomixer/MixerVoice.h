@@ -17,7 +17,7 @@
 #include "py/obj.h"
 
 #include "audiomixer/Mixer.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 // Not upstream: a level move walking in a straight line (Mixer.level_ramp).
 // `lo` and `hi` are the level now, Q15 shifted up 15 more bits so a step

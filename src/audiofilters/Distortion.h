@@ -12,7 +12,7 @@
 #include "py/obj.h"
 
 #include "audiocore/__init__.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 typedef enum {
     DISTORTION_MODE_CLIP,

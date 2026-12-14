@@ -172,9 +172,13 @@ SRC_USERMOD_C += \
 #     directly, so this stays the single source of each module's contents.
 SRC_USERMOD_C += $(MPAUDIO_SRC_DIR)/mpaudio_modules.c
 
-# --- audiocore (the audiosample protocol, RawSample, WaveFile) ---
+# --- audiocore (the audiosample protocol, block inputs, RawSample,
+#     WaveFile) ---
 SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiocore/__init__.c \
+    $(MPAUDIO_SRC_DIR)/audiocore/pull.c \
+    $(MPAUDIO_SRC_DIR)/audiocore/block.c \
+    $(MPAUDIO_SRC_DIR)/audiocore/block_clock.c \
     $(MPAUDIO_SRC_DIR)/audiocore/RawSample.c \
     $(MPAUDIO_SRC_DIR)/audiocore/WaveFile.c \
     $(MPAUDIO_SRC_DIR)/audiocore/module.c

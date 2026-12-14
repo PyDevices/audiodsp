@@ -14,8 +14,7 @@
 
 #include "audiocore/__init__.h"
 #include "audiofilters/__init__.h"
-#include "synthio/__init__.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 extern const mp_obj_type_t audiodelays_echo_type;
 

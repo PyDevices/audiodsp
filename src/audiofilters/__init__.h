@@ -10,7 +10,7 @@
 #pragma once
 
 #include "py/obj.h"
-#include "synthio/Biquad.h"
+#include "audiocore/biquad.h"
 
 typedef struct audiofilters_filter_chain {
     mp_obj_t obj;

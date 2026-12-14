@@ -9,9 +9,7 @@ a MicroPython build, or a CircuitPython build. Once it's installed,
 **CPython 3.11+** installs from PyPI:
 
 ```sh
-
-The distribution on PyPI is `omnipython-audiodsp`.
-
+python -m pip install omnipython-audiodsp
 ```
 
 This gets you `audiocore`, `synthio`, `audiomixer`, `audiofilters`,
@@ -46,6 +44,9 @@ To render on several threads, see
 [Render on several threads](../guides/run-the-audio-pump.md#render-on-several-threads).
 
 ## MicroPython 1.29 or later
+
+To keep the firmware you have, copy audiodsp on as native modules instead:
+[Use audiodsp on stock MicroPython](../guides/install-on-stock-micropython.md).
 
 **MicroPython 1.29 or later** takes this repository with one line in the
 manifest your build already uses. Clone it anywhere, fetch its two pinned

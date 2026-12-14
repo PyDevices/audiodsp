@@ -12,8 +12,7 @@
 #include "py/obj.h"
 
 #include "audiocore/__init__.h"
-#include "synthio/__init__.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 #define PITCH_READ_SHIFT (8)
 

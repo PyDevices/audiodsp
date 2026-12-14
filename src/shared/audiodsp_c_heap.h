@@ -43,4 +43,13 @@
 #define free(p) m_tracked_free(p)
 #endif
 
+// A native module can't reach the C library's heap. Its buffers come from the
+// collected one, where the object that points to a buffer keeps it.
+#if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
+#undef malloc
+#undef free
+#define malloc(n) m_malloc_maybe(n)
+#define free(p) m_free(p)
+#endif
+
 #endif // AUDIODSP_C_HEAP_H

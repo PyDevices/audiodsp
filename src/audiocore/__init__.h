@@ -57,6 +57,12 @@ typedef audioio_get_buffer_result_t (*audiosample_get_buffer_fun)(mp_obj_t,
 //: it. audiodsp#112.
 typedef mp_obj_t (*audiosample_sources_fun)(mp_obj_t self, uint8_t index);
 
+//: Take the sample rate of whatever is about to play this node. A node that
+//: has this is exempt from the rate check in audiosample_must_match, because
+//: a rate it doesn't match is the reason to use one.
+typedef void (*audiosample_set_destination_rate_fun)(mp_obj_t self,
+    uint32_t sample_rate);
+
 typedef struct _audiosample_p_t {
     MP_PROTOCOL_HEAD // MP_QSTR_protocol_audiosample
     audiosample_reset_buffer_fun reset_buffer;
@@ -66,6 +72,8 @@ typedef struct _audiosample_p_t {
     //: concluding the graph ends there. Every node in this repository that
     //: holds a source answers; a node from somewhere else need not.
     audiosample_sources_fun sources;
+    //: Optional. audiospeed.Resampler is the one node here that has it.
+    audiosample_set_destination_rate_fun set_destination_rate;
 } audiosample_p_t;
 
 //: Walk a graph from `sample` and return the first node whose type name is

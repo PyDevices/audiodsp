@@ -44,9 +44,6 @@
 
 // --- from shared-module/synthio/__init__.c --------------------------------
 
-mp_float_t synthio_global_rate_scale, synthio_global_W_scale;
-uint8_t synthio_global_tick;
-
 static const int16_t square_wave[] = {-32768, 32767};
 
 static const uint16_t notes[] = {8372, 8870, 9397, 9956, 10548, 11175, 11840,
@@ -124,11 +121,6 @@ static synthio_envelope_definition_t *synthio_synth_get_note_envelope(synthio_sy
 
 
 #define RANGE_SHIFT (16)
-
-int16_t synthio_mix_down_sample(int32_t sample, int32_t scale) {
-    return audiodsp_mix_down_sample(sample, scale,
-        SYNTHIO_MIX_DOWN_RANGE_LOW, SYNTHIO_MIX_DOWN_RANGE_HIGH);
-}
 
 static bool synth_note_into_buffer(synthio_synth_t *synth, int chan, int32_t *out_buffer32, int16_t dur, int16_t loudness[2]) {
     mp_obj_t note_obj = synth->span.note_obj[chan];
@@ -456,71 +448,6 @@ uint32_t synthio_frequency_convert_float_to_dds(mp_float_t frequency_hz, int32_t
 
 uint32_t synthio_frequency_convert_scaled_to_dds(uint64_t frequency_scaled, int32_t sample_rate) {
     return (sample_rate / 2 + frequency_scaled) / sample_rate;
-}
-
-void shared_bindings_synthio_lfo_tick(uint32_t sample_rate, uint16_t num_samples) {
-    mp_float_t recip_sample_rate = MICROPY_FLOAT_CONST(1.) / sample_rate;
-    synthio_global_rate_scale = num_samples * recip_sample_rate;
-    synthio_global_W_scale = (2 * MP_PI) * recip_sample_rate;
-    synthio_global_tick++;
-}
-
-mp_float_t synthio_block_slot_get(synthio_block_slot_t *slot) {
-    if (mp_obj_is_float(slot->obj)) {
-        return mp_obj_get_float(slot->obj);
-    }
-
-    synthio_block_base_t *block = MP_OBJ_TO_PTR(slot->obj);
-    if (block->last_tick == synthio_global_tick) {
-        return block->value;
-    }
-
-    block->last_tick = synthio_global_tick;
-    const synthio_block_proto_t *p = MP_OBJ_TYPE_GET_SLOT(mp_obj_get_type(slot->obj), protocol);
-    mp_float_t value = p->tick(slot->obj);
-    block->value = value;
-    return value;
-}
-
-mp_float_t synthio_block_slot_get_limited(synthio_block_slot_t *lfo_slot, mp_float_t lo, mp_float_t hi) {
-    mp_float_t value = synthio_block_slot_get(lfo_slot);
-    if (value < lo) {
-        return lo;
-    }
-    if (value > hi) {
-        return hi;
-    }
-    return value;
-}
-
-int32_t synthio_block_slot_get_scaled(synthio_block_slot_t *lfo_slot, mp_float_t lo, mp_float_t hi) {
-    mp_float_t value = synthio_block_slot_get_limited(lfo_slot, lo, hi);
-    return (int32_t)MICROPY_FLOAT_C_FUN(round)(MICROPY_FLOAT_C_FUN(ldexp)(value, 15));
-}
-
-bool synthio_block_assign_slot_maybe(mp_obj_t obj, synthio_block_slot_t *slot) {
-    if (synthio_obj_is_block(obj)) {
-        slot->obj = obj;
-        return true;
-    }
-
-    mp_float_t value = MICROPY_FLOAT_CONST(0.);
-    if (obj != mp_const_none && !mp_obj_get_float_maybe(obj, &value)) {
-        return false;
-    }
-
-    slot->obj = mp_obj_new_float(value);
-    return true;
-}
-
-void synthio_block_assign_slot(mp_obj_t obj, synthio_block_slot_t *slot, qstr arg_name) {
-    if (!synthio_block_assign_slot_maybe(obj, slot)) {
-        mp_raise_TypeError_varg(MP_ERROR_TEXT("%q must be of type %q, not %q"), arg_name, MP_QSTR_BlockInput, mp_obj_get_type(obj)->name);
-    }
-}
-
-bool synthio_obj_is_block(mp_obj_t obj) {
-    return mp_proto_get(MP_QSTR_synthio_block, obj);
 }
 
 // --- from shared-bindings/synthio/__init__.c ------------------------------

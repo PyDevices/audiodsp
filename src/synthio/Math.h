@@ -11,7 +11,7 @@
 
 #include "py/obj.h"
 
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 typedef enum {
     OP_SUM,

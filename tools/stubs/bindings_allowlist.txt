@@ -5,3 +5,6 @@
 # there the tap is a pass-through sample. The stubs describe MicroPython, and
 # this check reads the sources without the preprocessor, so it sees them.
 audiopump\.Tap\.(play|stop|playing)
+
+# The function table native effects modules look up, not for Python callers.
+audiocore\._api

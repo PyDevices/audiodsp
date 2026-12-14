@@ -16,8 +16,7 @@
 #include "audiocore/__init__.h"
 #include "py/obj.h"
 #include "shared/audiodsp_filter_f32.h"
-#include "synthio/__init__.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 typedef struct {
     audiosample_base_t base;

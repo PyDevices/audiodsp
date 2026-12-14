@@ -93,10 +93,6 @@
 #include "cp_compat/namedtuple.h"
 #include "shared/audiodsp_envelope.h"
 
-#if defined(__ARM_FEATURE_SAT) && __ARM_FEATURE_SAT
-#include <arm_acle.h>
-#endif
-
 #define SYNTHIO_WAVEFORM_SIZE 16384
 
 typedef audiodsp_envelope_kind_t envelope_state_e;
@@ -135,24 +131,13 @@ mp_float_t common_hal_synthio_voct_to_hz_float(mp_float_t note);
 
 #define SYNTHIO_BITS_PER_SAMPLE (16)
 #define SYNTHIO_BYTES_PER_SAMPLE (SYNTHIO_BITS_PER_SAMPLE / 8)
-#define SYNTHIO_MAX_DUR (256)
 #define SYNTHIO_SILENCE (mp_const_none)
 #define SYNTHIO_NOTE_IS_SIMPLE(note) (mp_obj_is_small_int(note))
 #define SYNTHIO_NOTE_IS_PLAYING(synth, i) ((synth)->envelope_state[(i)].state != SYNTHIO_ENVELOPE_STATE_RELEASE)
 #define SYNTHIO_FREQUENCY_SHIFT (16)
 
-#define SYNTHIO_MIX_DOWN_RANGE_LOW (-28000)
-#define SYNTHIO_MIX_DOWN_RANGE_HIGH (28000)
-#define SYNTHIO_MIX_DOWN_SCALE(x) (0xfffffff / (32768 * x - SYNTHIO_MIX_DOWN_RANGE_HIGH))
-
 #include "audiocore/__init__.h"
-// Deviation from upstream: CP's shared-module/synthio/__init__.h also
-// includes shared-bindings/synthio/Biquad.h here, but nothing in this
-// header actually names a Biquad type (only synthio/__init__.c's
-// synth_note_into_buffer calls into Biquad, and it includes synthio/Biquad.h
-// itself). Our merged Biquad.h (bindings+module in one file, unlike CP's
-// split) pulls in block.h, which pulls in this file -- so including it here
-// would be circular for no reason, since it isn't needed here.
+#include "audiocore/block.h"
 
 typedef struct {
     uint16_t dur;
@@ -213,8 +198,6 @@ bool synthio_span_change_note(synthio_synth_t *synth, mp_obj_t old_note, mp_obj_
 void synthio_envelope_step(synthio_envelope_definition_t *definition, synthio_envelope_state_t *state, int n_samples);
 void synthio_envelope_definition_set(synthio_envelope_definition_t *envelope, mp_obj_t obj, uint32_t sample_rate);
 
-int16_t synthio_mix_down_sample(int32_t sample, int32_t scale);
-
 uint64_t synthio_frequency_convert_float_to_scaled(mp_float_t frequency_hz);
 uint32_t synthio_frequency_convert_float_to_dds(mp_float_t frequency_hz, int32_t sample_rate);
 uint32_t synthio_frequency_convert_scaled_to_dds(uint64_t frequency_scaled, int32_t sample_rate);
@@ -223,25 +206,3 @@ void synthio_lfo_set(synthio_lfo_state_t *state, const synthio_lfo_descr_t *desc
 int synthio_lfo_step(synthio_lfo_state_t *state, uint16_t dur);
 int synthio_sweep_step(synthio_lfo_state_t *state, uint16_t dur);
 int synthio_sweep_in_step(synthio_lfo_state_t *state, uint16_t dur);
-
-extern mp_float_t synthio_global_rate_scale, synthio_global_W_scale;
-extern uint8_t synthio_global_tick;
-void shared_bindings_synthio_lfo_tick(uint32_t sample_rate, uint16_t num_samples);
-
-// cleaner sat16 by http://www.moseleyinstruments.com/
-static inline int16_t synthio_sat16(int32_t n, int rshift) {
-    // Round towards 0 to avoid recirculating round-off noise.
-    n += (n >> 31) & ((1 << rshift) - 1);
-    n >>= rshift;
-    #if defined(__ARM_FEATURE_SAT) && __ARM_FEATURE_SAT
-    return __ssat(n, 16);
-    #else
-    if (n > 32767) {
-        return 32767;
-    }
-    if (n < -32768) {
-        return -32768;
-    }
-    return n;
-    #endif
-}

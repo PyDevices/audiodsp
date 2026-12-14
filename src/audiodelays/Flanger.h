@@ -13,7 +13,7 @@
 
 #include "audiocore/__init__.h"
 #include "shared/audiodsp_flanger.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 extern const mp_obj_type_t audiodelays_flanger_type;
 

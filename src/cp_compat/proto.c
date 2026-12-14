@@ -26,6 +26,15 @@ const void *mp_proto_get(uint16_t name, mp_const_obj_t obj) {
     return NULL;
 }
 
+const void *mp_proto_get_exact(uint16_t name, mp_const_obj_t obj) {
+    // A class made in Python inherits its base's protocol and always names a
+    // parent. No type here that carries a protocol has one.
+    if (MP_OBJ_TYPE_HAS_SLOT(mp_obj_get_type(obj), parent)) {
+        return NULL;
+    }
+    return mp_proto_get(name, obj);
+}
+
 const void *mp_proto_get_or_throw(uint16_t name, mp_const_obj_t obj) {
     const void *proto = mp_proto_get(name, obj);
     if (proto) {

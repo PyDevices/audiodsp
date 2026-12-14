@@ -13,7 +13,7 @@
 
 #include "audiocore/__init__.h"
 #include "shared/audiodsp_granular_pitch_shift.h"
-#include "synthio/block.h"
+#include "audiocore/block.h"
 
 extern const mp_obj_type_t audiodelays_granular_pitch_shift_type;
 

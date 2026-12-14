@@ -97,20 +97,9 @@ void common_hal_synthio_biquad_tick(mp_obj_t self_in) {
     audiodsp_biquad_cp_configure(&self->coefficients, self->mode, W0, Q, A);
 }
 
-void synthio_biquad_filter_reset(biquad_filter_state *st) {
-    // All four state words, not upstream 10.3.0's `x` only. Fixed on
-    // CircuitPython main by 8a3deace5c; see audiodsp_biquad.c.
-    audiodsp_biquad_reset(st);
-}
-
 void synthio_biquad_filter_samples(mp_obj_t self_in, biquad_filter_state *st, int32_t *buffer, size_t n_samples) {
     synthio_biquad_t *self = MP_OBJ_TO_PTR(self_in);
     audiodsp_biquad_cp_process(&self->coefficients, st, buffer, n_samples);
-}
-
-int32_t synthio_biquad_filter_sample(mp_obj_t self_in, biquad_filter_state *st, int32_t input) {
-    synthio_biquad_t *self = MP_OBJ_TO_PTR(self_in);
-    return audiodsp_biquad_cp_sample(&self->coefficients, st, input);
 }
 
 // --- from shared-bindings/synthio/Biquad.c --------------------------------
@@ -236,6 +225,11 @@ static void biquad_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kin
     properties_print_helper(print, self_in, biquad_properties, MP_ARRAY_SIZE(biquad_properties));
 }
 
+static const synthio_biquad_proto_t synthio_biquad_proto = {
+    MP_PROTO_IMPLEMENT(MP_QSTR_synthio_biquad)
+    .tick = common_hal_synthio_biquad_tick,
+};
+
 MP_DEFINE_CONST_OBJ_TYPE(
     synthio_biquad_type_obj,
     MP_QSTR_Biquad,
@@ -243,5 +237,6 @@ MP_DEFINE_CONST_OBJ_TYPE(
     make_new, synthio_biquad_make_new,
     attr, cp_compat_attr,
     locals_dict, &synthio_biquad_locals_dict,
-    print, biquad_print
+    print, biquad_print,
+    protocol, &synthio_biquad_proto
     );
