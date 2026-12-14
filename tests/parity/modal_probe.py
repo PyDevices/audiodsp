@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Deterministic audiomodal PCM, and the three invariants the module exists for.
+"""Deterministic audiovoices PCM, and the three invariants the module exists for.
 
-    modal_probe.py audiomodal
+    modal_probe.py audiovoices
 
 Like filter_f32_probe.py and feedback_delay_probe.py, this has no oracle:
-`audiomodal` is audiodsp's own module, with no ancestor in CircuitPython or in
+`audiovoices` is audiodsp's own module, with no ancestor in CircuitPython or in
 micropython-vst3's engine. What the gate pins is that every interpreter
 renders it identically, and that nothing moves it by accident later.
 
@@ -23,10 +23,10 @@ whole ask:
 - **rings** prints whether the bank is still sounding several blocks after
   the source ran out. It is the opposite claim to the delay's and the tank's,
   both of which stop when their source does: a struck object goes on ringing
-  after the stick has left, and a bank that agreed with `audioecho` here
+  after the stick has left, and a bank that agreed with `audiospace` here
   would have failed.
 - **highq** prints the peak of a mode whose decay puts it far past anything
-  `audiobiquad` will accept -- Q of about four thousand against its cap of
+  `audiotone` will accept -- Q of about four thousand against its cap of
   sixty. The number is not interesting in itself; that it is finite, equal on
   three interpreters, and not zero is the claim.
 
@@ -43,7 +43,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiomodal"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiovoices"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 modal = __import__(MODULE)
@@ -61,7 +61,7 @@ KICK = (
 )
 
 #: One mode a filter cannot be asked for: 2 kHz ringing for four seconds is
-#: Q = pi * f * T60 / ln(1000) = 3638, sixty times audiobiquad's cap of 60.
+#: Q = pi * f * T60 / ln(1000) = 3638, sixty times audiotone's cap of 60.
 HIGH_Q = (2000.0, 4.0, 1.0)
 
 

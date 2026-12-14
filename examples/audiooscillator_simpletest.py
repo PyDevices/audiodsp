@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Play a sawtooth with vibrato and save it as a WAV file.
 
-An audiooscillator Oscillator makes a band-limited sawtooth, and a second,
+An audiovoices Oscillator makes a band-limited sawtooth, and a second,
 slow sine oscillator wobbles its pitch through the pitch input, read every
 sample. The program writes a few seconds to a WAV file you can open in any
 audio player: a bright tone whose pitch swings gently up and down.
@@ -23,7 +23,7 @@ files.
 import struct
 
 import audiocore
-import audiooscillator
+import audiovoices
 
 # Change these to match your setup.
 FILENAME = "vibrato.wav"
@@ -34,10 +34,10 @@ VIBRATO_RATE = 5  # Hz
 VIBRATO_DEPTH = 0.03  # octaves either way
 
 # A slow sine that only steers the pitch; the sawtooth is what you hear.
-wobble = audiooscillator.Oscillator(
-    sample_rate=SAMPLE_RATE, frequency=VIBRATO_RATE, waveform=audiooscillator.SINE
+wobble = audiovoices.Oscillator(
+    sample_rate=SAMPLE_RATE, frequency=VIBRATO_RATE, waveform=audiovoices.SINE
 )
-saw = audiooscillator.Oscillator(
+saw = audiovoices.Oscillator(
     sample_rate=SAMPLE_RATE, frequency=FREQUENCY, level=0.5, pitch=wobble, pitch_octaves=VIBRATO_DEPTH
 )
 

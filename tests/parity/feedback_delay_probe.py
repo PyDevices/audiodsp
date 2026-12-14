@@ -4,9 +4,9 @@
 
 """Deterministic FeedbackDelay PCM.
 
-    feedback_delay_probe.py audioecho
+    feedback_delay_probe.py audiospace
 
-Like multiply_probe.py, this has no oracle: `audioecho` is audiodsp's own
+Like multiply_probe.py, this has no oracle: `audiospace` is audiodsp's own
 module, with no ancestor in CircuitPython or in micropython-vst3's engine.
 What the golden pins is that every interpreter renders it identically.
 
@@ -22,7 +22,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioecho"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 echo = __import__(MODULE)

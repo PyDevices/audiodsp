@@ -1,4 +1,4 @@
-// audiosampler.Sampler bindings for CircuitPython.
+// audiovoices.Sampler bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 
@@ -20,11 +20,11 @@
 //|     audio source like `audiomixer.Mixer`: play it into an output, a mixer
 //|     voice or an effect. Notes are started on its voices, ``sampler.voice[i]``.
 //|
-//|         sampler = audiosampler.Sampler(voice_count=8, sample_rate=48000)
+//|         sampler = audiovoices.Sampler(voice_count=8, sample_rate=48000)
 //|         audio_out.play(sampler)
 //|         sampler.voice[0].play(piano_c4, rate=44100, pitch=2 ** (5 / 12),
 //|                               loop_start=11000, loop_end=19000,
-//|                               loop_mode=audiosampler.LOOP_UNTIL_RELEASE,
+//|                               loop_mode=audiovoices.LOOP_UNTIL_RELEASE,
 //|                               attack=0.005, release=0.3)
 //|         sampler.voice[0].release()
 //|     """

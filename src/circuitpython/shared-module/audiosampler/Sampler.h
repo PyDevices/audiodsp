@@ -1,4 +1,4 @@
-// audiosampler.Sampler for CircuitPython. See audiodsp's
+// audiovoices.Sampler for CircuitPython. See audiodsp's
 // src/audiosampler/Sampler.h for the MicroPython twin; the DSP is the same
 // shared/audiodsp_sampler.c in both, built into CircuitPython by audiodsp's
 // circuitpython.mk.

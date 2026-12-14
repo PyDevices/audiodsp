@@ -1,4 +1,4 @@
-// audiodynamics.Dynamics. See Dynamics.h for provenance.
+// audiotone.Dynamics. See Dynamics.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiodynamics/Dynamics.h"

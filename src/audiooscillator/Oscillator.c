@@ -1,4 +1,4 @@
-// audiooscillator.Oscillator. See Oscillator.h for provenance.
+// audiovoices.Oscillator. See Oscillator.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiooscillator/Oscillator.h"
@@ -48,7 +48,7 @@ static bool oscillator_stream_keyword(qstr name) {
 
 // Every option is read and checked into a copy of the config before anything
 // the pump reads changes; then the copy goes in with one store under the
-// lock, as audioladder does (audiodsp#109).
+// lock, as audiotone does (audiodsp#109).
 static void oscillator_apply_kwargs(audiooscillator_oscillator_obj_t *self,
     const mp_map_t *kw, bool live) {
     audiodsp_oscillator_config_t next = self->config;

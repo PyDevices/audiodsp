@@ -1,4 +1,4 @@
-// audiooscillator.Oscillator bindings for CircuitPython.
+// audiovoices.Oscillator bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

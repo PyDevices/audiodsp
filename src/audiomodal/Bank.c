@@ -1,4 +1,4 @@
-// audiomodal.Bank. See Bank.h for provenance.
+// audiovoices.Bank. See Bank.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiomodal/Bank.h"

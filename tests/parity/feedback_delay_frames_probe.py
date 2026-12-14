@@ -4,7 +4,7 @@
 
 """FeedbackDelay: `delay_frames` reads the line exactly that many frames back.
 
-    feedback_delay_frames_probe.py audioecho
+    feedback_delay_frames_probe.py audiospace
 
 At 44.1 kHz no float32 `delay_ms` lands on frame 16457: the nearest is 1/512
 of a frame short, so a click comes back split 19961 / 39 across frames 16456
@@ -20,7 +20,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioecho"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 echo = __import__(MODULE)
 
 BLOCK = 256

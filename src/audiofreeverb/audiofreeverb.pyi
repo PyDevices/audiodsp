@@ -6,7 +6,7 @@
 `Freeverb` is an audio source that reads another source and adds a room
 around it, with eight comb filters and four all-pass filters per channel. Its
 line lengths are fixed in the code. To choose your own network, see
-`audioverb.Tank`. The class is CircuitPython's own and takes the same
+`audiospace.Tank`. The class is CircuitPython's own and takes the same
 arguments on every port.
 """
 

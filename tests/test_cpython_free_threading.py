@@ -33,29 +33,22 @@ import textwrap
 import threading
 import unittest
 
-import audiobiquad
-import audioconvolve
+import audiotone
+import audiospace
 import audiocore
-import audiodynamics
-import audioecho
 import audiofilters
 import audiofreeverb
-import audioladder
-import audiomath
-import audiomodal
-import audioshaper
-import audioverb
+import audioutility
+import audiovoices
 import synthio
 
 FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
 #: Every module the wheel installs that needs nothing beyond it (audiorender
 #: needs numpy).
-MODULES = ("_audiodsp", "audiocore", "synthio", "audiomixer", "audiofilters",
-           "audiodelays", "audiofreeverb", "audiospeed", "audiodynamics",
-           "audioroute", "audiomath", "audioecho", "audioshaper",
-           "audioladder", "audiooscillator", "audioconvolve", "audiobiquad", "audioverb",
-           "audiomodal", "audiosampler", "audiometer", "audiofeatures", "audiopump",
-           "audiovorbis", "audiomp3", "audiograph", "audiodsp_util")
+MODULES = ("audioanalysis", "audiocore", "audiodelays", "audiofilters",
+           "audiofreeverb", "audiograph", "audiomixer", "audiomp3", "audiopump",
+           "audiospace", "audiospeed", "audiotone", "audioutility", "audiovoices",
+           "audiovorbis", "synthio")
 INSTRUMENTS = 16
 BLOCKS = 60
 RATES = (48000, 44100)
@@ -70,31 +63,31 @@ def chain(index, rate, source):
     """The native nodes behind instrument `index`, last one returned."""
     kind = index % 8
     if kind == 0:
-        nodes = [audioshaper.Waveshaper(sample_rate=rate, curve=curve(3)),
-                 audioverb.Tank(sample_rate=rate, mix=0.4)]
+        nodes = [audiotone.Waveshaper(sample_rate=rate, curve=curve(3)),
+                 audiospace.Tank(sample_rate=rate, mix=0.4)]
     elif kind == 1:
-        nodes = [audioecho.FeedbackDelay(sample_rate=rate, delay_ms=90,
+        nodes = [audiospace.FeedbackDelay(sample_rate=rate, delay_ms=90,
                                          feedback=0.5, mix=0.5,
                                          wow_hz=1.5, wow_depth_ms=2),
-                 audioladder.Ladder(sample_rate=rate)]
+                 audiotone.Ladder(sample_rate=rate)]
     elif kind == 2:
-        reverb = audioconvolve.Convolver(sample_rate=rate, max_taps=4096,
+        reverb = audiospace.Convolver(sample_rate=rate, max_taps=4096,
                                          mix=0.5)
         reverb.synthesize(decay=0.4)
-        nodes = [audiodynamics.Dynamics(sample_rate=rate), reverb]
+        nodes = [audiotone.Dynamics(sample_rate=rate), reverb]
     elif kind == 3:
-        nodes = [audiobiquad.Biquad(sample_rate=rate,
+        nodes = [audiotone.Biquad(sample_rate=rate,
                                     frequency=synthio.LFO(rate=0.8,
                                                           scale=900,
                                                           offset=1500)),
-                 audiobiquad.AllPass(sample_rate=rate, mix=0.5)]
+                 audiotone.AllPass(sample_rate=rate, mix=0.5)]
     elif kind == 4:
-        bank = audiomodal.Bank(sample_rate=rate, modes=4, mix=0.5)
+        bank = audiovoices.Bank(sample_rate=rate, modes=4, mix=0.5)
         bank.set_modes(((180.0, 0.4, 0.5), (433.0, 0.25, 0.3),
                         (871.0, 0.12, 0.2), (2210.0, 0.05, 0.1)))
         nodes = [bank]
     elif kind == 5:
-        nodes = [audiomath.SubOctave(sample_rate=rate),
+        nodes = [audioutility.SubOctave(sample_rate=rate),
                  audiofreeverb.Freeverb(sample_rate=rate, channel_count=2,
                                         mix=0.4)]
     elif kind == 6:
@@ -104,8 +97,8 @@ def chain(index, rate, source):
                                                         offset=2000)),
             sample_rate=rate, channel_count=2, buffer_size=1024)]
     else:
-        nodes = [audioshaper.Waveshaper(sample_rate=rate, curve=curve(1.5)),
-                 audioecho.FeedbackDelay(sample_rate=rate, delay_ms=40,
+        nodes = [audiotone.Waveshaper(sample_rate=rate, curve=curve(1.5)),
+                 audiospace.FeedbackDelay(sample_rate=rate, delay_ms=40,
                                          feedback=0.3, mix=0.3)]
     for node in nodes:
         # CircuitPython's effects take loop=; audiodsp's own nodes take only
@@ -193,17 +186,17 @@ class FreeThreadingTest(unittest.TestCase):
 RECONFIGURE = textwrap.dedent("""
     import math, sys, threading
     from array import array
-    import audiocore, audioconvolve, audioshaper, audioverb, synthio
+    import audiocore, audiospace, audiotone, synthio
 
     synth = synthio.Synthesizer(sample_rate=48000, channel_count=2)
     synth.press(synthio.Note(220))
     def curve(drive):
         return array("h", (int(32767 * math.tanh(drive * (i / 512 - 1)))
                            for i in range(1025)))
-    shaper = audioshaper.Waveshaper(curve=curve(2))
-    room = audioconvolve.Convolver(max_taps=8192, mix=0.5)
+    shaper = audiotone.Waveshaper(curve=curve(2))
+    room = audiospace.Convolver(max_taps=8192, mix=0.5)
     room.synthesize(decay=0.3)
-    tank = audioverb.Tank(mix=0.4)
+    tank = audiospace.Tank(mix=0.4)
     shaper.play(synth)
     room.play(shaper)
     tank.play(room)

@@ -1,4 +1,4 @@
-// audioconvolve.Convolver. See Convolver.h for provenance.
+// audiospace.Convolver. See Convolver.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioconvolve/Convolver.h"

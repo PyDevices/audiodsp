@@ -30,7 +30,7 @@ import sys
 from array import array
 
 import audiocore
-import audioroute
+import audioutility
 
 SAMPLE_RATE = 48000
 # shared/audiodsp_splitter.h. If the ring's depth moves, this moves with it --
@@ -44,7 +44,7 @@ for frame in range(FRAMES):
     table.append(value)
     table.append(value)
 
-splitter = audioroute.Splitter(
+splitter = audioutility.Splitter(
     audiocore.RawSample(table, sample_rate=SAMPLE_RATE, channel_count=2),
     taps=2)
 tap = splitter.tap(0)

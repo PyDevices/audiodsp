@@ -1,4 +1,4 @@
-// audiosampler.Sampler -- MicroPython bindings over the runtime-neutral
+// audiovoices.Sampler -- MicroPython bindings over the runtime-neutral
 // sample player in shared/audiodsp_sampler.c.
 //
 // A module of its own rather than a mode on `audiomixer.Mixer`, because a

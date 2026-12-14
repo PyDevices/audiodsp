@@ -4,9 +4,9 @@
 
 """Deterministic Oscillator PCM.
 
-    oscillator_probe.py audiooscillator
+    oscillator_probe.py audiovoices
 
-`audiooscillator` is audiodsp's own module, so this has no oracle: what the
+`audiovoices` is audiodsp's own module, so this has no oracle: what the
 comparison pins is that every interpreter renders it identically. Every input
 here is integer arithmetic on array("h"), so the material is the same bytes on
 every interpreter before the oscillator sees it, and the oscillator's own
@@ -24,7 +24,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiooscillator"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiovoices"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 osc = __import__(MODULE)

@@ -2,14 +2,14 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioconvolve: the traits and the surface the renders cannot check.
+"""audiospace: the traits and the surface the renders cannot check.
 
 `tests/parity/convolve_probe.py` pins what this module renders across the three
 targets. What is left for here is what a render cannot say, and the numeric
 traits with their bars.
 
 `docs/how-it-works/correctness-standard.md` is what this file implements for
-`audioconvolve`: the module is ours - upstream CircuitPython has no counterpart
+`audiospace`: the module is ours - upstream CircuitPython has no counterpart
 - so it is held to three-target agreement plus the traits below, never to a
 previous version of its own output.
 
@@ -85,7 +85,7 @@ from array import array
 import math
 import unittest
 
-import audioconvolve
+import audiospace
 import audiocore
 
 SAMPLE_RATE = 8000
@@ -134,7 +134,7 @@ def words(node, blocks):
 
 
 def convolver(**extra):
-    return audioconvolve.Convolver(max_taps=256, sample_rate=SAMPLE_RATE,
+    return audiospace.Convolver(max_taps=256, sample_rate=SAMPLE_RATE,
                                    channel_count=CHANNELS, **extra)
 
 
@@ -277,7 +277,7 @@ class Resynthesis:
                  taps=1024):
         self.rate = rate
         self.channels = channels
-        self.node = audioconvolve.Convolver(
+        self.node = audiospace.Convolver(
             max_taps=taps, ir_channels=channels, sample_rate=rate,
             channel_count=channels, mix=mix)
         self.node.synthesize(**room)
@@ -513,7 +513,7 @@ class ResynthesisTest(unittest.TestCase):
         for channels in (2, 1):
             values = noise_source(BLOCKS * PARTITION_FRAMES, channels)
             head = 3 * PARTITION_FRAMES * channels
-            node = audioconvolve.Convolver(
+            node = audiospace.Convolver(
                 max_taps=1024, ir_channels=channels, sample_rate=SAMPLE_RATE,
                 channel_count=channels, mix=0.5)
             node.play(audiocore.RawSample(values[:head],
@@ -553,7 +553,7 @@ GOLDEN = 0x9e3779b9      # the right side's seed offset in the C
 def click_energies(room, rate, taps, ir_channels=2):
     """Each side's energy over the room's own impulse: a 32767 click at
     mix 1.0, the wet alone, read to the end of the impulse."""
-    node = audioconvolve.Convolver(max_taps=taps, ir_channels=ir_channels,
+    node = audiospace.Convolver(max_taps=taps, ir_channels=ir_channels,
                                    sample_rate=rate,
                                    channel_count=ir_channels, mix=1.0)
     node.synthesize(**room)
@@ -690,7 +690,7 @@ class Reload(Resynthesis):
                  taps=1024):
         self.rate = rate
         self.channels = channels
-        self.node = audioconvolve.Convolver(
+        self.node = audiospace.Convolver(
             max_taps=taps, ir_channels=channels, sample_rate=rate,
             channel_count=channels, mix=mix)
         if spec is not None:
@@ -856,7 +856,7 @@ def words_of(node, blocks):
 
 
 def gained(values, mix, channels=CHANNELS, calls=None, **extra):
-    node = audioconvolve.Convolver(
+    node = audiospace.Convolver(
         max_taps=1024, ir_channels=channels, sample_rate=SAMPLE_RATE,
         channel_count=channels, mix=mix, **extra)
     node.synthesize(**ROOM)
@@ -1006,7 +1006,7 @@ class RoomPeakGainTest(unittest.TestCase):
                 want = max(peak_of([out[i] / 32767.0 for i in
                                     range(side, sides * taps, sides)], rate)
                            for side in range(sides))
-                node = audioconvolve.Convolver(
+                node = audiospace.Convolver(
                     max_taps=taps, ir_channels=sides, sample_rate=rate,
                     channel_count=sides)
                 node.synthesize(**room)
@@ -1023,7 +1023,7 @@ class RoomPeakGainTest(unittest.TestCase):
         # node it is asked on keeps the room it had.
         for rate, taps, sides, room in PEAK_ROOMS:
             with self.subTest(rate=rate, room=room):
-                node = audioconvolve.Convolver(
+                node = audiospace.Convolver(
                     max_taps=taps, ir_channels=sides, sample_rate=rate,
                     channel_count=sides)
                 node.synthesize(decay=0.07, seed=5)
@@ -1034,7 +1034,7 @@ class RoomPeakGainTest(unittest.TestCase):
                 self.assertEqual(node.room_peak_gain, ahead)
 
     def test_a_dark_room_reads_higher_than_a_bright_one(self):
-        node = audioconvolve.Convolver(max_taps=3840, ir_channels=2,
+        node = audiospace.Convolver(max_taps=3840, ir_channels=2,
                                        sample_rate=48000)
         node.synthesize(decay=0.08, damping_hz=0.0, seed=1)
         bright = node.room_peak_gain
@@ -1042,7 +1042,7 @@ class RoomPeakGainTest(unittest.TestCase):
         self.assertGreater(node.room_peak_gain, 2.0 * bright)
 
     def test_nothing_synthesized_reads_zero(self):
-        node = audioconvolve.Convolver(max_taps=256, sample_rate=SAMPLE_RATE)
+        node = audiospace.Convolver(max_taps=256, sample_rate=SAMPLE_RATE)
         self.assertEqual(node.room_peak_gain, 0.0)
         node.synthesize(decay=0.05, seed=3)
         self.assertGreater(node.room_peak_gain, 0.0)
@@ -1054,12 +1054,12 @@ class RoomPeakGainTest(unittest.TestCase):
         # build_room's old path renders the same words: the reading only
         # reads the taps.
         values = alternating(frames=2048)
-        first = audioconvolve.Convolver(max_taps=1024, ir_channels=2,
+        first = audiospace.Convolver(max_taps=1024, ir_channels=2,
                                         sample_rate=SAMPLE_RATE, mix=0.7)
         first.synthesize(decay=0.1, damping_hz=900.0, seed=36)
         first.room_peak_gain
         first.play(values)
-        second = audioconvolve.Convolver(max_taps=1024, ir_channels=2,
+        second = audiospace.Convolver(max_taps=1024, ir_channels=2,
                                          sample_rate=SAMPLE_RATE, mix=0.7)
         second.synthesize(decay=0.1, damping_hz=900.0, seed=36)
         second.play(alternating(frames=2048))

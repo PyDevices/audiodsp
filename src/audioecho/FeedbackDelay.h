@@ -1,4 +1,4 @@
-// audioecho.FeedbackDelay -- MicroPython bindings over the runtime-neutral
+// audiospace.FeedbackDelay -- MicroPython bindings over the runtime-neutral
 // delay in shared/audiodsp_feedback_delay.c.
 //
 // A separate module rather than arguments on `audiodelays.Echo`, deliberately.

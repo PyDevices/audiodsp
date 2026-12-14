@@ -33,19 +33,11 @@ three interpreters to the same bytes too.
 import sys
 from array import array
 
-import audiobiquad
-import audioconvolve
+import audiotone
+import audiospace
 import audiocore
-import audiodynamics
-import audioecho
-import audioladder
-import audiomath
-import audiomodal
-import audiooscillator
-import audiosampler
-import audioroute
-import audioshaper
-import audioverb
+import audioutility
+import audiovoices
 
 RATE = 48000
 CHANNELS = 2
@@ -81,7 +73,7 @@ _CURVE = array("h", [-32768, -20000, 0, 20000, 32767])
 
 
 def modal_bank():
-    bank = audiomodal.Bank(modes=2, **PCM)
+    bank = audiovoices.Bank(modes=2, **PCM)
     bank.set_mode(0, 440.0, 0.1, 0.5)
     bank.set_mode(1, 1250.0, 0.05, 0.3)
     return bank
@@ -100,7 +92,7 @@ def _note(start, frames=4000, a=97):
 
 
 def _sampler_play(node, start):
-    node.voice[0].play(_note(start), loop_mode=audiosampler.LOOP_NONE)
+    node.voice[0].play(_note(start), loop_mode=audiovoices.LOOP_NONE)
 def _play(node, start):
     node.play(raw(start))
 
@@ -120,31 +112,31 @@ def _play_and_modulate(node, start):
 
 
 NODES = (
-    ("audiobiquad.AllPass", lambda: audiobiquad.AllPass(
+    ("audiotone.AllPass", lambda: audiotone.AllPass(
         frequency=1000.0, stages=2, **PCM), _play),
-    ("audiobiquad.Biquad", lambda: audiobiquad.Biquad(
-        mode=audiobiquad.LOW_PASS, frequency=1000.0, Q=0.7071, **PCM), _play),
-    ("audioconvolve.Convolver", lambda: audioconvolve.Convolver(
+    ("audiotone.Biquad", lambda: audiotone.Biquad(
+        mode=audiotone.LOW_PASS, frequency=1000.0, Q=0.7071, **PCM), _play),
+    ("audiospace.Convolver", lambda: audiospace.Convolver(
         impulse=_IMPULSE, **PCM), _play),
-    ("audiodynamics.Dynamics", lambda: audiodynamics.Dynamics(
-        audiodynamics.DYN_COMPRESS, **PCM), _play_and_key),
-    ("audioecho.FeedbackDelay", lambda: audioecho.FeedbackDelay(
+    ("audiotone.Dynamics", lambda: audiotone.Dynamics(
+        audiotone.DYN_COMPRESS, **PCM), _play_and_key),
+    ("audiospace.FeedbackDelay", lambda: audiospace.FeedbackDelay(
         max_delay_ms=4, feedback=0.6, mix=0.5, **PCM), _play),
-    ("audioladder.Ladder", lambda: audioladder.Ladder(
+    ("audiotone.Ladder", lambda: audiotone.Ladder(
         cutoff_hz=900.0, **PCM), _play),
-    ("audiomath.Multiply", lambda: audiomath.Multiply(**PCM),
+    ("audioutility.Multiply", lambda: audioutility.Multiply(**PCM),
      _play_and_modulate),
-    ("audiomath.SubOctave", lambda: audiomath.SubOctave(**PCM), _play),
-    ("audiomodal.Bank", modal_bank, _play),
-    ("audiooscillator.Oscillator", lambda: audiooscillator.Oscillator(
+    ("audioutility.SubOctave", lambda: audioutility.SubOctave(**PCM), _play),
+    ("audiovoices.Bank", modal_bank, _play),
+    ("audiovoices.Oscillator", lambda: audiovoices.Oscillator(
         frequency=700.0, fm_depth=300.0, **PCM), _modulate_fm),
-    ("audiosampler.Sampler", lambda: audiosampler.Sampler(
+    ("audiovoices.Sampler", lambda: audiovoices.Sampler(
         voice_count=1, **PCM), _sampler_play),
-    ("audioroute.MidSide", lambda: audioroute.MidSide(width=1.4, **PCM),
+    ("audioutility.MidSide", lambda: audioutility.MidSide(width=1.4, **PCM),
      _play),
-    ("audioshaper.Waveshaper", lambda: audioshaper.Waveshaper(
+    ("audiotone.Waveshaper", lambda: audiotone.Waveshaper(
         curve=_CURVE, **PCM), _play),
-    ("audioverb.Tank", lambda: audioverb.Tank(**PCM), _play),
+    ("audiospace.Tank", lambda: audiospace.Tank(**PCM), _play),
 )
 
 
@@ -178,7 +170,7 @@ for name, build, feed in NODES:
 # SampleHold rewinds its source: after a reset it plays from the top, as a
 # fresh node does.
 def sample_hold():
-    return audioshaper.SampleHold(raw(), num=400, den=217)
+    return audiotone.SampleHold(raw(), num=400, den=217)
 
 
 node = sample_hold()
@@ -187,10 +179,10 @@ audiocore.reset_buffer(node)
 after = pull(node, 2)
 expected = pull(sample_hold(), 2)[:len(after)]
 rewound = after == expected
-print("reset audioshaper.SampleHold rewinds", len(after), checksum(after),
+print("reset audiotone.SampleHold rewinds", len(after), checksum(after),
       rewound)
 if not rewound:
-    failures.append("audioshaper.SampleHold")
+    failures.append("audiotone.SampleHold")
 
 if failures:
     print("FAIL", " ".join(failures))

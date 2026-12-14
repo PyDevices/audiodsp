@@ -33,20 +33,19 @@ PROBES = ROOT / "tests" / "parity"
 # the second kind is skipped.
 NATIVE = (
     "audiocore", "synthio", "audiomixer", "audiofilters", "audiodelays", "audiofreeverb", "audiospeed",
-    "audiobiquad", "audioshaper", "audioladder", "audiodynamics", "audioecho", "audioverb", "audioconvolve",
-    "audioroute", "audiomath", "audiosampler", "audiooscillator", "audiomodal", "audiofm",
+    "audiospace", "audiotone", "audioutility", "audiovoices",
     "audiomp3", "audiovorbis",
 )
 NOT_NATIVE = re.compile(
     r'^\s*(?:(?:import|from)\b.*\b|MODULE = .*")'
-    r"(audiofeatures|audiometer|audiopump|audiograph)\b", re.M)
+    r"(audioanalysis|audiopump|audiograph)\b", re.M)
 
 
-def build(source, mpy_dir, out):
+def build(source, mpy_dir, out, jobs):
     """Build every native module from `source`, and return their folder."""
     subprocess.run(
         [sys.executable, str(source / "natmod" / "build.py"), "--mpy-dir", str(mpy_dir),
-         "--arch", "x64", "--out", str(out), *NATIVE], check=True, timeout=900)
+         "--arch", "x64", "--out", str(out), "-j", str(jobs), *NATIVE], check=True, timeout=900)
     return out / "x64"
 
 
@@ -95,7 +94,7 @@ def first_difference(want, got):
     return "only the exit code"
 
 
-def compare(built_in, stock, native):
+def compare(built_in, stock, native, jobs):
     """Run every probe on both interpreters, and count what matched."""
     probes, skipped, failed, matched = [], [], [], 0
     for probe in sorted(PROBES.glob("*_probe.py")):
@@ -104,7 +103,7 @@ def compare(built_in, stock, native):
             skipped.append("%s uses %s" % (probe.name, needs.group(1)))
         else:
             probes.append(probe)
-    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         pairs = pool.map(lambda p: (p, run(built_in, p), run(stock, p, native)), probes)
         for probe, want, got in pairs:
             if want[0] or not want[1]:
@@ -123,12 +122,16 @@ def main():
     parser.add_argument("--built-in", type=Path, required=True, help="a unix MicroPython with audiodsp compiled in")
     parser.add_argument("--stock", type=Path, required=True, help="a unix MicroPython without audiodsp")
     parser.add_argument("--fault", action="store_true", help="plant a fault, which has to be caught")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
+                        help="number of compiler jobs and probe pairs to run concurrently")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     with tempfile.TemporaryDirectory() as scratch:
         scratch = Path(scratch)
         source = with_fault(scratch) if args.fault else ROOT
-        native = build(source, args.mpy_dir.resolve(), scratch / "out")
-        matched, skipped, failed = compare(args.built_in.resolve(), args.stock.resolve(), native)
+        native = build(source, args.mpy_dir.resolve(), scratch / "out", args.jobs)
+        matched, skipped, failed = compare(args.built_in.resolve(), args.stock.resolve(), native, args.jobs)
         if not args.fault:
             gc_probe = ROOT / "tests" / "natmod" / "gc_decode_probe.py"
             code, out, err = run(args.stock.resolve(), gc_probe, native)

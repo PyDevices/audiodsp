@@ -2,13 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiomodal: the traits and the surface the renders cannot check.
+"""audiovoices: the traits and the surface the renders cannot check.
 
 `tests/parity/modal_probe.py` pins what this module renders across the three
 targets. What is left for here is what a render cannot say, and the numeric
 traits with their bars.
 
-`docs/how-it-works/correctness-standard.md` is what this file implements for `audiomodal`:
+`docs/how-it-works/correctness-standard.md` is what this file implements for `audiovoices`:
 the module is ours - upstream CircuitPython has no counterpart - so it is held
 to three-target agreement plus the traits below, never to a previous version of
 its own output.
@@ -25,7 +25,7 @@ its own output.
 | M6 | Every tail reaches **exact** zero, and stays there | exact |
 | M7 | `ringing` goes false only when the last mode has arrived | exact |
 | M8 | Modes sum linearly: N together is the sum of N alone | 1 LSB |
-| M9 | A decay `audiobiquad` refuses (Q ~ 4000) is stable and accurate | M3/M4 |
+| M9 | A decay `audiotone` refuses (Q ~ 4000) is stable and accurate | M3/M4 |
 | M10 | `clear()` leaves the node as a freshly built one | exact |
 | M11 | A starved node yields a full block, and keeps ringing through it | exact |
 | M12 | Muting a mode's gain does not stop it ringing | within 10% of unmuted |
@@ -110,10 +110,10 @@ import unittest
 from array import array
 
 import audiocore
-import audiomodal
+import audiovoices
 
 SAMPLE_RATE = 8000
-BLOCK = audiomodal.FRAMES
+BLOCK = audiovoices.FRAMES
 
 #: (frequency, decay, gain), exact binary fractions so nothing rounds.
 KICK = ((55.0, 0.5, 1.0), (87.0, 0.25, 0.5), (117.0, 0.125, 0.25))
@@ -162,7 +162,7 @@ def strike(bank, blocks, channels=1, rate=SAMPLE_RATE):
 
 
 def build(table, channels=1, rate=SAMPLE_RATE, **options):
-    bank = audiomodal.Bank(modes=len(table), sample_rate=rate,
+    bank = audiovoices.Bank(modes=len(table), sample_rate=rate,
                            channel_count=channels, **options)
     bank.set_modes(table)
     return bank
@@ -200,7 +200,7 @@ def decay_seconds(samples):
 class ModalTraits(unittest.TestCase):
 
     def test_m1_unset_is_silence_not_a_passthrough(self):
-        bank = audiomodal.Bank(modes=4, sample_rate=SAMPLE_RATE,
+        bank = audiovoices.Bank(modes=4, sample_rate=SAMPLE_RATE,
                                channel_count=1)
         bank.play(impulse())
         self.assertEqual(set(render(bank, 4)), {0})
@@ -280,7 +280,7 @@ class ModalTraits(unittest.TestCase):
                                  "sample %d: %d vs %d" % (index, value, total))
 
     def test_m9_a_decay_audiobiquad_would_refuse(self):
-        # Q = pi * f * T60 / ln(1000) = 3638, against audiobiquad's cap of 60.
+        # Q = pi * f * T60 / ln(1000) = 3638, against audiotone's cap of 60.
         frequency, decay = 2000.0, 4.0
         q = math.pi * frequency * decay / math.log(1000.0)
         self.assertGreater(q, 60.0)
@@ -309,7 +309,7 @@ class ModalTraits(unittest.TestCase):
         data = bytes(audiocore.get_buffer(bank)[1])
         self.assertEqual(len(data), BLOCK * 2)
         # Still sounding with no source at all -- the opposite of what
-        # audioecho.FeedbackDelay and audioverb.Tank do, deliberately.
+        # audiospace.FeedbackDelay and audiospace.Tank do, deliberately.
         self.assertNotEqual(set(data), {0})
 
     def test_m12_muting_a_mode_does_not_stop_it_ringing(self):
@@ -339,14 +339,14 @@ class ModalTraits(unittest.TestCase):
 
     def test_the_surface_refuses_what_it_should(self):
         with self.assertRaises(ValueError):
-            audiomodal.Bank(modes=0)
+            audiovoices.Bank(modes=0)
         with self.assertRaises(ValueError):
-            audiomodal.Bank(modes=audiomodal.MAX_MODES + 1)
+            audiovoices.Bank(modes=audiovoices.MAX_MODES + 1)
         with self.assertRaises(ValueError):
-            audiomodal.Bank(modes=4, channel_count=3)
+            audiovoices.Bank(modes=4, channel_count=3)
         with self.assertRaises(TypeError):
-            audiomodal.Bank(modes=4, nonsense=1.0)
-        bank = audiomodal.Bank(modes=2)
+            audiovoices.Bank(modes=4, nonsense=1.0)
+        bank = audiovoices.Bank(modes=2)
         with self.assertRaises(IndexError):
             bank.set_mode(2, 100.0, 0.1, 1.0)
         with self.assertRaises(ValueError):

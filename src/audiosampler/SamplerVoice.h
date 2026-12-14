@@ -1,5 +1,5 @@
-// audiosampler.SamplerVoice -- one of a Sampler's voices. Made by the
-// Sampler, never directly: `audiosampler.SamplerVoice()` has no constructor.
+// audiovoices.SamplerVoice -- one of a Sampler's voices. Made by the
+// Sampler, never directly: `audiovoices.SamplerVoice()` has no constructor.
 //
 // SPDX-License-Identifier: MIT
 

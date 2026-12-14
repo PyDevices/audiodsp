@@ -1,4 +1,4 @@
-// audiomath.Multiply bindings for CircuitPython.
+// audioutility.Multiply bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 
@@ -167,7 +167,7 @@ MP_DEFINE_CONST_FUN_OBJ_2(audiomath_multiply_modulate_obj,
 //|         ...
 //|
 //|
-// `set(mix=...)` rather than a property, to match audiodynamics.Dynamics --
+// `set(mix=...)` rather than a property, to match audiotone.Dynamics --
 // the two are siblings, both new here, and one settable option does not earn
 // three copies of the getter/setter boilerplate.
 static mp_obj_t audiomath_multiply_set(size_t n_args, const mp_obj_t *args,

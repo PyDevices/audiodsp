@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Sweep a resonant ladder filter over a bass note and save it as a WAV.
 
-An audioladder Ladder, the four-pole low-pass of classic analog synths,
+An audiotone Ladder, the four-pole low-pass of classic analog synths,
 filters a held synthio note. Its cutoff starts low, then glides up over
 a second, so the note goes from a muffled hum to a bright, ringing
 buzz. The program writes the result to a WAV file.
@@ -22,7 +22,7 @@ Tested on: the unix ports of MicroPython 1.30 preview and CircuitPython
 import struct
 
 import audiocore
-import audioladder
+import audiotone
 import synthio
 
 # Change these to match your setup.
@@ -40,7 +40,7 @@ synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, envelope=envelope)
 
 # A mono ladder whose cutoff changes take a second to arrive. Passband
 # compensation gives back the low end the resonance takes away.
-effect = audioladder.Ladder(sample_rate=SAMPLE_RATE, channel_count=1,
+effect = audiotone.Ladder(sample_rate=SAMPLE_RATE, channel_count=1,
                             cutoff_hz=START_HZ, resonance=RESONANCE,
                             passband_comp=1.0, ramp_ms=1000)
 effect.play(synth)

@@ -5,7 +5,7 @@ Source: https://github.com/google/music-synthesizer-for-android
 Commit: f67d41d313b7dc85f6fb99e79e515cc9d208cfff (2017-09-12)
 License: Apache-2.0, see LICENSE (Copyright 2012 Google Inc.)
 
-No MSFA file is kept here. audiofm's kernel is adapted from these files and
+No MSFA file is kept here. audiovoices's kernel is adapted from these files and
 lives in src/shared, where each adapted file keeps the Apache-2.0 notice and
 says what changed:
 

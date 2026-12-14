@@ -293,7 +293,7 @@ MP_PROPERTY_GETSET(audiosample_sample_rate_obj,
 // The graph walk audiopump.spawn() refuses an unpumpable source with.
 //
 // Bounded by AUDIOSAMPLE_WALK_DEPTH rather than by a visited set: a cycle is
-// already refused at attach time (audioroute's loop guard), the depth is a
+// already refused at attach time (audioutility's loop guard), the depth is a
 // backstop for a graph built some other way, and a set would need an
 // allocation on a path that must not allocate. Depth-first and iterative for
 // the same reason -- the interpreter's C stack is not this file's to spend.

@@ -1,4 +1,4 @@
-// audioladder.Ladder for CircuitPython: the buffer plumbing around
+// audiotone.Ladder for CircuitPython: the buffer plumbing around
 // shared/audiodsp_ladder.c. See Ladder.h.
 //
 // SPDX-License-Identifier: MIT
@@ -15,7 +15,7 @@ void audioladder_ladder_reset_buffer(audioladder_ladder_obj_t *self,
     // source frames it has already taken, the rule CircuitPython's effects
     // follow and the one clear() always had: the source was not reset, so
     // dropping them would skip that much of it.
-    // Like audioecho and unlike audiodynamics, all of its own state goes: a
+    // Like audiospace and unlike audiotone, all of its own state goes: a
     // self-oscillating filter restarted with its integrators still charged
     // carries the previous take's tone into the new one.
     audiodsp_ladder_reset(&self->state);

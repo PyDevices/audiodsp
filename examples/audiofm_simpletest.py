@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 """Play a chord on a two-operator FM patch and save it as a WAV file.
 
-An audiofm Patch starts as a single sine. The program turns on a second
+An audiovoices Patch starts as a single sine. The program turns on a second
 operator that modulates the first, gives both a decaying envelope, plays
-a chord on an audiofm Synth and writes it to a WAV file. You should hear
+a chord on an audiovoices Synth and writes it to a WAV file. You should hear
 a bright, electric-piano-like attack that mellows as it fades.
 
 Needs: audiodsp, built into MicroPython or installed on CPython with
@@ -22,7 +22,7 @@ Linux, which write identical WAV files.
 import struct
 
 import audiocore
-import audiofm
+import audiovoices
 
 # Change these to match your setup.
 FILENAME = "fm.wav"
@@ -32,7 +32,7 @@ SECONDS = 3
 BRIGHTNESS = 80  # operator 2's level, 0 to 99; higher is brighter
 
 # In algorithm 1, operator 2 modulates operator 1, which is heard.
-patch = audiofm.Patch()
+patch = audiovoices.Patch()
 patch.name = "SIMPLE EP"
 patch.algorithm = 1
 carrier, modulator = patch.operators[0], patch.operators[1]
@@ -42,7 +42,7 @@ modulator.level = BRIGHTNESS
 print("Patch %s, %d bytes packed" % (patch.name, len(patch.pack())))
 
 # A synth that plays the patch.
-synth = audiofm.Synth(sample_rate=SAMPLE_RATE, patch=patch)
+synth = audiovoices.Synth(sample_rate=SAMPLE_RATE, patch=patch)
 
 # Write the WAV header now; the data size is filled in at the end.
 out = open(FILENAME, "wb")

@@ -1,4 +1,4 @@
-// audiomath.Multiply for CircuitPython: the buffer plumbing around
+// audioutility.Multiply for CircuitPython: the buffer plumbing around
 // shared/audiodsp_multiply.c. See Multiply.h.
 //
 // SPDX-License-Identifier: MIT

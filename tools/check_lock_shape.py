@@ -35,7 +35,7 @@ Run it::
 
     python3 tools/check_lock_shape.py              # the whole repo
     python3 tools/check_lock_shape.py --self-test  # prove it can fail
-    python3 tools/check_lock_shape.py src/audioroute
+    python3 tools/check_lock_shape.py src/audioutility
 
 Exit status is 0 when clean, 1 when a body does work outside its lock.
 

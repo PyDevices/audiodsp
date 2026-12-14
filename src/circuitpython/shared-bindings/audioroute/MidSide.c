@@ -1,4 +1,4 @@
-// audioroute.MidSide bindings for CircuitPython.
+// audioutility.MidSide bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

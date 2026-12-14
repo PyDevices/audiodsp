@@ -1,12 +1,12 @@
-// audiomodal.Bank -- MicroPython bindings over the runtime-neutral resonator
+// audiovoices.Bank -- MicroPython bindings over the runtime-neutral resonator
 // bank in shared/audiodsp_modal.c.
 //
-// A separate module rather than a mode on `audiobiquad.Biquad`, deliberately,
-// and the argument is not the usual one. `audiobiquad` is already audiodsp's
+// A separate module rather than a mode on `audiotone.Biquad`, deliberately,
+// and the argument is not the usual one. `audiotone` is already audiodsp's
 // own, so "an argument here would not exist on a stock board" does not apply.
 // The reason is that a bank is not a filter with more coefficients: it sums N
 // recursions before the quantiser, it is parameterised by decay time rather
-// than Q because a modal decay is a time and because `audiobiquad`'s Q cap of
+// than Q because a modal decay is a time and because `audiotone`'s Q cap of
 // 60 is sixty-eight times too low for a cymbal partial, and it skips modes
 // that have finished ringing. None of that is a shape a `Biquad` can take
 // without becoming a different node with the same name. The name is the room.

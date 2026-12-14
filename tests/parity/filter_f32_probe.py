@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Deterministic audiobiquad PCM, and the two invariants the module exists for.
+"""Deterministic audiotone PCM, and the two invariants the module exists for.
 
-    filter_f32_probe.py audiobiquad
+    filter_f32_probe.py audiotone
 
 Like multiply_probe.py and feedback_delay_probe.py, this has no oracle:
-`audiobiquad` is audiodsp's own module, with no ancestor in CircuitPython or in
+`audiotone` is audiodsp's own module, with no ancestor in CircuitPython or in
 micropython-vst3's engine. What the golden pins is that every interpreter
 renders it identically, and that nothing moves it by accident later.
 
@@ -45,7 +45,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiobiquad"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 biquad = __import__(MODULE)

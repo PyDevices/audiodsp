@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Write src/shared/audiodsp_fm_tables.h, the lookup tables audiofm reads.
+"""Write src/shared/audiodsp_fm_tables.h, the lookup tables audiovoices reads.
 
     python tools/fm_tables.py            # rewrite the header
     python tools/fm_tables.py --check    # fail if the header is stale

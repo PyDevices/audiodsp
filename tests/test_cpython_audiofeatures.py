@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiofeatures: the frontend's bytes, the resampler, and the surface.
+"""audioanalysis: the frontend's bytes, the resampler, and the surface.
 
-The bytes. tests/data/audiofeatures/signal_16k.u16 and .s8 are the features
+The bytes. tests/data/speech_features/signal_16k.u16 and .s8 are the features
 TensorFlow Lite Micro's own microfrontend makes from ``signal()`` at 16 kHz:
 the library at tflite-micro commit 230c9d9531bd9b08d445b4f2ed0760756ffd5f78,
 built from its own C++ FFT files (fft.cc, fft_util.cc, kiss_fft_int16.cc)
@@ -31,11 +31,11 @@ from array import array
 import numpy as np
 
 import _audiodsp
-import audiofeatures
+import audioanalysis
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data", "audiofeatures")
-SIZE = audiofeatures.FEATURE_SIZE
+DATA = os.path.join(HERE, "data", "speech_features")
+SIZE = audioanalysis.FEATURE_SIZE
 
 
 def signal(seconds=3, plan=None):
@@ -92,7 +92,7 @@ def golden(ext, name="signal_16k"):
 
 def run(pcm, rate, block, channels=1, raw=True):
     """Every slice the frontend makes from pcm, fed `block` frames at a time."""
-    fe = audiofeatures.Frontend(slices=64)
+    fe = audioanalysis.Frontend(slices=64)
     width = 2 * SIZE if raw else SIZE
     buf = bytearray(width * 64)
     out = bytearray()
@@ -136,7 +136,7 @@ class GoldenTest(unittest.TestCase):
 
     def test_quantize_matches_reference(self):
         raw = np.frombuffer(golden("u16"), "<u2")
-        q = bytes(audiofeatures.quantize(int(v)) & 0xFF for v in raw)
+        q = bytes(audioanalysis.quantize(int(v)) & 0xFF for v in raw)
         self.assertEqual(q, golden("s8"))
 
     def test_stereo_of_one_channel_is_mono(self):
@@ -201,7 +201,7 @@ class ResamplerTest(unittest.TestCase):
                 self.assertGreater(np.abs(a - b).mean(), 2.0)
 
     def test_rate_change_restarts_cleanly(self):
-        fe = audiofeatures.Frontend()
+        fe = audioanalysis.Frontend()
         fe.feed(bytes(9600), 48000)
         self.assertTrue(fe.stats()["resampling"])
         fe.feed(bytes(3200), 16000)
@@ -211,7 +211,7 @@ class ResamplerTest(unittest.TestCase):
 
 def voice(pcm, rate=16000, block=480, channels=1):
     """Every slice's voice flag, as bytes, fed `block` frames at a time."""
-    fe = audiofeatures.Frontend(slices=64)
+    fe = audioanalysis.Frontend(slices=64)
     buf = bytearray(SIZE * 64)
     flags = bytearray(64)
     out = bytearray()
@@ -304,7 +304,7 @@ class VoiceTest(unittest.TestCase):
         self.assertLessEqual(wrong_by(a[:n], b[:n]), 4)
 
     def test_speaking_is_the_newest_flag(self):
-        fe = audiofeatures.Frontend(slices=1000)
+        fe = audioanalysis.Frontend(slices=1000)
         x = bursts()
         mv = memoryview(x).cast("B")
         buf = bytearray(SIZE * 1000)
@@ -318,7 +318,7 @@ class VoiceTest(unittest.TestCase):
         self.assertTrue(any(seen) and not all(seen))
 
     def test_voice_buffer_limits_the_read(self):
-        fe = audiofeatures.Frontend()
+        fe = audioanalysis.Frontend()
         fe.feed(bytes(32000), 16000)
         flags = bytearray(5)
         self.assertEqual(fe.readinto(bytearray(SIZE * 10), flags), 5)
@@ -327,7 +327,7 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(fe.stats()["waiting"], 90)
 
     def test_reset_forgets_the_floor(self):
-        fe = audiofeatures.Frontend()
+        fe = audioanalysis.Frontend()
         fe.feed(pcm(noise(1, 3000)).tobytes(), 16000)
         fe.reset()
         self.assertFalse(fe.speaking())
@@ -340,25 +340,25 @@ class VoiceTest(unittest.TestCase):
 class SurfaceTest(unittest.TestCase):
 
     def test_constants(self):
-        self.assertEqual(audiofeatures.FEATURE_SIZE, 40)
-        self.assertEqual(audiofeatures.SAMPLE_RATE, 16000)
-        self.assertEqual(audiofeatures.STEP_MS, 10)
+        self.assertEqual(audioanalysis.FEATURE_SIZE, 40)
+        self.assertEqual(audioanalysis.SAMPLE_RATE, 16000)
+        self.assertEqual(audioanalysis.STEP_MS, 10)
 
     def test_quantize_ends(self):
-        self.assertEqual(audiofeatures.quantize(0), -128)
-        self.assertEqual(audiofeatures.quantize(333), 0)
-        self.assertEqual(audiofeatures.quantize(666), 127)
-        self.assertEqual(audiofeatures.quantize(65535), 127)
+        self.assertEqual(audioanalysis.quantize(0), -128)
+        self.assertEqual(audioanalysis.quantize(333), 0)
+        self.assertEqual(audioanalysis.quantize(666), 127)
+        self.assertEqual(audioanalysis.quantize(65535), 127)
         with self.assertRaises(ValueError):
-            audiofeatures.quantize(-1)
+            audioanalysis.quantize(-1)
 
     def test_a_second_makes_a_hundred_slices(self):
-        fe = audiofeatures.Frontend(slices=200)
+        fe = audioanalysis.Frontend(slices=200)
         # The first slice needs a whole 30 ms window, then one every 10 ms.
         self.assertEqual(fe.feed(bytes(32000), 16000), 98)
 
     def test_readinto_takes_whole_slices(self):
-        fe = audiofeatures.Frontend()
+        fe = audioanalysis.Frontend()
         fe.feed(bytes(32000), 16000)
         buf = bytearray(SIZE * 3 + 7)
         self.assertEqual(fe.readinto(buf), 3)
@@ -367,20 +367,20 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(fe.stats()["waiting"], 93)
 
     def test_a_full_queue_drops_the_oldest(self):
-        fe = audiofeatures.Frontend(slices=10)
+        fe = audioanalysis.Frontend(slices=10)
         fe.feed(bytes(32000), 16000)
         st = fe.stats()
         self.assertEqual((st["waiting"], st["dropped"], st["slices"]), (10, 88, 98))
 
     def test_reset(self):
-        fe = audiofeatures.Frontend()
+        fe = audioanalysis.Frontend()
         fe.feed(bytes(32000), 16000)
         fe.reset()
         self.assertEqual(fe.stats()["waiting"], 0)
         self.assertEqual(fe.feed(bytes(32000), 16000), 98)
 
     def test_refusals(self):
-        fe = audiofeatures.Frontend()
+        fe = audioanalysis.Frontend()
         with self.assertRaises(ValueError):
             fe.feed(bytes(320), 8000)
         with self.assertRaises(ValueError):
@@ -388,7 +388,7 @@ class SurfaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fe.feed(bytes(6), 16000, 2)
         with self.assertRaises(ValueError):
-            audiofeatures.Frontend(slices=2)
+            audioanalysis.Frontend(slices=2)
         with self.assertRaises(NotImplementedError):
             fe.attach(None, 48000)
         fe.deinit()
@@ -396,7 +396,7 @@ class SurfaceTest(unittest.TestCase):
             fe.feed(bytes(320), 16000)
 
     def test_context_manager(self):
-        with audiofeatures.Frontend() as fe:
+        with audioanalysis.Frontend() as fe:
             fe.feed(bytes(320), 16000)
         with self.assertRaises(ValueError):
             fe.stats()

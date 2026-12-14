@@ -1,4 +1,4 @@
-// audiobiquad.Biquad -- MicroPython bindings over the runtime-neutral float
+// audiotone.Biquad -- MicroPython bindings over the runtime-neutral float
 // biquad in shared/audiodsp_filter_f32.c.
 //
 // Not a CircuitPython port and not from vstaudio: audiodsp adds this one.

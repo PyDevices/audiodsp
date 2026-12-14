@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Distort a sine wave through a waveshaper and save it as a WAV file.
 
-An audioshaper Waveshaper pushes audio through a transfer curve you give it
+An audiotone Waveshaper pushes audio through a transfer curve you give it
 as data, oversampled so the harmonics it adds do not fold back as noise. The
 program drives a quiet sine through a soft-clipping curve, harder each
 second, and writes the result to a WAV file: a pure tone that grows buzzier
@@ -25,8 +25,8 @@ import array
 import struct
 
 import audiocore
-import audiooscillator
-import audioshaper
+import audiovoices
+import audiotone
 
 # Change these to match your setup.
 FILENAME = "shaped.wav"
@@ -36,10 +36,10 @@ DRIVES = (1, 3, 9)  # one second at each drive
 CURVE = array.array("h", [-24000, -22000, -16000, 0, 16000, 22000, 24000])
 
 # A quiet sine wave to shape.
-sine = audiooscillator.Oscillator(
-    sample_rate=SAMPLE_RATE, frequency=220, waveform=audiooscillator.SINE, level=0.3
+sine = audiovoices.Oscillator(
+    sample_rate=SAMPLE_RATE, frequency=220, waveform=audiovoices.SINE, level=0.3
 )
-shaper = audioshaper.Waveshaper(curve=CURVE, sample_rate=SAMPLE_RATE, channel_count=1)
+shaper = audiotone.Waveshaper(curve=CURVE, sample_rate=SAMPLE_RATE, channel_count=1)
 shaper.play(sine)
 
 # Write the WAV header now; the data size is filled in at the end.

@@ -838,10 +838,10 @@ class Events:
                 return None
             return arg
         if op in (STRIKE, CHOKE):
-            import audiomodal
+            import audiovoices
 
-            if not isinstance(target, audiomodal.Bank):
-                raise TypeError("strike/choke want an audiomodal.Bank")
+            if not isinstance(target, audiovoices.Bank):
+                raise TypeError("strike/choke want an audiovoices.Bank")
             if _is_deinited(target):
                 raise ValueError(_DEINITED_MESSAGE)
             if op == CHOKE:

@@ -1,4 +1,4 @@
-// audiobiquad.Biquad. See Biquad.h for provenance.
+// audiotone.Biquad. See Biquad.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiobiquad/Biquad.h"
@@ -14,7 +14,7 @@ static void biquad_set_mode(audiobiquad_biquad_obj_t *self, mp_int_t mode) {
     if (mode < AUDIODSP_BIQUAD_F32_LOW_PASS ||
         mode > AUDIODSP_BIQUAD_F32_HIGH_SHELF) {
         mp_raise_ValueError(MP_ERROR_TEXT(
-            "mode must be one of audiobiquad's LOW_PASS..HIGH_SHELF"));
+            "mode must be one of audiotone's LOW_PASS..HIGH_SHELF"));
     }
     audiodsp_biquad_f32_configure(&self->config,
         AUDIODSP_BIQUAD_F32_OPT_MODE, (float)mode);

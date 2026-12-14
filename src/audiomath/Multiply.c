@@ -1,4 +1,4 @@
-// audiomath.Multiply. See Multiply.h for provenance.
+// audioutility.Multiply. See Multiply.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiomath/Multiply.h"
@@ -134,7 +134,7 @@ static mp_obj_t audiomath_multiply_modulate(mp_obj_t self_in,
 static MP_DEFINE_CONST_FUN_OBJ_2(audiomath_multiply_modulate_obj,
     audiomath_multiply_modulate);
 
-// `set(mix=...)` rather than a property, to match audiodynamics.Dynamics --
+// `set(mix=...)` rather than a property, to match audiotone.Dynamics --
 // the two are siblings, both new here, and one settable option does not earn
 // three copies of the getter/setter boilerplate.
 static mp_obj_t audiomath_multiply_set(size_t n_args, const mp_obj_t *args,

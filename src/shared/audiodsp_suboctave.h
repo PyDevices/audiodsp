@@ -12,7 +12,7 @@
 //   * **`audiospeed.SpeedChanger`** moves the whole stream in time. An octave
 //     down there is the take played at half speed, which is not an effect a
 //     player can perform through.
-//   * **`audiomath.Multiply`** rings the signal against a *free-running*
+//   * **`audioutility.Multiply`** rings the signal against a *free-running*
 //     table. Multiplying by a square that is not locked to the input is a ring
 //     modulator, and the sum and difference tones are exactly what a divider
 //     must not produce.
@@ -44,8 +44,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-//: Frames one output block carries. The same 256 audiodynamics, audiomath's
-//: Multiply and audioecho use, so a chain built out of several of them moves
+//: Frames one output block carries. The same 256 audiotone, audioutility's
+//: Multiply and audiospace use, so a chain built out of several of them moves
 //: in one block size.
 #define AUDIODSP_SUBOCTAVE_FRAMES 256u
 

@@ -109,7 +109,7 @@ static bool micropython_sample_source(mp_obj_t sample_obj,
 // and `audiocore.reset_buffer()` in module.c raise from the fault register.
 // --- the loop guard -------------------------------------------------------
 //
-// `audioroute.Port` has carried a re-entrancy flag since it was written, and
+// `audioutility.Port` has carried a re-entrancy flag since it was written, and
 // a ring entered AT the Port faults in 17 us. A ring entered anywhere else
 // did not: pulling the Mixer of a Mixer -> Port -> Mixer ring recursed until
 // the C stack ran out -- a core dump on a desktop, a board that never came

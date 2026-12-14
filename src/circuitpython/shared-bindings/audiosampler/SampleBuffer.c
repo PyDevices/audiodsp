@@ -1,4 +1,4 @@
-// audiosampler.SampleBuffer bindings for CircuitPython: the MicroPython
+// audiovoices.SampleBuffer bindings for CircuitPython: the MicroPython
 // binding's code (src/audiosampler/SampleBuffer.c), its header path aside.
 //
 // A bytearray's bytes live in the collected heap, and every collection reads

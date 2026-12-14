@@ -4,9 +4,9 @@
 
 """Deterministic Convolver PCM.
 
-    convolve_probe.py audioconvolve
+    convolve_probe.py audiospace
 
-No oracle, like multiply_probe.py and feedback_delay_probe.py: `audioconvolve`
+No oracle, like multiply_probe.py and feedback_delay_probe.py: `audiospace`
 is audiodsp's own module, with no ancestor in CircuitPython or in
 micropython-vst3's engine. What the golden pins is that every interpreter
 renders it identically.
@@ -28,7 +28,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioconvolve"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 convolve = __import__(MODULE)

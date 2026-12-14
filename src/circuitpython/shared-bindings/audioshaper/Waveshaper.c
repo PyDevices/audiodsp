@@ -1,4 +1,4 @@
-// audioshaper.Waveshaper bindings for CircuitPython.
+// audiotone.Waveshaper bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

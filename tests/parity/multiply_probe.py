@@ -4,10 +4,10 @@
 
 """Deterministic Multiply PCM.
 
-    multiply_probe.py audiomath
+    multiply_probe.py audioutility
 
 Unlike dynamics_probe.py and route_probe.py this one has no oracle to be
-compared against: `audiomath` is audiodsp's own module, with no ancestor in
+compared against: `audioutility` is audiodsp's own module, with no ancestor in
 CircuitPython or in micropython-vst3's engine. What the golden pins is that
 every interpreter renders it identically -- the arithmetic is entirely inside
 shared/audiodsp_multiply.c, the same C all three link, so a disagreement
@@ -19,7 +19,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiomath"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioutility"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 math_module = __import__(MODULE)

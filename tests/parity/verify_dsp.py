@@ -66,7 +66,7 @@ each sets none of the options it exists to cover, and its numbers are a case of
 
 `filter_f32_probe.py` also prints invariants rather than only PCM - the block at
 which a tail reaches exact zero, and the depth of a null at zero feedback -
-because those two are why `audiobiquad` was added, and PCM alone would not say
+because those two are why `audiotone` was added, and PCM alone would not say
 whether either still held.
 """
 
@@ -90,36 +90,36 @@ WORKSPACE = ROOT.parent
 #: comparison; the summary prints how many there are, because that number
 #: going up is a regression in coverage even when nothing is failing.
 PROBES = (
-    ("dynamics_probe.py", "audiodynamics", {}, None),
-    ("route_probe.py", "audioroute", {}, None),
+    ("dynamics_probe.py", "audiotone", {}, None),
+    ("route_probe.py", "audioutility", {}, None),
     # The stated skip this used to carry -- "its coverage variant does not
     # compile audiospeed" -- was true of the 10.2.1 oracle and stopped being
     # true when the 10.3.0 build gained the module. It ran three ways from the
     # day the skip went stale, so it is unskipped rather than reworded.
-    ("route_dry_probe.py", "audioroute", {}, None),
-    ("midside_probe.py", "audioroute", {}, None),
-    ("multiply_probe.py", "audiomath", {}, None),
-    ("suboctave_probe.py", "audiomath", {}, None),
-    ("cast_probe.py", "audiomath", {}, None),
-    ("feedback_delay_probe.py", "audioecho", {}, None),
-    ("feedback_delay_options_probe.py", "audioecho", {}, None),
+    ("route_dry_probe.py", "audioutility", {}, None),
+    ("midside_probe.py", "audioutility", {}, None),
+    ("multiply_probe.py", "audioutility", {}, None),
+    ("suboctave_probe.py", "audioutility", {}, None),
+    ("cast_probe.py", "audioutility", {}, None),
+    ("feedback_delay_probe.py", "audiospace", {}, None),
+    ("feedback_delay_options_probe.py", "audiospace", {}, None),
     # The node's own state: the damping floor (#157), then the filters out
     # and back (#158, #159), a moved wow depth (#160) and the cross-fed
     # floor (#170). Its own file, so
     # the two above keep rendering what they rendered.
-    ("feedback_delay_state_probe.py", "audioecho", {}, None),
-    ("ladder_probe.py", "audioladder", {}, None),
+    ("feedback_delay_state_probe.py", "audiospace", {}, None),
+    ("ladder_probe.py", "audiotone", {}, None),
     # The ladder at the caller's block size: a 64-frame and a one-frame render
     # are the default's, cut smaller. Its own file, so the probe above keeps
     # rendering what it rendered.
-    ("ladder_frames_probe.py", "audioladder", {}, None),
-    ("oscillator_probe.py", "audiooscillator", {}, None),
-    ("dynamics_extras_probe.py", "audiodynamics", {}, None),
-    ("dynamics_options_probe.py", "audiodynamics", {}, None),
+    ("ladder_frames_probe.py", "audiotone", {}, None),
+    ("oscillator_probe.py", "audiovoices", {}, None),
+    ("dynamics_extras_probe.py", "audiotone", {}, None),
+    ("dynamics_options_probe.py", "audiotone", {}, None),
     # A mono Dynamics on source buffers shorter than its block: the native
     # builds wrote each stretch at the stereo stride.
-    ("dynamics_short_buffer_probe.py", "audiodynamics", {}, None),
-    ("waveshaper_probe.py", "audioshaper", {}, None),
+    ("dynamics_short_buffer_probe.py", "audiotone", {}, None),
+    ("waveshaper_probe.py", "audiotone", {}, None),
     # A probe of its own rather than cases appended above: one comparison
     # covers a probe's whole output, so a `SampleHold` case added to
     # `waveshaper_probe.py` would move the very numbers that say the
@@ -127,31 +127,31 @@ PROBES = (
     # PCM -- refreshes over a whole number of periods -- because the claim the
     # node exists for is exactness over time, and PCM does not say whether that
     # still holds (audiodsp#97).
-    ("samplehold_probe.py", "audioshaper", {}, None),
-    ("convolve_probe.py", "audioconvolve", {}, None),
+    ("samplehold_probe.py", "audiotone", {}, None),
+    ("convolve_probe.py", "audiospace", {}, None),
     # The room moved while audio plays: the kept history and the crossfaded
     # block in flight (#163). Its own file, so the probe above keeps
     # rendering what it rendered.
-    ("convolve_state_probe.py", "audioconvolve", {}, None),
-    ("filter_f32_probe.py", "audiobiquad", {}, None),
+    ("convolve_state_probe.py", "audiospace", {}, None),
+    ("filter_f32_probe.py", "audiotone", {}, None),
     # Coefficients moved under a live tone, every branch of the walk
     # (audiocomponents#162). Its own file, so the probe above keeps
     # rendering what it rendered.
-    ("filter_f32_move_probe.py", "audiobiquad", {}, None),
+    ("filter_f32_move_probe.py", "audiotone", {}, None),
     # Biquad and AllPass at the caller's block size: a 64-frame and a
     # one-frame render are the default's, cut smaller. Its own file, so the
     # probes above keep rendering what they rendered.
-    ("filter_f32_frames_probe.py", "audiobiquad", {}, None),
-    ("modal_probe.py", "audiomodal", {}, None),
-    ("sampler_probe.py", "audiosampler", {}, None),
-    # audiofm renders fixed point from integer inputs, so every interpreter
+    ("filter_f32_frames_probe.py", "audiotone", {}, None),
+    ("modal_probe.py", "audiovoices", {}, None),
+    ("sampler_probe.py", "audiovoices", {}, None),
+    # audiovoices renders fixed point from integer inputs, so every interpreter
     # agrees to the bit.
-    ("fm_probe.py", "audiofm", {}, None),
-    # audiometer reads levels rather than rendering PCM; the bytes it prints
+    ("fm_probe.py", "audiovoices", {}, None),
+    # audioanalysis reads levels rather than rendering PCM; the bytes it prints
     # are the comparison.
-    ("meter_probe.py", "audiometer", {}, None),
-    # audiofeatures prints feature slices, not PCM.
-    ("features_probe.py", "audiofeatures", {}, None),
+    ("meter_probe.py", "audioanalysis", {}, None),
+    # audioanalysis prints feature slices, not PCM.
+    ("features_probe.py", "audioanalysis", {}, None),
     # synthio.Biquad and audiofilters.Filter are CircuitPython's, so they are
     # held to CircuitPython's bytes and NOT to a stored digest -- which is the
     # whole of audiodsp#77: graded against its own capture, this probe reported
@@ -183,13 +183,13 @@ PROBES = (
     # buffer, not once per block (audiodsp#178).
     ("mixer_short_buffer_probe.py", "audiomixer", {}, None),
     # Routing and mixer events nothing else covered (audiodsp#178).
-    ("route_edge_probe.py", "audioroute", {}, None),
+    ("route_edge_probe.py", "audioutility", {}, None),
     # A mixer voice borrowing a mono tap's buffer, a looping voice over a
     # double-buffered RawSample, and a Port's pass-through (audiodsp#178).
-    ("route_borrow_probe.py", "audioroute", {}, None),
+    ("route_borrow_probe.py", "audioutility", {}, None),
     # Splitter.clear() lets go of what the ring held and nobody read, so a
     # graph a bypass stopped pulling comes back on new audio.
-    ("splitter_clear_probe.py", "audioroute", {}, None),
+    ("splitter_clear_probe.py", "audioutility", {}, None),
     # A host reset of a Mixer keeps its voices where they are (audiodsp#178).
     ("mixer_reset_probe.py", "audiomixer",
      {"circuitpython": "CircuitPython's own Mixer stops every voice on a "
@@ -206,21 +206,21 @@ PROBES = (
      None),
     # A node's mix, post gain or makeup walks a move over 20 ms, and a Port
     # switches after the frames it is told to.
-    ("node_level_ramp_probe.py", "audioshaper", {}, None),
+    ("node_level_ramp_probe.py", "audiotone", {}, None),
     # The Flanger's `mix` walk over `mix_ramp` frames, a probe of its own
     # because CircuitPython's Flanger has no `mix_ramp` to set.
     ("flanger_level_ramp_probe.py", "audiodelays",
      {"circuitpython": "Flanger.mix_ramp is this port's, not "
                        "CircuitPython's - docs/dev/upstream-record.md"},
      None),
-    ("tank_probe.py", "audioverb", {}, None),
+    ("tank_probe.py", "audiospace", {}, None),
     # The node's own state: Tone out and back through 0 (#168) and the
     # network re-cut in place on a playing node (#169). Its own file, so the
     # probe above keeps rendering what it rendered.
-    ("tank_state_probe.py", "audioverb", {}, None),
+    ("tank_state_probe.py", "audiospace", {}, None),
     # A filter or the modulation taken to 0 and brought back starts from what
     # is playing, not from a state left from before (audiodsp#207).
-    ("tank_return_probe.py", "audioverb", {}, None),
+    ("tank_return_probe.py", "audiospace", {}, None),
     ("flanger_probe.py", "audiodelays",
      {"circuitpython": "upstream's own Flanger overflows int32 in its wet "
                        "interpolation on full-scale material and ours does "
@@ -298,13 +298,13 @@ PROBES = (
      None),
     # wow_hz and loop_semitones taken to 0 park at their next zero crossing
     # instead of freezing mid-swing (audiodsp#177).
-    ("feedback_delay_park_probe.py", "audioecho", {}, None),
+    ("feedback_delay_park_probe.py", "audiospace", {}, None),
     # The delay nodes' lifecycle matrix: feedback to 0 and back with a tail
     # ringing, delay_slew to 0 mid-glide, mix back from 0, and several
     # settings before one pull, on every delay node (audiodsp#218). Echo,
     # MultiTapDelay and Flanger are CircuitPython's own on CircuitPython, and
     # agree.
-    ("delay_lifecycle_probe.py", "audioecho", {}, None),
+    ("delay_lifecycle_probe.py", "audiospace", {}, None),
     ("delay_lifecycle_probe.py", "audiodelays", {}, None),
     # Time shortened and lengthened again: the line comes back empty. Upstream
     # writes one more sample past a line shortened under the write head, which
@@ -317,8 +317,8 @@ PROBES = (
                        "do not - a deliberate departure recorded in "
                        "docs/dev/upstream-record.md"},
      None),
-    ("delay_time_probe.py", "audioecho", {}, None),
-    ("feedback_delay_frames_probe.py", "audioecho", {}, None),
+    ("delay_time_probe.py", "audiospace", {}, None),
+    ("feedback_delay_frames_probe.py", "audiospace", {}, None),
     ("freeverb_filter_probe.py", "audiofreeverb",
      {"circuitpython": "synthio.Biquad is CircuitPython main's (ae47a3f15d, "
                        "adafruit/circuitpython#11679), ahead of the pinned "
@@ -334,7 +334,7 @@ PROBES = (
     ("host_reset_probe.py", "audiocore", {}, None),
     # A burst, a stop, the tail rung out to exact zero, and a second burst
     # into a node at rest, on the three nodes with tails (audiodsp#180).
-    ("tail_rest_probe.py", "audioecho", {}, None),
+    ("tail_rest_probe.py", "audiospace", {}, None),
     # The fixes this port took when it resynced with CircuitPython
     # 11.0.0-alpha.1 (audiodsp#220): synthio's ring modulation, loop Nyquist
     # and MIDI parsing, and the arguments refused before they are narrowed.

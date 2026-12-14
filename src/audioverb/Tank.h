@@ -1,8 +1,8 @@
-// audioverb.Tank -- MicroPython bindings over the runtime-neutral
+// audiospace.Tank -- MicroPython bindings over the runtime-neutral
 // reverberation tank in shared/audiodsp_tank.c.
 //
 // A separate module rather than arguments on `audiofreeverb.Freeverb`,
-// deliberately, and for the same reason `audioecho` is not `audiodelays`:
+// deliberately, and for the same reason `audiospace` is not `audiodelays`:
 // `Freeverb` is CircuitPython's, and an argument added to audiodsp's copy of it
 // would not exist on a stock board -- so a `Plate` written against it would
 // silently be a different effect there. A new module either installs whole,

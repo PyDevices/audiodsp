@@ -1,4 +1,4 @@
-// audioladder.Ladder -- MicroPython bindings over the runtime-neutral filter
+// audiotone.Ladder -- MicroPython bindings over the runtime-neutral filter
 // in shared/audiodsp_ladder.c.
 //
 // A separate module rather than arguments on `audiofilters.Filter`,

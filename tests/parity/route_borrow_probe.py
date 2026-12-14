@@ -5,7 +5,7 @@
 """Routing nodes under a mixer voice: borrowed tap buffers, a looping voice
 over a double-buffered sample, and a Port's pass-through.
 
-    route_borrow_probe.py audioroute
+    route_borrow_probe.py audioutility
 
 Three of the items in audiodsp#178, each asserted as well as printed:
 
@@ -34,7 +34,7 @@ from array import array
 import audiocore
 import audiomixer
 
-route = __import__(sys.argv[1] if len(sys.argv) > 1 else "audioroute")
+route = __import__(sys.argv[1] if len(sys.argv) > 1 else "audioutility")
 
 RATE = 8000
 BLOCK = 256

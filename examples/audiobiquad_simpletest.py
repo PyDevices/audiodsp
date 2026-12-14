@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Sweep a resonant low-pass across a chord and save it as a WAV file.
 
-A synthio Synthesizer holds a chord and an audiobiquad Biquad low-pass,
+A synthio Synthesizer holds a chord and an audiotone Biquad low-pass,
 its corner swept by a synthio LFO, turns it into a slow wah. The program
 prints the filter's coefficients, then writes the result to a WAV file
 you can open in any audio player; the chord should open and close twice.
@@ -21,7 +21,7 @@ Tested on: the unix ports of MicroPython 1.30 preview and CircuitPython
 
 import struct
 
-import audiobiquad
+import audiotone
 import audiocore
 import synthio
 
@@ -37,7 +37,7 @@ Q = 4.0  # resonance, 0.05 to 60; higher rings more at the corner
 envelope = synthio.Envelope(attack_level=0.3, sustain_level=0.3)
 synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, envelope=envelope)
 sweep = synthio.LFO(rate=0.5, scale=1200.0, offset=1500.0)
-lowpass = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=sweep, Q=Q,
+lowpass = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=sweep, Q=Q,
                              sample_rate=SAMPLE_RATE, channel_count=1)
 lowpass.play(synth)
 print("b0 b1 b2 a1 a2 = %.4f %.4f %.4f %.4f %.4f" % lowpass.coefficients)

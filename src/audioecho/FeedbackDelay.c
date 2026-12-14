@@ -1,4 +1,4 @@
-// audioecho.FeedbackDelay. See FeedbackDelay.h for provenance.
+// audiospace.FeedbackDelay. See FeedbackDelay.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioecho/FeedbackDelay.h"
@@ -311,7 +311,7 @@ static audioio_get_buffer_result_t audioecho_feedback_delay_get_buffer(
         // AUDIODSP_FEEDBACK_DELAY_FRAMES per pull, because `produced` is then
         // 0 for the only chunk. Both twins already read it this way -
         // `circuitpython/shared-module/audioecho/FeedbackDelay.c` and
-        // the CPython `audioecho.py`, which appends contiguously.
+        // the CPython `audiospace.py`, which appends contiguously.
         audiodsp_feedback_delay_process_s16(&self->config, &self->state,
             &self->buffer[produced * self->base.channel_count],
             self->pending, run);
@@ -344,7 +344,7 @@ static void audioecho_feedback_delay_reset_buffer(mp_obj_t self_in,
     // source frames it has already taken, the rule CircuitPython's effects
     // follow and the one clear() always had: the source was not reset, so
     // dropping them would skip that much of it.
-    // Unlike audiodynamics, all of its own state goes. A delay's whole state
+    // Unlike audiotone, all of its own state goes. A delay's whole state
     // is audible: a chain restarted with the old repeats still in the line
     // plays the previous take over the new one.
     audiodsp_feedback_delay_reset(&self->state, &self->config);

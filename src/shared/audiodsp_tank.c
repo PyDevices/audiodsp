@@ -243,7 +243,7 @@ void audiodsp_tank_config_init(audiodsp_tank_config_t *config,
     config->predelay_frames_max = predelay < 1.0f ? 1u : (uint32_t)predelay;
     config->predelay_frames = 0u;
     // Everything a filter defaults to zero, which is this module's word for
-    // "out of the path" -- audioecho.FeedbackDelay's convention, so a bare
+    // "out of the path" -- audiospace.FeedbackDelay's convention, so a bare
     // `Tank()` is Dattorro's network with nothing added to it.
     config->decay = 0.5f;
     config->diffusion = 0.75f;
@@ -331,7 +331,7 @@ void audiodsp_tank_configure(audiodsp_tank_config_t *config,
             break;
         case AUDIODSP_TANK_OPT_MIX:
             // 0..2, and the dry stays at unity until 1 -- `audiodelays.Echo`'s
-            // convention, which `audioecho.FeedbackDelay` already adopted for
+            // convention, which `audiospace.FeedbackDelay` already adopted for
             // the same reason: a chain built out of several of these nodes
             // needs `mix` to mean one thing everywhere.
             config->mix = clampf(value, 0.0f, 2.0f);

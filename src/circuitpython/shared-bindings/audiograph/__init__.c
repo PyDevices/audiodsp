@@ -65,7 +65,7 @@ static const mp_rom_map_elem_t audiograph_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_ALWAYS), MP_ROM_INT(AUDIODSP_GRAPH_ALWAYS) },
     { MP_ROM_QSTR(MP_QSTR_UNIT), MP_ROM_INT(16384) },
     // parameter indices of the new nodes; the kernels' nodes take their
-    // option numbers (audiooscillator, audioladder, audiobiquad, audioecho)
+    // option numbers (audiovoices, audiotone, audiotone, audiospace)
     { MP_ROM_QSTR(MP_QSTR_ENV_ATTACK), MP_ROM_INT(AUDIODSP_GRAPH_ENV_ATTACK) },
     { MP_ROM_QSTR(MP_QSTR_ENV_DECAY), MP_ROM_INT(AUDIODSP_GRAPH_ENV_DECAY) },
     { MP_ROM_QSTR(MP_QSTR_ENV_SUSTAIN), MP_ROM_INT(AUDIODSP_GRAPH_ENV_SUSTAIN) },

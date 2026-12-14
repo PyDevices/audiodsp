@@ -1,4 +1,4 @@
-// audioshaper.Waveshaper. See Waveshaper.h for provenance.
+// audiotone.Waveshaper. See Waveshaper.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioshaper/Waveshaper.h"

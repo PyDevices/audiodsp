@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Switch what a player hears through a Port and save it as a WAV file.
 
-An audioroute Port is a wire whose source can change while it plays. The
+An audioutility Port is a wire whose source can change while it plays. The
 player pulls the port the whole time; halfway through, the program points
 the port at a second oscillator, without touching the player. The WAV file
 it writes holds a low sawtooth that changes to a higher square wave.
@@ -23,8 +23,8 @@ files.
 import struct
 
 import audiocore
-import audiooscillator
-import audioroute
+import audiovoices
+import audioutility
 
 # Change these to match your setup.
 FILENAME = "switch.wav"
@@ -32,11 +32,11 @@ SAMPLE_RATE = 22050
 SECONDS = 2
 
 # Two sources in the same format, and a port that starts on the first.
-low = audiooscillator.Oscillator(sample_rate=SAMPLE_RATE, frequency=220, level=0.4)
-high = audiooscillator.Oscillator(
-    sample_rate=SAMPLE_RATE, frequency=330, waveform=audiooscillator.PULSE, level=0.4
+low = audiovoices.Oscillator(sample_rate=SAMPLE_RATE, frequency=220, level=0.4)
+high = audiovoices.Oscillator(
+    sample_rate=SAMPLE_RATE, frequency=330, waveform=audiovoices.PULSE, level=0.4
 )
-port = audioroute.Port(low)
+port = audioutility.Port(low)
 
 # Write the WAV header now; the data size is filled in at the end.
 out = open(FILENAME, "wb")

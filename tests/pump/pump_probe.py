@@ -165,20 +165,16 @@ try:
 except ImportError:  # CPython: no heap lock, so no allocation gate
     micropython = None
 
-import audioconvolve
+import audiospace
 import audiocore
 import audiograph
 import audiodelays
-import audioecho
 import audiofilters
 import audiofreeverb
-import audiodynamics
+import audiotone
 import audiomixer
-import audiomodal
+import audiovoices
 import audiopump
-import audioladder
-import audioshaper
-import audioverb
 import synthio
 from array import array
 
@@ -573,7 +569,7 @@ def unpumpable(fault):
     """
     import audiocore
     import audiomixer
-    import audioroute
+    import audioutility
 
     path = _wave_file()
     keep = []
@@ -597,7 +593,7 @@ def unpumpable(fault):
     # adopts its format, so the row is about the WALK and not about matching
     # a rate.
     wave = audiocore.WaveFile(open(path, "rb"))
-    deep = audioroute.Port(wave)
+    deep = audioutility.Port(wave)
     keep.extend((wave, deep))
     ok = say("one deep", _refused(deep), "a WaveFile behind a Port") and ok
 
@@ -627,7 +623,7 @@ def _ticks_us():
 
 
 def _room():
-    return audioconvolve.Convolver(sample_rate=RATE, channel_count=CHANNELS,
+    return audiospace.Convolver(sample_rate=RATE, channel_count=CHANNELS,
                                    max_taps=3840, ir_channels=2)
 
 
@@ -735,7 +731,7 @@ def writes(fault):
     if sys.implementation.name == "cpython":
         return say("writes", True, "skipped: the CPython extension has no "
                    "pump lock, and nothing there pulls from another thread")
-    echo = audioecho.FeedbackDelay(max_delay_ms=200, sample_rate=RATE,
+    echo = audiospace.FeedbackDelay(max_delay_ms=200, sample_rate=RATE,
                                    channel_count=CHANNELS)
     taps = audiodelays.MultiTapDelay(
         max_delay_ms=200, delay_ms=150, taps=(0.2, 0.5), sample_rate=RATE,
@@ -809,7 +805,7 @@ def reads(fault):
             ("MP3Decoder.rms_level", lambda: decoder.rms_level),
             ("MP3Decoder.file", lambda: decoder.file),
         ]
-    delay = audioecho.FeedbackDelay(max_delay_ms=200, sample_rate=RATE,
+    delay = audiospace.FeedbackDelay(max_delay_ms=200, sample_rate=RATE,
                                     channel_count=CHANNELS)
     keep.append(delay)
     ok = True
@@ -947,31 +943,31 @@ def _tear_nodes():
     one put the hook ahead of the option it was meant to follow on five of six
     classes, and passed the unfixed code."""
     def shaper():
-        return audioshaper.Waveshaper(curve=_LINEAR, sample_rate=RATE,
+        return audiotone.Waveshaper(curve=_LINEAR, sample_rate=RATE,
                                       channel_count=CHANNELS)
 
     def ladder():
-        return audioladder.Ladder(sample_rate=RATE, channel_count=CHANNELS,
+        return audiotone.Ladder(sample_rate=RATE, channel_count=CHANNELS,
                                   cutoff_hz=2000)
 
     def bank():
-        node = audiomodal.Bank(modes=2, sample_rate=RATE,
+        node = audiovoices.Bank(modes=2, sample_rate=RATE,
                                channel_count=CHANNELS, mix=0.5)
         node.set_mode(0, 220.0, 0.5, 1.0)
         node.set_mode(1, 660.0, 0.3, 0.5)
         return node
 
     def dynamics():
-        return audiodynamics.Dynamics(sample_rate=RATE, channel_count=CHANNELS,
+        return audiotone.Dynamics(sample_rate=RATE, channel_count=CHANNELS,
                                       threshold_db=-40, ratio=2)
 
     def echo():
-        return audioecho.FeedbackDelay(max_delay_ms=20, delay_ms=5,
+        return audiospace.FeedbackDelay(max_delay_ms=20, delay_ms=5,
                                        sample_rate=RATE,
                                        channel_count=CHANNELS)
 
     def tank():
-        return audioverb.Tank(sample_rate=RATE, channel_count=CHANNELS)
+        return audiospace.Tank(sample_rate=RATE, channel_count=CHANNELS)
 
     return (
         ("Waveshaper", shaper,
@@ -1007,7 +1003,7 @@ def _tear_race(fault, rounds=4000):
     b = {"pre_gain": 0.5, "post_gain": 0.5}
 
     def node_at(setting):
-        node = audioshaper.Waveshaper(curve=_LINEAR, oversample=1,
+        node = audiotone.Waveshaper(curve=_LINEAR, oversample=1,
                                       sample_rate=RATE,
                                       channel_count=CHANNELS, **setting)
         node.play(audiocore.RawSample(flat, sample_rate=RATE,

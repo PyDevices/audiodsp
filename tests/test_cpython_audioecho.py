@@ -2,13 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioecho: the traits and the surface the renders cannot check.
+"""audiospace: the traits and the surface the renders cannot check.
 
 `tests/parity/feedback_delay_probe.py` and `feedback_delay_options_probe.py`
 pin what this module renders across the three targets. What is left for here is
 what a render cannot say, and the numeric traits with their bars.
 
-`docs/how-it-works/correctness-standard.md` is what this file implements for `audioecho`:
+`docs/how-it-works/correctness-standard.md` is what this file implements for `audiospace`:
 the module is ours - upstream CircuitPython has no counterpart - so it is held
 to three-target agreement plus the traits below, never to a previous version of
 its own output.
@@ -70,7 +70,7 @@ import unittest
 
 import audiocore
 import audiodelays
-import audioecho
+import audiospace
 
 SAMPLE_RATE = 8000
 CHANNELS = 2
@@ -137,7 +137,7 @@ def words(node, blocks):
 
 
 def delay(channels=CHANNELS, max_delay_ms=50, **extra):
-    return audioecho.FeedbackDelay(max_delay_ms=max_delay_ms,
+    return audiospace.FeedbackDelay(max_delay_ms=max_delay_ms,
                                    sample_rate=SAMPLE_RATE,
                                    channel_count=channels, **extra)
 
@@ -169,7 +169,7 @@ class MonoStrideTest(unittest.TestCase):
 
     def test_a_mono_short_source_renders_without_gaps(self):
         """E5."""
-        node = audioecho.FeedbackDelay(max_delay_ms=10,
+        node = audiospace.FeedbackDelay(max_delay_ms=10,
                                        sample_rate=SAMPLE_RATE,
                                        channel_count=1, delay_ms=6.0,
                                        feedback=0.7, mix=1.0)
@@ -183,7 +183,7 @@ class MonoStrideTest(unittest.TestCase):
         """E5's control. "No zero samples" is also true of a read that
         returned nothing, so the render must be as long as it claims and must
         actually vary."""
-        node = audioecho.FeedbackDelay(max_delay_ms=10,
+        node = audiospace.FeedbackDelay(max_delay_ms=10,
                                        sample_rate=SAMPLE_RATE,
                                        channel_count=1, delay_ms=6.0,
                                        feedback=0.7, mix=1.0)
@@ -536,7 +536,7 @@ def render_48k(channels, lead, silent, level, **options):
     output words."""
     data = array("h", [level] * (lead * channels))
     data.extend(array("h", bytes(2 * channels * silent)))
-    node = audioecho.FeedbackDelay(sample_rate=48000, channel_count=channels,
+    node = audiospace.FeedbackDelay(sample_rate=48000, channel_count=channels,
                                    mix=2.0, **options)
     node.play(audiocore.RawSample(data, sample_rate=48000,
                                   channel_count=channels))
@@ -949,7 +949,7 @@ class CrossFedTailReachesZeroTest(unittest.TestCase):
         lead = (4 * lap + 255) // 256 * 256
         data = array("h", [level] * (lead * channels))
         data.extend(array("h", bytes(2 * channels * 256 * silent_blocks)))
-        node = audioecho.FeedbackDelay(
+        node = audiospace.FeedbackDelay(
             sample_rate=rate, channel_count=channels,
             max_delay_ms=delay_ms + 2.0, delay_ms=delay_ms,
             feedback=feedback, mix=2.0, cross_feed=cross_feed)
@@ -1016,7 +1016,7 @@ class DelayFramesTest(unittest.TestCase):
         values[0] = values[1] = 20000
         source = audiocore.RawSample(values, sample_rate=rate,
                                      channel_count=2)
-        node = audioecho.FeedbackDelay(sample_rate=rate, max_delay_ms=600.0,
+        node = audiospace.FeedbackDelay(sample_rate=rate, max_delay_ms=600.0,
                                        feedback=0.0, mix=2.0, **options)
         node.play(source)
         heard = {}
@@ -1082,7 +1082,7 @@ class UpwardShiftBandLimitTest(unittest.TestCase):
         values = array("h", [int(12000 * np.sin(2 * np.pi * tone * n / rate))
                              for n in range(burst)])
         values.extend(array("h", [0]) * int(1.6 * rate))
-        node = audioecho.FeedbackDelay(
+        node = audiospace.FeedbackDelay(
             sample_rate=rate, channel_count=1, max_delay_ms=200.0,
             delay_ms=100.0, feedback=feedback, mix=2.0,
             loop_semitones=semitones)
@@ -1141,7 +1141,7 @@ class HeldNoteSpliceTest(unittest.TestCase):
         frames = rate
         values = array("h", [int(self.LEVEL * np.sin(2 * np.pi * hz * n / rate))
                              for n in range(frames)])
-        node = audioecho.FeedbackDelay(
+        node = audiospace.FeedbackDelay(
             sample_rate=rate, channel_count=1, max_delay_ms=200.0,
             delay_ms=delay_ms, feedback=0.0, mix=2.0,
             loop_semitones=semitones, loop_window_ms=window_ms)
@@ -1197,7 +1197,7 @@ class HeldChordSpliceTest(unittest.TestCase):
         n = np.arange(rate)
         mixed = sum(self.LEVEL * np.sin(2 * np.pi * h * n / rate) for h in hz)
         values = array("h", mixed.astype(np.int16).tolist())
-        node = audioecho.FeedbackDelay(
+        node = audiospace.FeedbackDelay(
             sample_rate=rate, channel_count=1, max_delay_ms=200.0,
             delay_ms=50.0, feedback=0.0, mix=2.0, loop_semitones=semitones)
         node.play(audiocore.RawSample(values, sample_rate=rate))
@@ -1291,7 +1291,7 @@ class FadingRepeatSpliceTest(unittest.TestCase):
             array("h", values.astype(np.int16).tolist()), sample_rate=rate))
         # The loop reads half a window later once its splicer has run, so
         # it is set half a window short and repeats every `lap`.
-        node = audioecho.FeedbackDelay(
+        node = audiospace.FeedbackDelay(
             sample_rate=rate, channel_count=1, max_delay_ms=300.0,
             delay_frames=lap - window // 2, feedback=self.FEEDBACK, mix=2.0,
             loop_semitones=12 * math.log(self.STEP / 256, 2),

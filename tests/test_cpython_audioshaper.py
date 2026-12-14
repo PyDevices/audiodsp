@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioshaper: the claims the parity goldens cannot carry.
+"""audiotone: the claims the parity goldens cannot carry.
 
 tests/parity/waveshaper_probe.py and samplehold_probe.py pin what these two
 nodes *render*, byte for byte, on every interpreter. What they cannot say is
@@ -20,7 +20,7 @@ import unittest
 from array import array
 
 import audiocore
-import audioshaper
+import audiotone
 import _audiodsp
 
 SAMPLE_RATE = 48000
@@ -62,7 +62,7 @@ HARD_CLIP = hard_clip_curve()
 
 def render(values, curve=CUBIC, **options):
     """Push one array of interleaved frames through a node and take it back."""
-    node = audioshaper.Waveshaper(sample_rate=SAMPLE_RATE, curve=curve,
+    node = audiotone.Waveshaper(sample_rate=SAMPLE_RATE, curve=curve,
                                  **options)
     node.play(audiocore.RawSample(
         values, sample_rate=SAMPLE_RATE,
@@ -172,7 +172,7 @@ def loop_area(oversample, pre_gain, cycles=4, frames=9600, level=20000,
 
 class SurfaceTest(unittest.TestCase):
     def test_it_presents_itself_as_a_stereo_sample(self):
-        node = audioshaper.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC)
+        node = audiotone.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC)
         self.assertEqual(node.sample_rate, SAMPLE_RATE)
         self.assertEqual(node.channel_count, 2)
         self.assertEqual(node.bits_per_sample, 16)
@@ -181,7 +181,7 @@ class SurfaceTest(unittest.TestCase):
 
     def test_a_curve_is_required(self):
         with self.assertRaises(ValueError):
-            audioshaper.Waveshaper(sample_rate=SAMPLE_RATE)
+            audiotone.Waveshaper(sample_rate=SAMPLE_RATE)
 
     def test_oversample_is_a_power_of_two_up_to_the_ceiling(self):
         """audiodsp#104 raised the ceiling from 8 to 16, and made it a
@@ -194,26 +194,26 @@ class SurfaceTest(unittest.TestCase):
         for factor in (0, 3, 5, ceiling * 2, ceiling + 1):
             with self.subTest(oversample=factor):
                 with self.assertRaises(ValueError):
-                    audioshaper.Waveshaper(sample_rate=SAMPLE_RATE,
+                    audiotone.Waveshaper(sample_rate=SAMPLE_RATE,
                                            curve=CUBIC, oversample=factor)
         factor = 1
         while factor <= ceiling:
             with self.subTest(oversample=factor):
-                node = audioshaper.Waveshaper(sample_rate=SAMPLE_RATE,
+                node = audiotone.Waveshaper(sample_rate=SAMPLE_RATE,
                                               curve=CUBIC, oversample=factor)
                 self.assertEqual(node.oversample, factor)
             factor *= 2
 
     def test_an_unknown_option_is_refused(self):
         with self.assertRaises(TypeError):
-            audioshaper.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC,
+            audiotone.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC,
                                    drive=3.0)
 
     def test_a_starved_chain_gets_silence_not_a_short_block(self):
-        node = audioshaper.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC)
+        node = audiotone.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC)
         result, block = audiocore.get_buffer(node)
         self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
-        self.assertEqual(len(bytes(block)), audioshaper.FRAMES * 4)
+        self.assertEqual(len(bytes(block)), audiotone.FRAMES * 4)
         self.assertEqual(sum(bytes(block)), 0)
 
     def test_mix_zero_is_the_untouched_input(self):
@@ -356,7 +356,7 @@ class HeadroomTest(unittest.TestCase):
     101 cycles of 1010 Hz, so the fundamental and every harmonic fall on
     their own bin with no window and no rounding.
 
-    Measured (`docs/dev/upstream-record.md`'s `audioshaper` section carries the
+    Measured (`docs/dev/upstream-record.md`'s `audiotone` section carries the
     full table): flat at -54.34 dB through `post_gain` 0.80, -41.24 at
     0.90, -36.44 at 1.00 -- a 13.1 dB fall by 0.90 that the bars below ask
     10 of, for margin. The control is oversample x1: no half-band, no
@@ -461,8 +461,8 @@ class HysteresisTest(unittest.TestCase):
         Without the |pre_gain| factor config_finish applies, the same
         absolute half-width would cover less of the input's swing at every
         turn of the drive knob and the enclosed area would *fall* as drive
-        rose -- which is exactly the direction audioecho.FeedbackDelay and
-        audiodynamics.Dynamics fail TP3 in. Measured without it: 0.163,
+        rose -- which is exactly the direction audiospace.FeedbackDelay and
+        audiotone.Dynamics fail TP3 in. Measured without it: 0.163,
         0.084, 0.045 over pre_gain 1, 2, 4.
         """
         areas = [loop_area(4, drive, hysteresis=0.8, hysteresis_width=0.12,
@@ -486,7 +486,7 @@ def _remanence_node(oversample=4, hysteresis=0.8, channels=2):
     """A node that has played a sine and then 2 048 frames of silence, so the
     play operator holds the position the sine left it at, and the node
     answers silence with the curve there: a constant."""
-    node = audioshaper.Waveshaper(
+    node = audiotone.Waveshaper(
         sample_rate=SAMPLE_RATE, channel_count=channels, curve=HARD_CLIP,
         oversample=oversample, pre_gain=2.0, post_gain=0.5,
         hysteresis=hysteresis, hysteresis_width=0.12)
@@ -593,7 +593,7 @@ class UniversalTraitTest(unittest.TestCase):
         covered elsewhere in this file on ordinary material; what is new here is
         **at +/-32767**, which is where an arithmetic width error shows and a
         range check does not. Measured 0 LSB."""
-        node = audioshaper.Waveshaper(curve=cubic_curve(),
+        node = audiotone.Waveshaper(curve=cubic_curve(),
                                        sample_rate=self.RATE,
                                        channel_count=self.CHANNELS, mix=0.0)
         node.play(self._alternating())
@@ -602,7 +602,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_the_identity_trait_discriminates(self):
         """Its control: the same node wet must not satisfy it."""
-        node = audioshaper.Waveshaper(curve=cubic_curve(),
+        node = audiotone.Waveshaper(curve=cubic_curve(),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         node.play(self._alternating())
@@ -626,7 +626,7 @@ class UniversalTraitTest(unittest.TestCase):
         fails it. The exact-zero form holds where zero lands on a table entry,
         which is the second half below.
         """
-        node = audioshaper.Waveshaper(curve=cubic_curve(),
+        node = audiotone.Waveshaper(curve=cubic_curve(),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         node.play(self._silence())
@@ -638,7 +638,7 @@ class UniversalTraitTest(unittest.TestCase):
     def test_a_curve_through_a_table_entry_at_zero_gives_exact_zero(self):
         """S10's exact form, and the control for the bound above: three points
         put zero on an entry, and then it is 0 rather than nearly 0."""
-        node = audioshaper.Waveshaper(curve=array("h", [-32768, 0, 32767]),
+        node = audiotone.Waveshaper(curve=array("h", [-32768, 0, 32767]),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         node.play(self._silence())
@@ -649,7 +649,7 @@ class UniversalTraitTest(unittest.TestCase):
     def test_clear_leaves_the_node_as_a_freshly_built_one(self):
         """S11. Not the same claim as "clear() stops it": this is that a
         cleared node and a node that never played render the same bytes."""
-        used = audioshaper.Waveshaper(curve=cubic_curve(),
+        used = audiotone.Waveshaper(curve=cubic_curve(),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         used.play(self._alternating())
@@ -658,7 +658,7 @@ class UniversalTraitTest(unittest.TestCase):
         used.clear()
         used.play(self._silence())
 
-        fresh = audioshaper.Waveshaper(curve=cubic_curve(),
+        fresh = audiotone.Waveshaper(curve=cubic_curve(),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         fresh.play(self._silence())
@@ -668,7 +668,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_the_clear_trait_discriminates(self):
         """Its control: without the clear the two must differ."""
-        used = audioshaper.Waveshaper(curve=cubic_curve(),
+        used = audiotone.Waveshaper(curve=cubic_curve(),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         used.play(self._alternating())
@@ -676,7 +676,7 @@ class UniversalTraitTest(unittest.TestCase):
             audiocore.get_buffer(used)
         used.play(self._silence())               # deliberately not cleared
 
-        fresh = audioshaper.Waveshaper(curve=cubic_curve(),
+        fresh = audiotone.Waveshaper(curve=cubic_curve(),
                                       sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0)
         fresh.play(self._silence())
@@ -688,7 +688,7 @@ class UniversalTraitTest(unittest.TestCase):
 
 
 class SampleHoldTest(unittest.TestCase):
-    """audioshaper.SampleHold: exact is the whole claim, so measure exactness.
+    """audiotone.SampleHold: exact is the whole claim, so measure exactness.
 
     The node replaces a pair of `audiospeed.SpeedChanger`s whose rates are
     16.16 fixed point and cannot be made reciprocal except at powers of two.
@@ -727,7 +727,7 @@ class SampleHoldTest(unittest.TestCase):
         return values
 
     def _hold(self, source, num, den):
-        return audioshaper.SampleHold(source, num=num, den=den)
+        return audiotone.SampleHold(source, num=num, den=den)
 
     def _render(self, node):
         """Every frame the node renders, until it says it is done."""
@@ -874,14 +874,14 @@ class SampleHoldTest(unittest.TestCase):
         input byte for byte."""
         source = audiocore.RawSample(self._rails(), sample_rate=self.RATE,
                                      channel_count=2)
-        rendered = self._render(audioshaper.SampleHold(source, num=1, den=1))
+        rendered = self._render(audiotone.SampleHold(source, num=1, den=1))
         self.assertEqual(list(rendered), list(self._rails()))
 
     def test_the_wire_check_discriminates(self):
         """Its control: the same node at 2/1 must not satisfy it."""
         source = audiocore.RawSample(self._rails(), sample_rate=self.RATE,
                                      channel_count=2)
-        rendered = self._render(audioshaper.SampleHold(source, num=2, den=1))
+        rendered = self._render(audiotone.SampleHold(source, num=2, den=1))
         self.assertNotEqual(list(rendered), list(self._rails()))
 
     def test_the_latency_is_zero_and_says_so(self):
@@ -945,7 +945,7 @@ class SampleHoldTest(unittest.TestCase):
         looked inside a sample would get that wrong."""
         source = audiocore.RawSample(array("B", [128] * 64),
                                      sample_rate=self.RATE, channel_count=1)
-        node = audioshaper.SampleHold(source, num=3, den=1)
+        node = audiotone.SampleHold(source, num=3, den=1)
         self.assertEqual(node.bits_per_sample, 8)
         self.assertEqual(bytes(audiocore.get_buffer(node)[1]), bytes([128]) * 64)
 

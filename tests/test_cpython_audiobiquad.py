@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiobiquad: the claims the parity golden cannot make on its own.
+"""audiotone: the claims the parity golden cannot make on its own.
 
 `tests/parity/filter_f32_probe.py` pins what this module renders, and prints
 the two invariants as integers so a hash covers them. What it deliberately
@@ -24,7 +24,7 @@ So the comparisons live here:
 
 ## The traits, with their bars
 
-`docs/how-it-works/correctness-standard.md` is what this file implements for `audiobiquad`:
+`docs/how-it-works/correctness-standard.md` is what this file implements for `audiotone`:
 the module is ours, upstream CircuitPython has no counterpart, so it is held to
 three-target agreement (`tests/parity/filter_f32_probe.py`, run by `verify_dsp`)
 plus the numeric traits below. Each has an ID so an issue or an evidence pack
@@ -80,7 +80,7 @@ import unittest
 from array import array
 
 import _audiodsp
-import audiobiquad
+import audiotone
 import audiocore
 import audiofilters
 import synthio
@@ -140,7 +140,7 @@ class BiquadLevelTest(unittest.TestCase):
         for step, hertz in ((1, 125.0), (2, 250.0), (4, 500.0),
                             (8, 1000.0), (16, 2000.0)):
             for cutoff in (300.0, 900.0, 2500.0):
-                mine = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS,
+                mine = audiotone.Biquad(mode=audiotone.LOW_PASS,
                                           frequency=cutoff, Q=0.7071067811865475,
                                           sample_rate=SAMPLE_RATE,
                                           channel_count=1)
@@ -162,11 +162,11 @@ class BiquadLevelTest(unittest.TestCase):
         """B2."""
         # 6000 rather than full scale: +9 dB on a 28000 peak is 78,000, and
         # what that would measure is the clamp, not the shelf.
-        flat = audiobiquad.Biquad(mode=audiobiquad.LOW_SHELF, frequency=1000.0,
+        flat = audiotone.Biquad(mode=audiotone.LOW_SHELF, frequency=1000.0,
                                   gain_db=0.0, sample_rate=SAMPLE_RATE,
                                   channel_count=1)
         flat.play(tone(1, level=6000))
-        lifted = audiobiquad.Biquad(mode=audiobiquad.LOW_SHELF,
+        lifted = audiotone.Biquad(mode=audiotone.LOW_SHELF,
                                     frequency=1000.0, gain_db=9.0,
                                     sample_rate=SAMPLE_RATE, channel_count=1)
         lifted.play(tone(1, level=6000))
@@ -175,7 +175,7 @@ class BiquadLevelTest(unittest.TestCase):
 
     def test_mix_zero_is_a_wire(self):
         """B3."""
-        node = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=100.0,
+        node = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=100.0,
                                   mix=0.0, sample_rate=SAMPLE_RATE,
                                   channel_count=1)
         node.play(tone(8))
@@ -201,10 +201,10 @@ class TailTest(unittest.TestCase):
 
     def test_every_biquad_mode_reaches_exact_zero(self):
         """B4."""
-        for mode in audiobiquad.MODES:
+        for mode in audiotone.MODES:
             for frequency, q in ((31.25, 0.7071067811865475), (62.5, 8.0),
                                  (900.0, 2.0)):
-                node = audiobiquad.Biquad(mode=mode, frequency=frequency, Q=q,
+                node = audiotone.Biquad(mode=mode, frequency=frequency, Q=q,
                                           gain_db=12.0,
                                           sample_rate=SAMPLE_RATE,
                                           channel_count=1)
@@ -216,7 +216,7 @@ class TailTest(unittest.TestCase):
     def test_the_all_pass_reaches_exact_zero_at_every_feedback(self):
         """B5."""
         for feedback in (0.0, 0.5, -0.5, 0.95, -0.95):
-            node = audiobiquad.AllPass(stages=4, frequency=1139.6,
+            node = audiotone.AllPass(stages=4, frequency=1139.6,
                                        feedback=feedback, mix=0.5,
                                        sample_rate=SAMPLE_RATE,
                                        channel_count=1)
@@ -239,7 +239,7 @@ class TailTest(unittest.TestCase):
         CircuitPython main (ae47a3f15d, adafruit/circuitpython#11679) widened
         the coefficients and kept 12 bits of the feedback below the sample, and
         this port took it: 400 Hz and 1000 Hz now reach exact zero, and 100 Hz
-        and 40 Hz sit 1 and 4 counts off it. `audiobiquad`, whose float state
+        and 40 Hz sit 1 and 4 counts off it. `audiotone`, whose float state
         is the point of it, still reaches exact zero at every one of these --
         that is B4 above. The numbers are pinned so a change to the kernel
         has to say what it did to them.
@@ -271,7 +271,7 @@ class AllPassTest(unittest.TestCase):
         (audiocomponents Phaser seed section 4).
         """
         for hertz in (500.0, 1000.0, 2000.0):
-            node = audiobiquad.AllPass(stages=1, frequency=hertz,
+            node = audiotone.AllPass(stages=1, frequency=hertz,
                                        sample_rate=SAMPLE_RATE,
                                        channel_count=1)
             c = node.coefficient
@@ -286,7 +286,7 @@ class AllPassTest(unittest.TestCase):
 
     def test_zero_feedback_nulls_and_the_ported_clamp_cannot(self):
         """B7."""
-        mine = audiobiquad.AllPass(stages=4, frequency=1139.6, feedback=0.0,
+        mine = audiotone.AllPass(stages=4, frequency=1139.6, feedback=0.0,
                                    mix=0.5, sample_rate=SAMPLE_RATE,
                                    channel_count=1)
         mine.play(tone(4))
@@ -311,7 +311,7 @@ class AllPassTest(unittest.TestCase):
         """0.0 and 0.1 render identically on the ported node; not here."""
         levels = []
         for feedback in (0.0, 0.1):
-            node = audiobiquad.AllPass(stages=4, frequency=1139.6,
+            node = audiotone.AllPass(stages=4, frequency=1139.6,
                                        feedback=feedback, mix=0.5,
                                        sample_rate=SAMPLE_RATE,
                                        channel_count=1)
@@ -333,7 +333,7 @@ class AllPassTest(unittest.TestCase):
 class SurfaceTest(unittest.TestCase):
     def test_it_presents_itself_as_a_sample(self):
         """B12."""
-        node = audiobiquad.Biquad(sample_rate=SAMPLE_RATE)
+        node = audiotone.Biquad(sample_rate=SAMPLE_RATE)
         self.assertEqual(node.sample_rate, SAMPLE_RATE)
         self.assertEqual(node.channel_count, 2)
         self.assertEqual(node.bits_per_sample, 16)
@@ -342,27 +342,27 @@ class SurfaceTest(unittest.TestCase):
 
     def test_a_starved_node_hands_out_silence_not_a_short_block(self):
         """B12."""
-        for node in (audiobiquad.Biquad(sample_rate=SAMPLE_RATE),
-                     audiobiquad.AllPass(sample_rate=SAMPLE_RATE)):
+        for node in (audiotone.Biquad(sample_rate=SAMPLE_RATE),
+                     audiotone.AllPass(sample_rate=SAMPLE_RATE)):
             result, data = audiocore.get_buffer(node)
             self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
-            self.assertEqual(len(bytes(data)), audiobiquad.FRAMES * 4)
+            self.assertEqual(len(bytes(data)), audiotone.FRAMES * 4)
             self.assertEqual(bytes(data), bytes(len(bytes(data))))
 
     def test_bad_arguments_are_refused(self):
         with self.assertRaises(ValueError):
-            audiobiquad.Biquad(mode=99, sample_rate=SAMPLE_RATE)
+            audiotone.Biquad(mode=99, sample_rate=SAMPLE_RATE)
         with self.assertRaises(ValueError):
-            audiobiquad.Biquad(channel_count=3, sample_rate=SAMPLE_RATE)
+            audiotone.Biquad(channel_count=3, sample_rate=SAMPLE_RATE)
         with self.assertRaises(ValueError):
-            audiobiquad.AllPass(stages=0, sample_rate=SAMPLE_RATE)
+            audiotone.AllPass(stages=0, sample_rate=SAMPLE_RATE)
         with self.assertRaises(ValueError):
-            audiobiquad.AllPass(stages=audiobiquad.MAX_STAGES + 1,
+            audiotone.AllPass(stages=audiotone.MAX_STAGES + 1,
                                 sample_rate=SAMPLE_RATE)
 
     def test_a_block_input_is_read_once_per_chunk(self):
         sweep = synthio.LFO(rate=3.0, scale=400.0, offset=900.0)
-        node = audiobiquad.AllPass(stages=4, frequency=sweep, feedback=0.2,
+        node = audiotone.AllPass(stages=4, frequency=sweep, feedback=0.2,
                                    mix=0.5, sample_rate=SAMPLE_RATE,
                                    channel_count=1)
         node.play(tone(4))
@@ -427,9 +427,9 @@ def _longest_rail_run(values):
 
 #: The three modes audiocomponents#162 names, each at the top of its class's
 #: range and at the default resonance.
-JUMPED = ((audiobiquad.LOW_PASS, "LowPass", 20000.0),
-          (audiobiquad.BAND_PASS, "BandPass", 16000.0),
-          (audiobiquad.NOTCH, "Notch", 20000.0))
+JUMPED = ((audiotone.LOW_PASS, "LowPass", 20000.0),
+          (audiotone.BAND_PASS, "BandPass", 16000.0),
+          (audiotone.NOTCH, "Notch", 20000.0))
 
 
 def jump_figures(mode, top, q=0.7071067811865476, level=32767):
@@ -464,7 +464,7 @@ def sweep_spike(block=256):
                          for frame in range(frames)))
     moves = [(start, 2000.0 * (0.25 ** (start / frames)))
              for start in range(0, frames, block)]
-    out = _render(_kernel(audiobiquad.LOW_PASS, 2000.0, 0.7071), source,
+    out = _render(_kernel(audiotone.LOW_PASS, 2000.0, 0.7071), source,
                   moves, block)
     k = (2 * math.sin(w / 2)) ** 2
     return max(abs(out[n + 1] - 2 * out[n] + out[n - 1] + k * out[n])
@@ -499,7 +499,7 @@ class CoefficientMoveTest(unittest.TestCase):
                     peak, rail, _settle = jump_figures(mode, top,
                                                        level=level)
                     self.assertLessEqual(
-                        rail, 64 if mode == audiobiquad.NOTCH else 8)
+                        rail, 64 if mode == audiotone.NOTCH else 8)
                     if level < 32767:
                         self.assertLess(peak, 1.35 * level)
 
@@ -591,8 +591,8 @@ class QMoveTest(unittest.TestCase):
     """
 
     def test_a_falling_q_does_not_swell_the_output(self):
-        for mode, name, bar in ((audiobiquad.NOTCH, "Notch", 1.35),
-                                (audiobiquad.BAND_PASS, "BandPass", 2.5)):
+        for mode, name, bar in ((audiotone.NOTCH, "Notch", 1.35),
+                                (audiotone.BAND_PASS, "BandPass", 2.5)):
             for hz in (50.0, 500.0):
                 for q_from, q_to in ((12.0, 0.5), (30.0, 0.7)):
                     with self.subTest(mode=name, hz=hz, q_from=q_from):
@@ -600,8 +600,8 @@ class QMoveTest(unittest.TestCase):
                             q_move_peak(mode, hz, q_from, q_to), bar)
 
     def test_a_rising_q_does_not_either(self):
-        for mode, name in ((audiobiquad.NOTCH, "Notch"),
-                           (audiobiquad.BAND_PASS, "BandPass")):
+        for mode, name in ((audiotone.NOTCH, "Notch"),
+                           (audiotone.BAND_PASS, "BandPass")):
             for hz in (50.0, 500.0):
                 with self.subTest(mode=name, hz=hz):
                     self.assertLess(q_move_peak(mode, hz, 0.5, 12.0), 1.0)
@@ -616,7 +616,7 @@ def walk_frames(ramp=None, block=256):
     `n` frames reads as `n + 2` here. A one-frame walk reads as 3 at most."""
     lead, after = 2048, 8192
     source = _triangle(lead + after, level=12000)
-    state = _kernel(audiobiquad.LOW_PASS, 500.0, 2.0)
+    state = _kernel(audiotone.LOW_PASS, 500.0, 2.0)
     if ramp is not None:
         state.configure(OPT_RAMP, ramp)
     out = _render(state, source, [(lead, 4000.0)], block)
@@ -655,7 +655,7 @@ class BiquadRampTest(unittest.TestCase):
         source = _triangle(9600, level=12000)
         rendered = {}
         for ramp in (-1.0, 0.0, 1000.0, 1000000.0):
-            state = _kernel(audiobiquad.LOW_PASS, 500.0, 2.0)
+            state = _kernel(audiotone.LOW_PASS, 500.0, 2.0)
             state.configure(OPT_RAMP, ramp)
             rendered[ramp] = _words(_render(state, source, [(2048, 4000.0)]))
         self.assertEqual(rendered[-1.0], rendered[0.0])
@@ -667,8 +667,8 @@ class BiquadRampTest(unittest.TestCase):
         are still the bytes they were."""
         source = _triangle(9600, level=12000)
         moves = [(start, 500.0 + start / 4) for start in range(0, 9600, 256)]
-        plain = _kernel(audiobiquad.LOW_PASS, 500.0, 2.0)
-        twenty = _kernel(audiobiquad.LOW_PASS, 500.0, 2.0)
+        plain = _kernel(audiotone.LOW_PASS, 500.0, 2.0)
+        twenty = _kernel(audiotone.LOW_PASS, 500.0, 2.0)
         twenty.configure(OPT_RAMP, 20.0)
         self.assertEqual(_render(plain, source, moves),
                          _render(twenty, source, moves))
@@ -676,8 +676,8 @@ class BiquadRampTest(unittest.TestCase):
     def test_setting_the_ramp_is_not_a_move(self):
         """B18, a change of ramp with the coefficients still."""
         source = _triangle(9600, level=12000)
-        plain = _render(_kernel(audiobiquad.LOW_PASS, 500.0, 2.0), source)
-        state = _kernel(audiobiquad.LOW_PASS, 500.0, 2.0)
+        plain = _render(_kernel(audiotone.LOW_PASS, 500.0, 2.0), source)
+        state = _kernel(audiotone.LOW_PASS, 500.0, 2.0)
         out = array("h")
         for start in range(0, 9600, 256):
             state.configure(OPT_RAMP, 0.0 if (start // 256) % 2 else 5.0)
@@ -713,13 +713,13 @@ class UniversalTraitTest(unittest.TestCase):
     """The traits every node of ours carries, on this one.
 
     B8, B9 and B10 are the shape `docs/how-it-works/correctness-standard.md` asks of every
-    audiodsp-own module. They are here first because `audiobiquad` is what ten
+    audiodsp-own module. They are here first because `audiotone` is what ten
     of the Phase 2 `audioeffects` classes are built on, so a defect here is a
     defect in all of them.
     """
 
     def _low_pass(self, frequency=200.0, q=0.7071067811865475, **extra):
-        return audiobiquad.Biquad(mode=audiobiquad.LOW_PASS,
+        return audiotone.Biquad(mode=audiotone.LOW_PASS,
                                   frequency=frequency, Q=q, mix=1.0,
                                   sample_rate=SAMPLE_RATE, channel_count=1,
                                   **extra)
@@ -727,9 +727,9 @@ class UniversalTraitTest(unittest.TestCase):
     def test_silence_in_is_exactly_zero_out_in_every_mode(self):
         """B8. Not the same claim as B4: that one is about a tail draining,
         this one is about a node that was never given anything."""
-        for mode in audiobiquad.MODES:
+        for mode in audiotone.MODES:
             with self.subTest(mode=mode):
-                node = audiobiquad.Biquad(mode=mode, frequency=100.0, Q=8.0,
+                node = audiotone.Biquad(mode=mode, frequency=100.0, Q=8.0,
                                           gain_db=12.0,
                                           sample_rate=SAMPLE_RATE,
                                           channel_count=1)
@@ -743,7 +743,7 @@ class UniversalTraitTest(unittest.TestCase):
         pulled nothing would report, so the same read on a signal must not be
         zero. Absence reading as agreement is the failure mode this exists
         against."""
-        node = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=2000.0,
+        node = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=2000.0,
                                   Q=0.7071067811865475, mix=1.0,
                                   sample_rate=SAMPLE_RATE, channel_count=1)
         node.play(tone(8))
@@ -793,11 +793,11 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_clear_leaves_the_node_as_a_freshly_built_one(self):
         """B10. A reset that leaves anything behind is a reset that does not
-        mean what it says - audiodsp#56 is that defect in `audiodynamics`, and
+        mean what it says - audiodsp#56 is that defect in `audiotone`, and
         this is the trait that would have caught it there."""
-        for mode in audiobiquad.MODES:
+        for mode in audiotone.MODES:
             with self.subTest(mode=mode):
-                used = audiobiquad.Biquad(mode=mode, frequency=100.0, Q=8.0,
+                used = audiotone.Biquad(mode=mode, frequency=100.0, Q=8.0,
                                           sample_rate=SAMPLE_RATE,
                                           channel_count=1)
                 used.play(dc(30000))
@@ -806,7 +806,7 @@ class UniversalTraitTest(unittest.TestCase):
                 used.clear()
                 used.play(silence())
 
-                fresh = audiobiquad.Biquad(mode=mode, frequency=100.0, Q=8.0,
+                fresh = audiotone.Biquad(mode=mode, frequency=100.0, Q=8.0,
                                            sample_rate=SAMPLE_RATE,
                                            channel_count=1)
                 fresh.play(silence())
@@ -819,7 +819,7 @@ class UniversalTraitTest(unittest.TestCase):
     def test_B10_discriminates_a_node_that_was_not_cleared(self):
         """B10's control: without `clear()` the two must differ, or the
         comparison would pass for a node that keeps everything."""
-        used = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=100.0,
+        used = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=100.0,
                                   Q=8.0, sample_rate=SAMPLE_RATE,
                                   channel_count=1)
         used.play(dc(30000))
@@ -827,7 +827,7 @@ class UniversalTraitTest(unittest.TestCase):
             audiocore.get_buffer(used)
         used.play(silence())          # deliberately NOT cleared
 
-        fresh = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=100.0,
+        fresh = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=100.0,
                                    Q=8.0, sample_rate=SAMPLE_RATE,
                                    channel_count=1)
         fresh.play(silence())
@@ -885,7 +885,7 @@ class BandPassPeakTest(unittest.TestCase):
         blocks_measure = -(-measure // frames_per_block)
         total = (blocks_skip + blocks_measure) * frames_per_block
 
-        node = audiobiquad.Biquad(mode=audiobiquad.BAND_PASS, frequency=hz,
+        node = audiotone.Biquad(mode=audiotone.BAND_PASS, frequency=hz,
                                   Q=q, mix=1.0, sample_rate=rate,
                                   channel_count=1)
         values = array("h", (int(level * math.sin(2 * math.pi * hz * frame
@@ -986,11 +986,11 @@ class BlockSizeTest(unittest.TestCase):
     @staticmethod
     def make(kind, channels, **options):
         if kind == "biquad":
-            return audiobiquad.Biquad(
-                mode=audiobiquad.PEAKING_EQ, frequency=900.0, Q=2.5,
+            return audiotone.Biquad(
+                mode=audiotone.PEAKING_EQ, frequency=900.0, Q=2.5,
                 gain_db=6.0, sample_rate=SAMPLE_RATE,
                 channel_count=channels, **options)
-        return audiobiquad.AllPass(
+        return audiotone.AllPass(
             stages=4, frequency=900.0, feedback=0.4, mix=0.5,
             sample_rate=SAMPLE_RATE, channel_count=channels, **options)
 

@@ -8,14 +8,10 @@ A build includes this file from its own manifest (see the README), so
 anything unconditional here would land in every firmware that includes it.
 There is no Python to freeze:
 
-- The native modules (``audiocore``, ``synthio``, ``audiodynamics``,
-  ``audioroute``, ``audiomath``, ``audioecho``, ``audioshaper``,
-  ``audioladder``, ``audioconvolve``, ``audiobiquad``, ``audioverb``,
-  ``audiomodal``, ``audiosampler`` and the rest) are compiled into the firmware by
-  ``micropython.mk`` /
-  ``micropython.cmake`` (for CircuitPython, ``micropython.mk`` hands over to
-  ``circuitpython.mk``).
-  A manifest never sees them.
+- The native modules, including ``audioanalysis``, ``audiospace``, ``audiotone``,
+  ``audioutility`` and ``audiovoices``, are compiled into the firmware by
+  ``micropython.mk`` or ``micropython.cmake``. For CircuitPython,
+  ``micropython.mk`` hands over to ``circuitpython.mk``.
 - ``lib/audiorender`` renders a whole composition offline with numpy and holds
   the finished song in memory, which is a desktop's job, not a board's. It
   ships in the wheel and stops there.

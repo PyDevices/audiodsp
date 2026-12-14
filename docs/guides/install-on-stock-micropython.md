@@ -18,7 +18,7 @@ git clone --depth 1 --branch v1.29.0 https://github.com/micropython/micropython
 python -m pip install pyelftools ar
 cd audiodsp
 python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-natmod \
-    audiocore synthio audiomixer audioecho audioverb
+    audiocore synthio audiomixer audiospace
 ```
 
 | Your board | `--arch` | Compiler |
@@ -40,7 +40,7 @@ On Debian and Ubuntu the RISC-V compiler is
 
 `audiocore` always goes on the board: the others find it when you import them.
 `name=a+b` puts the classes of several modules in one file, so
-`space=audioecho+audioverb` makes a `space.mpy`.
+`effects=audiospace+audiotone` makes an `effects.mpy`.
 
 ## Put them on the board
 
@@ -74,7 +74,7 @@ print(len(audiocore.get_buffer(synth)[1]))  # 512
   takes 7%, for Ogg Vorbis or MP3.
   An `rv32imc` build does its float maths in software, so don't use it on an
   ESP32-P4, which has a floating-point unit.
-- **What isn't there.** `audiofeatures`, `audiometer`, `audiograph` and
+- **What isn't there.** `audioanalysis`, `audiograph` and
   `audiopump` aren't built this way. Without the pump, your program feeds
   the sound out itself, with `audiocore.get_buffer()` and `machine.I2S`.
 

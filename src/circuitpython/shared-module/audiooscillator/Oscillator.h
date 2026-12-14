@@ -1,4 +1,4 @@
-// audiooscillator.Oscillator for CircuitPython. See audiodsp's
+// audiovoices.Oscillator for CircuitPython. See audiodsp's
 // src/audiooscillator/Oscillator.h for the MicroPython twin; the DSP is the
 // same shared/audiodsp_oscillator.c in both, built into CircuitPython by
 // audiodsp's circuitpython.mk.

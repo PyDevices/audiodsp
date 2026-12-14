@@ -5,12 +5,12 @@
 // struck object (a drum head, a bar, a plate) rings as a sum of decaying
 // sinusoids at inharmonic frequencies, and this is that sum as one node.
 //
-// WHY IT IS NOT A CHAIN OF `audiobiquad.Biquad`, MEASURED. A band-pass at
+// WHY IT IS NOT A CHAIN OF `audiotone.Biquad`, MEASURED. A band-pass at
 // high Q is a resonator, so the obvious construction is N of them in parallel
-// behind `audioroute.Splitter` into `audiomixer.Mixer`. Two things stop it,
+// behind `audioutility.Splitter` into `audiomixer.Mixer`. Two things stop it,
 // and neither is a matter of taste:
 //
-//   * `audioroute.Splitter` carries at most AUDIOROUTE_MAX_TAPS = 4 taps, so
+//   * `audioutility.Splitter` carries at most AUDIOROUTE_MAX_TAPS = 4 taps, so
 //     a bank wider than four modes is not expressible without a tree of
 //     splitters feeding a tree of mixers.
 //   * Every node in such a tree quantises to int16 on the way out. A mode 40

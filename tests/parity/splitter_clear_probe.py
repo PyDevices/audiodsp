@@ -23,7 +23,7 @@ from array import array
 
 import audiocore
 import audiofilters
-import audioroute
+import audioutility
 
 RATE = 48000
 TABLE = 3000
@@ -61,7 +61,7 @@ def report(name, step, channels, data):
 
 def run(kind, channels):
     name = "%s-%dch" % (kind, channels)
-    splitter = audioroute.Splitter(feed(kind, channels), taps=2)
+    splitter = audioutility.Splitter(feed(kind, channels), taps=2)
     taps = (splitter.tap(0), splitter.tap(1))
     for step in range(2):
         for index in (0, 1):

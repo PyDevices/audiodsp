@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Put a plucked note in a synthesized room and save it as a WAV file.
 
-An audioconvolve Convolver makes a room from decaying noise, then
+An audiospace Convolver makes a room from decaying noise, then
 convolves a synthio pluck with it, so the note rings on after it has
 stopped. The program prints the room's length and the delay the convolver
 adds, then writes a WAV file; the note should fade out over about a second.
@@ -21,7 +21,7 @@ Linux, which write identical WAV files.
 
 import struct
 
-import audioconvolve
+import audiospace
 import audiocore
 import synthio
 
@@ -37,7 +37,7 @@ envelope = synthio.Envelope(attack_time=0.005, decay_time=0.3, sustain_level=0.0
 synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, envelope=envelope)
 
 # A convolver with room for the whole impulse, and a dark, soft-edged room.
-effect = audioconvolve.Convolver(sample_rate=SAMPLE_RATE, channel_count=1,
+effect = audiospace.Convolver(sample_rate=SAMPLE_RATE, channel_count=1,
                                  max_taps=int(DECAY * SAMPLE_RATE), mix=0.5)
 effect.synthesize(decay=DECAY, damping_hz=3000, diffusion_ms=20)
 effect.play(synth)

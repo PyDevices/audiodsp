@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Play a recorded wave as a chord and save it as a WAV file.
 
-An audiosampler Sampler plays a buffer of samples at any pitch, loops it
+An audiovoices Sampler plays a buffer of samples at any pitch, loops it
 while the note is held and shapes it with an envelope. The program uses one
 cycle of a sawtooth as its recording, plays it at three pitches on three
 voices, and releases them near the end. The WAV file it writes holds a major
@@ -25,7 +25,7 @@ import array
 import struct
 
 import audiocore
-import audiosampler
+import audiovoices
 
 # Change these to match your setup.
 FILENAME = "sampler.wav"
@@ -38,9 +38,9 @@ PITCHES = (1.0, 2 ** (4 / 12), 2 ** (7 / 12))  # a root, a major third and a fif
 saw = array.array("h", [(i * 16000 // PERIOD) - 8000 for i in range(PERIOD)])
 
 # A mono sampler, with each voice looping the whole recording at its own pitch.
-sampler = audiosampler.Sampler(voice_count=len(PITCHES), channel_count=1, sample_rate=SAMPLE_RATE)
+sampler = audiovoices.Sampler(voice_count=len(PITCHES), channel_count=1, sample_rate=SAMPLE_RATE)
 for voice, pitch in zip(sampler.voice, PITCHES):
-    voice.play(saw, pitch=pitch, loop_mode=audiosampler.LOOP_FOREVER, attack=0.2, release=0.4)
+    voice.play(saw, pitch=pitch, loop_mode=audiovoices.LOOP_FOREVER, attack=0.2, release=0.4)
 
 # Write the WAV header now; the data size is filled in at the end.
 out = open(FILENAME, "wb")

@@ -1,4 +1,4 @@
-// audioladder.Ladder bindings for CircuitPython.
+// audiotone.Ladder bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

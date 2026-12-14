@@ -4,26 +4,18 @@ What the modules that measure audio or do arithmetic on it take and return.
 The guides cover the two analysers: [Meter levels](../guides/meter-levels.md)
 and [Speech features](../guides/speech-features.md).
 
-## `audiometer`
+## `audioanalysis`
 
-Generated from [`audiometer.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiometer/audiometer.pyi); the file reads on its own.
+Generated from [`audioanalysis.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioanalysis/audioanalysis.pyi); the file reads on its own.
 
 ```{eval-rst}
-.. automodule:: audiometer
+.. automodule:: audioanalysis
 ```
 
-## `audiofeatures`
+## `audioutility`
 
-Generated from [`audiofeatures.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiofeatures/audiofeatures.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audiofeatures
-```
-
-## `audiomath`
-
-Generated from [`audiomath.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiomath/audiomath.pyi); the file reads on its own.
+Generated from [`audioutility.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioutility/audioutility.pyi); the file reads on its own.
 
 ```{eval-rst}
-.. automodule:: audiomath
+.. automodule:: audioutility
 ```

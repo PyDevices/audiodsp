@@ -1,4 +1,4 @@
-// audiofm.Synth -- MicroPython bindings over the six-operator FM kernel in
+// audiovoices.Synth -- MicroPython bindings over the six-operator FM kernel in
 // shared/audiodsp_fm.c. A source with no input: notes go in through
 // press() and release(), and audio comes out through the audiosample
 // protocol, like synthio.Synthesizer.

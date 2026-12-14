@@ -1,4 +1,4 @@
-// audioroute.Splitter for CircuitPython: the source pull. See Splitter.h.
+// audioutility.Splitter for CircuitPython: the source pull. See Splitter.h.
 //
 // SPDX-License-Identifier: MIT
 

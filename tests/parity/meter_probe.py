@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Deterministic audiometer levels.
+"""Deterministic audioanalysis levels.
 
-    meter_probe.py audiometer
+    meter_probe.py audioanalysis
 
-`audiometer` is audiodsp's own, with no oracle: what this pins is that every
+`audioanalysis` is audiodsp's own, with no oracle: what this pins is that every
 interpreter reads the same bytes for the same samples. The arithmetic is all in
 shared/audiodsp_meter.c, the same C everywhere, and its window, filter, band
 edges and dB rounding avoid libm on purpose, so a disagreement is the finding.
@@ -21,7 +21,7 @@ import sys
 from array import array
 
 ARGV = getattr(sys, "argv", [])     # a board has none
-MODULE = ARGV[1] if len(ARGV) > 1 else "audiometer"
+MODULE = ARGV[1] if len(ARGV) > 1 else "audioanalysis"
 meter_module = __import__(MODULE)
 
 RATE = 48000

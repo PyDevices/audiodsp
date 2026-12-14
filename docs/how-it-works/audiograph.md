@@ -77,17 +77,17 @@ rather than its last block.
 | kind | inputs | parameters | out |
 |---|---|---|---|
 | `CONST` | | 0: the value, in counts | that value every sample |
-| `OSC` | pitch, fm, pwm, sync | `OSC_FREQUENCY`, `OSC_WAVEFORM` (1 saw, 2 pulse, 4 triangle, 8 sine; a sum plays those added), `OSC_PULSE_WIDTH`, `OSC_LEVEL`, `OSC_PITCH_OCTAVES`, `OSC_FM_DEPTH`, `OSC_PWM_DEPTH` | audiooscillator's band-limited waveform |
-| `LADDER` | audio, cutoff | `LADDER_CUTOFF_HZ`, `LADDER_RESONANCE`, `LADDER_DRIVE`, `LADDER_POLES`, `LADDER_PASSBAND_COMP`, `LADDER_OVERSAMPLE`, `LADDER_MIX`, `LADDER_CUTOFF_OCTAVES` | audioladder's filter, the cutoff input read every sample |
-| `BIQUAD` | audio | `BIQUAD_MODE`, `BIQUAD_FREQUENCY`, `BIQUAD_Q`, `BIQUAD_GAIN_DB`, `BIQUAD_MIX`, `BIQUAD_RAMP` ms 0..1000 (default 20) | audiobiquad's float biquad, [walking to new coefficients](#biquad-moves) |
-| `FBDELAY` | audio | `DELAY_MS`, `DELAY_FEEDBACK`, `DELAY_MIX`, `DELAY_DAMPING_HZ`, `DELAY_WOW_HZ`, `DELAY_WOW_DEPTH_MS` and audioecho's other options by number; built with `arg` = the line's length in ms; `table(node, int16_array)` sets its wow shape | audioecho's FeedbackDelay |
+| `OSC` | pitch, fm, pwm, sync | `OSC_FREQUENCY`, `OSC_WAVEFORM` (1 saw, 2 pulse, 4 triangle, 8 sine; a sum plays those added), `OSC_PULSE_WIDTH`, `OSC_LEVEL`, `OSC_PITCH_OCTAVES`, `OSC_FM_DEPTH`, `OSC_PWM_DEPTH` | audiovoices's band-limited waveform |
+| `LADDER` | audio, cutoff | `LADDER_CUTOFF_HZ`, `LADDER_RESONANCE`, `LADDER_DRIVE`, `LADDER_POLES`, `LADDER_PASSBAND_COMP`, `LADDER_OVERSAMPLE`, `LADDER_MIX`, `LADDER_CUTOFF_OCTAVES` | audiotone's filter, the cutoff input read every sample |
+| `BIQUAD` | audio | `BIQUAD_MODE`, `BIQUAD_FREQUENCY`, `BIQUAD_Q`, `BIQUAD_GAIN_DB`, `BIQUAD_MIX`, `BIQUAD_RAMP` ms 0..1000 (default 20) | audiotone's float biquad, [walking to new coefficients](#biquad-moves) |
+| `FBDELAY` | audio | `DELAY_MS`, `DELAY_FEEDBACK`, `DELAY_MIX`, `DELAY_DAMPING_HZ`, `DELAY_WOW_HZ`, `DELAY_WOW_DEPTH_MS` and audiospace's other options by number; built with `arg` = the line's length in ms; `table(node, int16_array)` sets its wow shape | audiospace's FeedbackDelay |
 | `ENV` | gate | `ENV_ATTACK`, `ENV_DECAY`, `ENV_RELEASE` in seconds, `ENV_SUSTAIN` 0..1 | an ADSR, 0..`UNIT`, each stage a one-pole approach, the attack aimed past 1.0 so it arrives with a slope |
 | `LFO` | | `LFO_RATE` Hz, `LFO_AMPLITUDE` counts, `LFO_SHAPE` (`LFO_TRIANGLE`, `LFO_SINE`, `LFO_SAW`, `LFO_SQUARE`, `LFO_RANDOM`) | that shape, ±amplitude, [below](#lfo-shapes) |
 | `NOISE` | | 0: amplitude in counts | white noise |
 | `MIX` | up to eight | 0..7: a gain per input, `MIX_OFFSET` in counts | offset + the gains times the inputs; a gain that moved ramps across the block |
 | `VCA` | audio, cv_a, cv_b | `VCA_GAIN`, `VCA_SELECT` (cv_a below 0.5, else cv_b), `VCA_CURVE` (`VCA_LINEAR`, `VCA_EXPONENTIAL`) | audio times the chosen CV over `UNIT`, times the gain; exponential is 60 dB over the CV, `10^(3·(cv/UNIT − 1))`, unity at `UNIT` |
 | `OUT` | left, right | 0: scale | writes the run's output buffer: interleaved stereo, or the mean when the graph is mono |
-| `PHASER` | audio | `PHASER_FREQUENCY` Hz, `PHASER_FEEDBACK` −0.99..0.99, `PHASER_MIX` 0..1; built with `arg` = stages (0 is 4) | audiobiquad's `AllPass` on one channel: first-order all-pass stages, one feedback around the chain, a dry/wet mix |
+| `PHASER` | audio | `PHASER_FREQUENCY` Hz, `PHASER_FEEDBACK` −0.99..0.99, `PHASER_MIX` 0..1; built with `arg` = stages (0 is 4) | audiotone's `AllPass` on one channel: first-order all-pass stages, one feedback around the chain, a dry/wet mix |
 | `LAG` | note, pitch, legato | `LAG_TIME` s, `LAG_MODE` (`LAG_OFF`, `LAG_ON`, `LAG_AUTO`), `LAG_SHAPE` (`LAG_LINEAR`, `LAG_ONE_POLE`) | the note glided, with the bend (pitch − note) on top, [below](#glide) |
 | `SAMPLE_HOLD` | signal, clock | `SH_LAG` coefficient 0..1, `SH_RATE` Hz | the signal held at each rising edge of the clock, or `SH_RATE` times a second with the clock open, [below](#sample-and-hold) |
 | `TWOPOLE` | audio, cutoff CV | `TWOPOLE_TYPE` (`TWOPOLE_SK_LOWPASS`, `TWOPOLE_SK_HIGHPASS`, `TWOPOLE_CMOS_LOWPASS`, `TWOPOLE_CMOS_BANDPASS`, `TWOPOLE_CMOS_HIGHPASS`), `TWOPOLE_CUTOFF_HZ`, `TWOPOLE_DEPTH`, `TWOPOLE_RESONANCE` 0..1, `TWOPOLE_DRIVE` | a 12 dB/octave filter with its nonlinearity inside the loop, [below](#two-pole-filters) |
@@ -112,8 +112,8 @@ rather than its last block.
 | `ROTARY` | audio | `ROTARY_SPEED` (`ROTARY_STOP`, `ROTARY_SLOW`, `ROTARY_FAST`), `ROTARY_DRIVE` and `ROTARY_VOLUME` 0 to 10; `arg` is the right side's buffer | a rotary speaker, RotarySpeakerCore, stereo like `PAN`, [below](#rotary) |
 
 The kernel nodes take their parameters under the same numbers as the
-modules that wrap them (`audiooscillator`, `audioladder`, `audiobiquad`,
-`audioecho`, and `audiobiquad.AllPass` for `PHASER`), re-exported on
+modules that wrap them (`audiovoices`, `audiotone` and `audiospace`). The
+`PHASER` options come from `audiotone.AllPass`. These are also exported on
 `audiograph` so a caller needs no other module.
 An input left `None` is open: an oscillator without a pitch input plays
 `OSC_FREQUENCY`, a ladder without a cutoff input sits at `LADDER_CUTOFF_HZ`.
@@ -122,7 +122,7 @@ An input left `None` is open: an oscillator without a pitch input plays
 
 A new frequency, Q or gain doesn't land on a `BIQUAD` at once: the filter walks
 to it, so a jump doesn't thump. `BIQUAD_RAMP` says for how long, in milliseconds
-from 0 to 1000, and the default of 20 is what `audiobiquad.Biquad` always does.
+from 0 to 1000, and the default of 20 is what `audiotone.Biquad` always does.
 The walk is a power of two frames, the one nearest what you asked for: 20 ms at
 48 kHz is 1024 frames, and 0 is one frame, the shortest there is.
 
@@ -168,7 +168,7 @@ on the wire, as an envelope's gate is) and holds it, two edges in one block
 included. `SH_LAG` above 0 slews the output toward the held value with a
 one-pole of that per-sample coefficient (0.999 is very slow). With the clock
 input open and `SH_RATE` set, the node refreshes that many times a second
-instead, through audioshaper's `SampleHold` kernel (whole hertz, exact for
+instead, through audiotone's `SampleHold` kernel (whole hertz, exact for
 ever); with neither, it holds.
 
 ### Two-pole filters
@@ -298,14 +298,14 @@ the bank. `MODAL_MIX` goes from the excitation alone (0) to the bank alone (1),
 so a node at 0 with every ratio at 0 is just the strike, ready for a string or
 a delay.
 
-The bank is `audiomodal.Bank`'s own kernel, called on each block, so its modes
-match `audiomodal.Bank` sample for sample. The node retunes only when the
+The bank is `audiovoices.Bank`'s own kernel, called on each block, so its modes
+match `audiovoices.Bank` sample for sample. The node retunes only when the
 frequency, decay, brightness or a ratio moves.
 
 ### Struck bar
 
 `STRUCK` fuses vrack's `HammerExciter` and `StruckBarCore` (`dsp/keys.py`)
-around a 24-mode `audiomodal.Bank` kernel (`mix = 1.0`, `gain = 1/16`), for
+around a 24-mode `audiovoices.Bank` kernel (`mix = 1.0`, `gain = 1/16`), for
 tine, reed, vibraphone and clavinet voices. A rising edge of the strike input
 past 0.1 resets the bank and starts an attack pulse of `STRUCK_SHAPE`
 (`STRUCK_HAMMER`, a half-sine, or `STRUCK_PLUCK`, a rising ramp) scaled by
@@ -756,7 +756,7 @@ build is a local run, where the overdrives are left out of CircuitPython's
 comparison because it has no `OVERDRIVE`.
 
 [`tests/test_cpython_audiograph_nodes.py`](../../tests/test_cpython_audiograph_nodes.py) holds the newer nodes to what they
-stand in for: `PHASER` to `audiobiquad.AllPass` at 0 counts, the glide, the
+stand in for: `PHASER` to `audiotone.AllPass` at 0 counts, the glide, the
 LFO's shapes, the sample-and-hold and the two-pole filters to the Python cores of
 the same name in vrack, and `OVERDRIVE` to `OverdriveCore`'s own chain of
 `audiofilters` nodes, with each bar in the file's table. The CMOS filter and
@@ -766,6 +766,6 @@ float that is the same on every target, where vrack's is the C library's in
 double. `WAVEFOLD` is held to `WavefolderCore` transcribed in float32 with a
 correctly rounded sine, within one count, `LPG` to `LowPassGateCore` with
 its `audiofilters.Filter`, at 0 counts measured, and `MODAL` to
-`ModalResonatorCore` with its `audiomodal.Bank`, within one count on about one
+`ModalResonatorCore` with its `audiovoices.Bank`, within one count on about one
 sample in three hundred: the strike's burst is a running product where vrack
 takes an exp.

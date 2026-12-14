@@ -4,6 +4,49 @@
 # Discovered via USER_C_MODULES pointing at this repository, or at the
 # directory that contains it.
 
+# --- which modules: AUDIODSP_MODULES ----------------------------------------
+#
+# Every module by default. A firmware short of flash names the ones it needs,
+# with spaces or commas: `make AUDIODSP_MODULES="audiopump audioanalysis"`. Each
+# named module brings the ones it needs, audiocore always comes, and the rest
+# aren't compiled, so importing one raises ImportError. micropython.cmake reads
+# the same variable and keeps the same table; change both together.
+MPAUDIO_ALL_MODULES := audioanalysis audiocore audiodelays audiofilters \
+    audiofreeverb audiograph audiomixer audiomp3 audiopump audiospace audiospeed \
+    audiotone audioutility audiovoices audiovorbis synthio
+MPAUDIO_NEEDS_audioanalysis := audiopump audiomixer synthio
+MPAUDIO_NEEDS_audiomixer := synthio
+MPAUDIO_NEEDS_audiopump := audiomixer synthio
+MPAUDIO_NEEDS_audiograph := audiopump audiomixer synthio
+MPAUDIO_NEEDS_audiotone := synthio
+MPAUDIO_NEEDS_audiofilters := synthio
+MPAUDIO_NEEDS_audiodelays := audiofilters synthio
+MPAUDIO_NEEDS_audiofreeverb := audiofilters synthio
+
+# Source directories that still hold each group's implementations.
+MPAUDIO_FOLDERS_audioutility := audioroute audiomath
+MPAUDIO_FOLDERS_audiotone := audiobiquad audioshaper audioladder audiodynamics
+MPAUDIO_FOLDERS_audiospace := audioecho audioverb audioconvolve
+MPAUDIO_FOLDERS_audiovoices := audiosampler audiooscillator audiomodal audiofm
+MPAUDIO_FOLDERS_audioanalysis := audiofeatures audiometer
+MPAUDIO_COMMA := ,
+MPAUDIO_NAMED := $(strip $(subst $(MPAUDIO_COMMA), ,$(AUDIODSP_MODULES)))
+ifeq ($(MPAUDIO_NAMED),)
+MPAUDIO_MODULES := $(MPAUDIO_ALL_MODULES)
+else
+MPAUDIO_UNKNOWN := $(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_NAMED))
+ifneq ($(MPAUDIO_UNKNOWN),)
+MPAUDIO_REPLACEMENTS := $(strip $(foreach m,$(MPAUDIO_UNKNOWN),$(foreach group,$(MPAUDIO_ALL_MODULES), \
+    $(if $(filter $(MPAUDIO_FOLDERS_$(group)),$(m)),Use $(group) for $(m).))))
+$(error audiodsp: invalid AUDIODSP_MODULES: $(MPAUDIO_UNKNOWN). $(MPAUDIO_REPLACEMENTS) Valid names: $(MPAUDIO_ALL_MODULES))
+endif
+MPAUDIO_MODULES := $(sort audiocore $(MPAUDIO_NAMED) $(foreach m,$(MPAUDIO_NAMED),$(MPAUDIO_NEEDS_$(m))))
+endif
+MPAUDIO_LEFT_OUT := $(filter-out $(MPAUDIO_MODULES),$(MPAUDIO_ALL_MODULES))
+ifneq ($(MPAUDIO_LEFT_OUT),)
+$(info audiodsp: building $(MPAUDIO_MODULES); left out: $(MPAUDIO_LEFT_OUT))
+endif
+
 # A CircuitPython tree builds this repository through circuitpython.mk instead:
 # CircuitPython already has audiocore, synthio, audiomixer and the effects
 # modules, so it compiles only the modules CircuitPython lacks. Its py/ has
@@ -17,42 +60,6 @@ MPAUDIO_MOD_DIR := $(USERMOD_DIR)
 MPAUDIO_SRC_DIR := $(MPAUDIO_MOD_DIR)/src
 
 CFLAGS_USERMOD += -I$(MPAUDIO_SRC_DIR)
-
-# --- which modules: AUDIODSP_MODULES ----------------------------------------
-#
-# Every module by default. A firmware short of flash names the ones it needs,
-# with spaces or commas: `make AUDIODSP_MODULES="audiopump audiometer"`. Each
-# named module brings the ones it needs, audiocore always comes, and the rest
-# aren't compiled, so importing one raises ImportError. micropython.cmake reads
-# the same variable and keeps the same table; change both together.
-MPAUDIO_ALL_MODULES := audiobiquad audioconvolve audiocore audiodelays \
-    audiodynamics audioecho audiofeatures audiofilters audiofm audiofreeverb \
-    audiograph audioladder audiomath audiometer audiomixer audiomodal audiomp3 \
-    audiooscillator audiopump audioroute audiosampler audioshaper audiospeed \
-    audioverb audiovorbis synthio
-MPAUDIO_NEEDS_audiomixer := synthio
-MPAUDIO_NEEDS_audiopump := audiomixer synthio
-MPAUDIO_NEEDS_audiometer := audiopump audiomixer synthio
-MPAUDIO_NEEDS_audiofeatures := audiopump audiomixer synthio
-MPAUDIO_NEEDS_audiograph := audiopump audiomixer synthio
-MPAUDIO_NEEDS_audiobiquad := synthio
-MPAUDIO_NEEDS_audiofilters := synthio
-MPAUDIO_NEEDS_audiodelays := audiofilters synthio
-MPAUDIO_NEEDS_audiofreeverb := audiofilters synthio
-MPAUDIO_COMMA := ,
-MPAUDIO_NAMED := $(strip $(subst $(MPAUDIO_COMMA), ,$(AUDIODSP_MODULES)))
-ifeq ($(MPAUDIO_NAMED),)
-MPAUDIO_MODULES := $(MPAUDIO_ALL_MODULES)
-else
-ifneq ($(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_NAMED)),)
-$(error audiodsp: AUDIODSP_MODULES names $(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_NAMED)), which isn't one of audiodsp's modules: $(MPAUDIO_ALL_MODULES))
-endif
-MPAUDIO_MODULES := $(sort audiocore $(MPAUDIO_NAMED) $(foreach m,$(MPAUDIO_NAMED),$(MPAUDIO_NEEDS_$(m))))
-endif
-MPAUDIO_LEFT_OUT := $(filter-out $(MPAUDIO_MODULES),$(MPAUDIO_ALL_MODULES))
-ifneq ($(MPAUDIO_LEFT_OUT),)
-$(info audiodsp: building $(MPAUDIO_MODULES); left out: $(MPAUDIO_LEFT_OUT))
-endif
 
 # The stm32 port compiles with -Werror=double-promotion. The engine computes
 # some coefficients in double on purpose, where the parity gates hold it to
@@ -166,12 +173,6 @@ SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiopump/audiopump_drift.c \
     $(MPAUDIO_SRC_DIR)/shared/audiodsp_drift.c
 
-# --- module skeleton: empty `import <name>` targets for every top-level
-#     module this tree carries. Modules add
-#     real classes/functions by editing mpaudio_modules.c's globals tables
-#     directly, so this stays the single source of each module's contents.
-SRC_USERMOD_C += $(MPAUDIO_SRC_DIR)/mpaudio_modules.c
-
 # --- audiocore (the audiosample protocol, block inputs, RawSample,
 #     WaveFile) ---
 SRC_USERMOD_C += \
@@ -266,88 +267,38 @@ SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiodelays/PitchShift.c \
     $(MPAUDIO_SRC_DIR)/audiodelays/module.c
 
-# --- audiodsp's own: audiodynamics (Dynamics, DYN_*), audioroute (Splitter,
-#     MidSide), audiomath (Multiply, SubOctave), audioecho
-#     (FeedbackDelay), audioladder (Ladder), audiooscillator (Oscillator),
-#     audioconvolve (Convolver),
-#     audiobiquad (Biquad, AllPass), audioverb (Tank),
-#     audiomodal (Bank) and audiosampler (Sampler, SamplerVoice) ---
-#
-# The modules here are not CircuitPython ports. The first two come from
-# micropython-vst3's `vstaudio` usermod, which grew them for its effects
-# library; the rest are audiodsp's own -- audiomath is the only way to modulate
-# a stream at audio rate and the only way to divide one down in frequency,
-# audioecho puts a filter inside a delay's feedback loop, audioladder puts
-# four one-poles and a saturator inside a filter's, audiooscillator reads its
-# pitch, FM, pulse width and sync per sample, audioconvolve applies a
-# measured impulse response rather than imitating one, audiobiquad
-# filters in float so a tail reaches exact zero, which neither ported
-# kernel can (audiodsp#23, #36), and audioverb is a reverberation tank whose
-# line lengths and output taps come from Python rather than being compiled
-# in the way audiofreeverb's are, and audiomodal sums a bank of
-# resonators before the quantiser, which a chain of audiobiquads cannot
-# do at any width (audioroute.Splitter stops at four taps) or any depth
-# (every node in the chain quantises, and a quiet mode is then noise),
-# and audiosampler plays a recorded buffer at a pitch through an
-# interpolator under an envelope, which a Mixer voice cannot (it pulls a
-# source at the source's own rate) and synthio cannot (a waveform there is
-# one cycle). See docs/dev/upstream-record.md.
+# audiodsp's own sound and effects modules. Each registers one import from its
+# group directory. Its classes are compiled from the implementation directories.
 SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audiodynamics/Dynamics.c \
-    $(MPAUDIO_SRC_DIR)/audiodynamics/module.c
-SRC_USERMOD_C += \
+    $(MPAUDIO_SRC_DIR)/audioutility/module.c \
     $(MPAUDIO_SRC_DIR)/audioroute/MidSide.c \
     $(MPAUDIO_SRC_DIR)/audioroute/Port.c \
     $(MPAUDIO_SRC_DIR)/audioroute/Splitter.c \
     $(MPAUDIO_SRC_DIR)/audioroute/SplitterTap.c \
-    $(MPAUDIO_SRC_DIR)/audioroute/module.c
-SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiomath/Multiply.c \
-    $(MPAUDIO_SRC_DIR)/audiomath/SubOctave.c \
-    $(MPAUDIO_SRC_DIR)/audiomath/module.c
-# audiometer: band levels for a spectrum meter
+    $(MPAUDIO_SRC_DIR)/audiomath/SubOctave.c
 SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/shared/audiodsp_meter.c \
-    $(MPAUDIO_SRC_DIR)/audiometer/module.c
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audioecho/FeedbackDelay.c \
-    $(MPAUDIO_SRC_DIR)/audioecho/module.c
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audioshaper/Waveshaper.c \
-    $(MPAUDIO_SRC_DIR)/audioshaper/SampleHold.c \
-    $(MPAUDIO_SRC_DIR)/audioshaper/module.c
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audioladder/Ladder.c \
-    $(MPAUDIO_SRC_DIR)/audioladder/module.c
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audiooscillator/Oscillator.c \
-    $(MPAUDIO_SRC_DIR)/audiooscillator/module.c
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audioconvolve/Convolver.c \
-    $(MPAUDIO_SRC_DIR)/audioconvolve/module.c
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audiobiquad/Biquad.c \
+    $(MPAUDIO_SRC_DIR)/audiotone/module.c \
     $(MPAUDIO_SRC_DIR)/audiobiquad/AllPass.c \
-    $(MPAUDIO_SRC_DIR)/audiobiquad/module.c
+    $(MPAUDIO_SRC_DIR)/audiobiquad/Biquad.c \
+    $(MPAUDIO_SRC_DIR)/audioshaper/SampleHold.c \
+    $(MPAUDIO_SRC_DIR)/audioshaper/Waveshaper.c \
+    $(MPAUDIO_SRC_DIR)/audioladder/Ladder.c \
+    $(MPAUDIO_SRC_DIR)/audiodynamics/Dynamics.c
 SRC_USERMOD_C += \
+    $(MPAUDIO_SRC_DIR)/audiospace/module.c \
+    $(MPAUDIO_SRC_DIR)/audioecho/FeedbackDelay.c \
     $(MPAUDIO_SRC_DIR)/audioverb/Tank.c \
-    $(MPAUDIO_SRC_DIR)/audioverb/module.c
+    $(MPAUDIO_SRC_DIR)/audioconvolve/Convolver.c
 SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audiomodal/Bank.c \
-    $(MPAUDIO_SRC_DIR)/audiomodal/module.c
-# audiofm: six-operator FM voices that play the classic six-operator voice
-# format. The kernel is adapted from Music Synthesizer for Android
-# (Apache-2.0); third_party/msfa/ORIGIN.txt says what came from where.
-# circuitpython.mk builds the same binding for CircuitPython.
-SRC_USERMOD_C += \
-    $(MPAUDIO_SRC_DIR)/audiofm/Patch.c \
-    $(MPAUDIO_SRC_DIR)/audiofm/Synth.c \
-    $(MPAUDIO_SRC_DIR)/audiofm/module.c
-SRC_USERMOD_C += \
+    $(MPAUDIO_SRC_DIR)/audiovoices/module.c \
     $(MPAUDIO_SRC_DIR)/audiosampler/SampleBuffer.c \
     $(MPAUDIO_SRC_DIR)/audiosampler/Sampler.c \
     $(MPAUDIO_SRC_DIR)/audiosampler/SamplerVoice.c \
-    $(MPAUDIO_SRC_DIR)/audiosampler/module.c
+    $(MPAUDIO_SRC_DIR)/audiooscillator/Oscillator.c \
+    $(MPAUDIO_SRC_DIR)/audiomodal/Bank.c \
+    $(MPAUDIO_SRC_DIR)/audiofm/Patch.c \
+    $(MPAUDIO_SRC_DIR)/audiofm/Synth.c
 # audiograph: the graph runner. One C call renders a whole patch per block
 # from the kernels above. MicroPython only (docs/how-it-works/audiograph.md).
 SRC_USERMOD_C += \
@@ -461,7 +412,7 @@ SRC_USERMOD_C += \
     $(MPAUDIO_SRC_DIR)/audiovorbis/module.c
 endif
 
-# --- audiofeatures (Frontend) ---
+# --- audioanalysis (Frontend and Meter) ---
 #
 # TensorFlow Lite Micro's audio microfrontend and the kissfft it calls, carried
 # in third_party/microfrontend (Apache-2.0) and third_party/kissfft
@@ -469,12 +420,16 @@ endif
 # src/shared/audiodsp_microfrontend.c the way Tremor is. The library names its
 # headers by their full tensorflow/... path, hence the two include directories.
 # docs/guides/speech-features.md has what it does.
-ifneq ($(filter audiofeatures,$(MPAUDIO_MODULES)),)
+ifneq ($(filter audioanalysis,$(MPAUDIO_MODULES)),)
 CFLAGS_USERMOD += -I$(MPAUDIO_MOD_DIR)/third_party/microfrontend -I$(MPAUDIO_MOD_DIR)/third_party/kissfft
 SRC_USERMOD_LIB_C += \
     $(MPAUDIO_SRC_DIR)/shared/audiodsp_microfrontend.c \
     $(MPAUDIO_SRC_DIR)/shared/audiodsp_features.c
-SRC_USERMOD_C += $(MPAUDIO_SRC_DIR)/audiofeatures/module.c
+SRC_USERMOD_C += \
+    $(MPAUDIO_SRC_DIR)/shared/audiodsp_meter.c \
+    $(MPAUDIO_SRC_DIR)/audiofeatures/Frontend.c \
+    $(MPAUDIO_SRC_DIR)/audiometer/Meter.c \
+    $(MPAUDIO_SRC_DIR)/audioanalysis/module.c
 endif
 
 # --- the modules AUDIODSP_MODULES left out (see the top of this file) -------
@@ -482,7 +437,7 @@ endif
 # Their own folders' sources come out of the build, and AUDIODSP_WITHOUT_<NAME>
 # tells the C that stays (audiocore, audiopump) that they're gone.
 ifneq ($(MPAUDIO_LEFT_OUT),)
-SRC_USERMOD_C := $(filter-out $(foreach m,$(MPAUDIO_LEFT_OUT),$(MPAUDIO_SRC_DIR)/$(m)/%),$(SRC_USERMOD_C))
+SRC_USERMOD_C := $(filter-out $(addprefix $(MPAUDIO_SRC_DIR)/,$(addsuffix /%,$(MPAUDIO_LEFT_OUT) $(foreach m,$(MPAUDIO_LEFT_OUT),$(MPAUDIO_FOLDERS_$(m))))),$(SRC_USERMOD_C))
 CFLAGS_USERMOD += $(addprefix -DAUDIODSP_WITHOUT_,$(addsuffix =1,$(shell echo $(MPAUDIO_LEFT_OUT) | tr a-z A-Z)))
 endif
 

@@ -1,4 +1,4 @@
-// audioroute.MidSide for CircuitPython: the buffer plumbing around
+// audioutility.MidSide for CircuitPython: the buffer plumbing around
 // shared/audiodsp_midside.c. See MidSide.h.
 //
 // SPDX-License-Identifier: MIT

@@ -1,4 +1,4 @@
-// audiobiquad.AllPass -- MicroPython bindings over the runtime-neutral
+// audiotone.AllPass -- MicroPython bindings over the runtime-neutral
 // first-order all-pass cascade in shared/audiodsp_filter_f32.c.
 //
 // Not a CircuitPython port and not from vstaudio. `audiofilters.Phaser` is

@@ -1,4 +1,4 @@
-// audiomath.SubOctave. See SubOctave.h for provenance.
+// audioutility.SubOctave. See SubOctave.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiomath/SubOctave.h"
@@ -136,8 +136,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(audiomath_suboctave_get_playing_obj,
 MP_PROPERTY_GETTER(audiomath_suboctave_playing_obj,
     (mp_obj_t)&audiomath_suboctave_get_playing_obj);
 
-// `set(...)` rather than properties, to match audiomath.Multiply and
-// audioecho.FeedbackDelay. The count deliberately keeps running: changing the
+// `set(...)` rather than properties, to match audioutility.Multiply and
+// audiospace.FeedbackDelay. The count deliberately keeps running: changing the
 // mix must not flip the output's polarity under the player.
 static mp_obj_t audiomath_suboctave_set(size_t n_args, const mp_obj_t *args,
     mp_map_t *kw_args) {

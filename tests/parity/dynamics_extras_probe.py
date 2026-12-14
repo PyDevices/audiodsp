@@ -4,7 +4,7 @@
 
 """Deterministic Dynamics PCM for the two options the original never had.
 
-    dynamics_extras_probe.py audiodynamics
+    dynamics_extras_probe.py audiotone
 
 `dynamics_probe.py` is held against `vstaudio_dsp.c` compiled unmodified, so
 it may only use forms that original accepts. Lookahead and true-peak detection
@@ -22,7 +22,7 @@ from array import array
 import audiocore
 from audiodsp_util import float32_bits
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiodynamics"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 dynamics = __import__(MODULE)

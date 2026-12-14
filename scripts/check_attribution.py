@@ -4,8 +4,8 @@
 # SPDX-License-Identifier: MIT
 """Fail if a ported source has lost its upstream copyright notice.
 
-Most C/H files under src/ are ports of CircuitPython (and through it,
-MicroPython) sources. MIT requires the original copyright notice to travel
+The CircuitPython-compatible modules in src/ include ports of CircuitPython
+and MicroPython sources. MIT requires the original copyright notice to travel
 with the code, and upstream SPDX-headers its whole tree and lints for it.
 
 Forty-five ported files had silently dropped that notice before 2026-09-02,

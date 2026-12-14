@@ -32,7 +32,7 @@ struct synthio_biquad {
     // 2026-09-09: a node CircuitPython also has renders CircuitPython's bytes,
     // so there is one coefficient set here rather than two. The widened
     // fixed-point kernel this file used to carry alongside is now reached only
-    // through `audiobiquad`, which is ours.
+    // through `audiotone`, which is ours.
     audiodsp_biquad_cp_coefficients_t coefficients;
 };
 

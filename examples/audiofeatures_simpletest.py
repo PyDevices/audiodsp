@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Print the speech features a wake word model sees in a WAV file.
 
-An audiofeatures Frontend turns every 10 ms of audio into a slice of 40
+An audioanalysis Frontend turns every 10 ms of audio into a slice of 40
 values, one per mel band from 125 Hz to 7.5 kHz. The program feeds it a WAV
 file a block at a time and prints each slice as a row of characters, low
 bands on the left, darker for more energy, so speech shows up as dense rows
@@ -21,7 +21,7 @@ Tested on: the unix port of MicroPython and CPython 3.12 on Linux.
 
 import struct
 
-import audiofeatures
+import audioanalysis
 
 # Change these to match your setup.
 FILENAME = "speech.wav"
@@ -43,19 +43,19 @@ def main():
                 assert kind == 1 and body[14] == 16, "16-bit PCM only"
 
         # Feed the samples to the frontend and print each slice it makes.
-        frontend = audiofeatures.Frontend()
-        features = bytearray(audiofeatures.FEATURE_SIZE * 10)
+        frontend = audioanalysis.Frontend()
+        features = bytearray(audioanalysis.FEATURE_SIZE * 10)
         left, rows = size, 0
         while left > 0:
             block = f.read(min(left, BLOCK * 2 * channels))
             left -= len(block)
             frontend.feed(block, rate, channels)
             count = frontend.readinto(features)
-            for i in range(count * audiofeatures.FEATURE_SIZE):
+            for i in range(count * audioanalysis.FEATURE_SIZE):
                 # Each value is a signed byte, -128 to 127, held unsigned here.
                 value = (features[i] + 128) & 0xFF
                 print(SHADES[value * len(SHADES) // 256], end="")
-                if i % audiofeatures.FEATURE_SIZE == audiofeatures.FEATURE_SIZE - 1:
+                if i % audioanalysis.FEATURE_SIZE == audioanalysis.FEATURE_SIZE - 1:
                     print()
             rows += count
 

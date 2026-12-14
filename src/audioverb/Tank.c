@@ -1,4 +1,4 @@
-// audioverb.Tank. See Tank.h for provenance.
+// audiospace.Tank. See Tank.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioverb/Tank.h"
@@ -431,7 +431,7 @@ static void audioverb_tank_reset_buffer(mp_obj_t self_in,
     // source frames it has already taken, the rule CircuitPython's effects
     // follow and the one clear() always had: the source was not reset, so
     // dropping them would skip that much of it.
-    // Unlike audiodynamics, all of its own state goes. A reverberation tail is
+    // Unlike audiotone, all of its own state goes. A reverberation tail is
     // entirely state: a chain restarted with the old tail still in the lines
     // plays the previous take underneath the new one.
     audiodsp_tank_reset(&self->state, &self->config);

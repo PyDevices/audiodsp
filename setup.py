@@ -260,7 +260,7 @@ setup(
                 # third_party/tremor; docs/reference/vorbis.md.
                 "src/shared/audiodsp_vorbis.c",
                 # TensorFlow Lite Micro's microfrontend and kissfft, included
-                # into this one file from third_party; audiofeatures' engine.
+                # into this one file from third_party; audioanalysis's speech frontend.
                 "src/shared/audiodsp_microfrontend.c",
                 "src/shared/audiodsp_features.c",
             ] + MP3_EXTENSION.get("sources", []),

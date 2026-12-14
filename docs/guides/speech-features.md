@@ -1,14 +1,14 @@
 # Speech features
 
-`audiofeatures` turns audio into what a microWakeWord model listens to: every
+`audioanalysis.Frontend` turns audio into what a microWakeWord model listens to: every
 10 ms, a slice of 40 values, one per mel band from 125 Hz to 7.5 kHz. Hand
 the slices to a TensorFlow Lite Micro model and you have a wake word
 detector; the model and the interpreter that runs it aren't part of audiodsp.
 
 ```python
-fe = audiofeatures.Frontend()
+fe = audioanalysis.Frontend()
 fe.feed(pcm, 48000, 2)                 # interleaved s16, any rate from 16 kHz
-buf = bytearray(audiofeatures.FEATURE_SIZE * 10)
+buf = bytearray(audioanalysis.FEATURE_SIZE * 10)
 n = fe.readinto(buf)                   # n whole slices of 40 int8
 ```
 
@@ -28,7 +28,7 @@ The frontend is TensorFlow Lite Micro's audio microfrontend, carried in
 with the settings ESPHome's micro_wake_word models were trained on: a 30 ms
 window every 10 ms, 40 channels, noise reduction, PCAN gain control and a
 log scale. `readinto()` gives each value as the int8 those models take,
-`(v * 256 + 333) // 666 - 128`, and `audiofeatures.quantize()` is that sum.
+`(v * 256 + 333) // 666 - 128`, and `audioanalysis.quantize()` is that sum.
 `readinto_raw()` gives the frontend's own uint16 values instead, about 0 to
 670.
 

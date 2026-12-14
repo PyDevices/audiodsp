@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiosampler's filter, modulation envelope and LFOs, measured.
+"""audiovoices's filter, modulation envelope and LFOs, measured.
 
 What a SoundFont region asks of a voice besides its amplitude envelope
 (SoundFont 2.04, section 8.1.2): a resonant low-pass, a modulation envelope
@@ -43,10 +43,10 @@ import unittest
 from array import array
 
 import audiocore
-import audiosampler
+import audiovoices
 
 RATE = 48000
-BLOCK = audiosampler.FRAMES
+BLOCK = audiovoices.FRAMES
 
 
 def sine(hz, frames, peak=16000):
@@ -56,7 +56,7 @@ def sine(hz, frames, peak=16000):
 
 
 def mono():
-    return audiosampler.Sampler(voice_count=1, channel_count=1,
+    return audiovoices.Sampler(voice_count=1, channel_count=1,
                                 sample_rate=RATE)
 
 
@@ -100,7 +100,7 @@ def hz_between(samples, start, end):
 
 def loop(voice, data, **kw):
     voice.play(data, loop_start=0, loop_end=len(data),
-               loop_mode=audiosampler.LOOP_FOREVER, **kw)
+               loop_mode=audiovoices.LOOP_FOREVER, **kw)
 
 
 def through(hz, blocks=60, **kw):
@@ -299,7 +299,7 @@ class Cost(unittest.TestCase):
         data = sine(1000, 2400)
         budget = BLOCK / RATE * 1e6
         for voices in (32, 48, 64):
-            sampler = audiosampler.Sampler(voice_count=voices,
+            sampler = audiovoices.Sampler(voice_count=voices,
                                            channel_count=2, sample_rate=RATE)
             for v in range(voices):
                 loop(sampler.voice[v], data, pitch=1.06, level=0.02,

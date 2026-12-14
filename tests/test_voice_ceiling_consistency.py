@@ -90,8 +90,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 #: pin -- reproducing the stored captures on the binary is what does.
 #:
 #: Re-pinned again 2026-09-09, later the same day, for audiodsp#64: the
-#: `audiobiquad` float biquad moved to transposed direct form II, and
-#: `audiobiquad` is one of the nine modules `apply_cp_patches.sh` adds to the CP
+#: `audiotone` float biquad moved to transposed direct form II, and
+#: `audiotone` is one of the nine modules `apply_cp_patches.sh` adds to the CP
 #: tree -- so a change to our own shared kernel relinks this binary even though
 #: CircuitPython's own sources are untouched. Verified: CircuitPython's own
 #: modules are byte-identical across the rebuild (`synthtools_acceptance` and
@@ -118,7 +118,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 #:
 #: Re-pinned 2026-09-18 01:45: rebuilt with `build_interpreters.sh --only
 #: cp-oracle` from main at 7b4beab (DSP identical to e3b95e7) because the
-#: previous oracle predated audioshaper.SampleHold (PR #98) and verify_dsp's
+#: previous oracle predated audiotone.SampleHold (PR #98) and verify_dsp's
 #: three-way run aborted on its samplehold probe. Still 64 voices; the
 #: build script refused to install anything that answered otherwise.
 #:

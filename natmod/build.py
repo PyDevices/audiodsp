@@ -4,7 +4,7 @@
 """Build audiodsp's modules as native `.mpy` files for stock MicroPython.
 
     python natmod/build.py --mpy-dir ../micropython --arch xtensawin \\
-        --out build-natmod audiocore audiobiquad audiofx=audioecho+audioladder
+        --out build-natmod audiocore audiotone audiofx=audiospace+audioutility
 
 Each argument is one `.mpy`: a module by its own name, or `name=a+b+c` for one
 file that holds the classes of several. MicroPython's `tools/mpy_ld.py` does the
@@ -66,13 +66,20 @@ ARCHS["rv32imafc"] = (ARCHS["rv32imc"][0], [
 # The name MicroPython's own tools and loader know an architecture by.
 LOADS_AS = {"rv32imafc": "rv32imc"}
 
+# Import names supported by the native build.
+NATIVE_MODULES = (
+    "audiocore", "audiodelays", "audiofilters", "audiofreeverb", "audiomixer",
+    "audiomp3", "audiospace", "audiospeed", "audiotone", "audioutility",
+    "audiovoices", "audiovorbis", "synthio",
+)
+
 # The files that own what must exist once in a program. Only audiocore has them.
 CORE_ONLY = {
     "audiocore/pull.c", "audiocore/block_clock.c",
     "shared/audiodsp_port.c", "shared/audiodsp_pump_lock.c",
 }
 # Never part of a native module.
-LEFT_OUT = ("cpython/", "circuitpython/", "audiopump/", "mp_libc_shim.c", "mpaudio_modules.c")
+LEFT_OUT = ("cpython/", "circuitpython/", "audiopump/", "mp_libc_shim.c")
 
 # Helix's MP3 decoder, fetched into .deps/mp3 by scripts/fetch_deps.sh.
 # buffers.c is compiled through src/audiomp3/mp3_buffers.c.
@@ -193,9 +200,10 @@ def share_variables(text):
 class Toolchain:
     """The compiler, linker and flags for one architecture."""
 
-    def __init__(self, arch, mpy_dir, cross, work, mp3_dir=None):
+    def __init__(self, arch, mpy_dir, cross, work, mp3_dir=None, jobs=None):
         prefix, flags, float_impl = ARCHS[arch]
         self.arch, self.mpy_dir, self.work, self.mp3_dir = LOADS_AS.get(arch, arch), mpy_dir, work, mp3_dir
+        self.jobs = jobs
         self.cross = cross if cross is not None else prefix
         self.flags = COMMON + flags
         self.includes = [
@@ -289,7 +297,7 @@ class Pool:
             return f"mp3/{p.name}"
         self.name = {p: rel(p) for p in files}
         self.text, self.defined, self.needed, self.failed = {}, {}, {}, {}
-        with concurrent.futures.ThreadPoolExecutor() as ex:
+        with concurrent.futures.ThreadPoolExecutor(tools.jobs) as ex:
             list(ex.map(self.add, files))
 
     def add(self, path):
@@ -505,7 +513,7 @@ class Module:
                 return looked_up(t, f"{base | OBJECT_IDS | object_ids.get(t, 0)}")
             texts = [(self.name + "-init", tools.preprocess(init))]
             texts += [(stem(n), pool.text[n]) for n in used]
-            with concurrent.futures.ThreadPoolExecutor() as ex:
+            with concurrent.futures.ThreadPoolExecutor(tools.jobs) as ex:
                 objs = list(ex.map(
                     lambda a: tools.compile(rewrite(a[1], in_code, in_data), a[0]), texts))
             return self.link(objs, self.dir / f"merged-{base:x}.o")
@@ -632,13 +640,20 @@ def main():
     p.add_argument("--arch", choices=sorted(ARCHS), default="x64")
     p.add_argument("--cross", help="compiler prefix, if it isn't the usual one or isn't on PATH")
     p.add_argument("--out", type=Path, default=Path("build-natmod"), help="output folder")
+    p.add_argument("-j", "--jobs", type=int, help="number of compiler jobs to run concurrently")
     p.add_argument("modules", nargs="+", help="a module, or name=a+b+c")
     args = p.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        p.error("--jobs must be positive")
+    wanted = {m for spec in args.modules for m in (spec.partition("=")[2] or spec).split("+")}
+    unknown = wanted.difference(NATIVE_MODULES)
+    if unknown:
+        p.error("unsupported native modules: %s. Use one of %s. See docs/reference/modules.md for renamed imports."
+                % (", ".join(sorted(unknown)), ", ".join(NATIVE_MODULES)))
     out = args.out.resolve() / args.arch
     work = out / "work"
     (work / "obj").mkdir(parents=True, exist_ok=True)
-    wanted = {m for spec in args.modules for m in (spec.partition("=")[2] or spec).split("+")}
-    tools = Toolchain(args.arch, args.mpy_dir.resolve(), args.cross, work, find_mp3("audiomp3" in wanted))
+    tools = Toolchain(args.arch, args.mpy_dir.resolve(), args.cross, work, find_mp3("audiomp3" in wanted), args.jobs)
     pool = Pool(tools)
     (work / "failed.txt").write_text("\n\n".join(f"{n}: {e}" for n, e in sorted(pool.failed.items())))
     failed = 0

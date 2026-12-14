@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Ring-modulate a note with a sine and save it as a WAV file.
 
-An audiomath Multiply multiplies a held synthio note by a sine wave,
+An audioutility Multiply multiplies a held synthio note by a sine wave,
 sample by sample. The product holds the sum and difference of the two
 frequencies, so a plain note turns into a metallic, bell-like clang. The
 sine is a short table in an audiocore RawSample, which the node loops.
@@ -25,7 +25,7 @@ import struct
 from array import array
 
 import audiocore
-import audiomath
+import audioutility
 import synthio
 
 # Change these to match your setup.
@@ -43,7 +43,7 @@ sine = array("h", [int(32767 * math.sin(2 * math.pi * i / TABLE)) for i in range
 modulator = audiocore.RawSample(sine, sample_rate=SAMPLE_RATE)
 
 # A mono multiplier with the note as its source and the sine as its modulator.
-effect = audiomath.Multiply(synth, modulator, sample_rate=SAMPLE_RATE, channel_count=1)
+effect = audioutility.Multiply(synth, modulator, sample_rate=SAMPLE_RATE, channel_count=1)
 
 # Write the WAV header now; the data size is filled in at the end.
 out = open(FILENAME, "wb")

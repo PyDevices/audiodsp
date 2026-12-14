@@ -4,7 +4,7 @@
 
 """Deterministic Splitter PCM, from whichever module provides the node.
 
-    route_probe.py audioroute        the port
+    route_probe.py audioutility        the port
 
 Only the positional `Splitter(source, taps)` form is used here; the keyword
 form belongs in the unit tests. The oracle invocation this file used to
@@ -21,7 +21,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioroute"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioutility"
 # Both spellings are built-in modules under MicroPython, which does not record
 # those in sys.modules - take what __import__ hands back.
 route = __import__(MODULE)

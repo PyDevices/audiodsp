@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Find where someone is speaking in a WAV file.
 
-An audiofeatures Frontend flags every 10 ms slice it makes as speech or not,
+An audioanalysis Frontend flags every 10 ms slice it makes as speech or not,
 beside the features a wake word model reads. The program feeds it a WAV file
 a block at a time, reads the flags, and prints each stretch of speech with
 its start and end time, so a file of a few phrases prints a line for each.
@@ -20,7 +20,7 @@ Tested on: the unix port of MicroPython and CPython 3.12 on Linux.
 
 import struct
 
-import audiofeatures
+import audioanalysis
 
 # Change these to match your setup.
 FILENAME = "speech.wav"
@@ -40,8 +40,8 @@ while True:
 
 # The features go to a buffer this program ignores; the flags, one byte a
 # slice, go to their own.
-frontend = audiofeatures.Frontend()
-features = bytearray(audiofeatures.FEATURE_SIZE * 10)
+frontend = audioanalysis.Frontend()
+features = bytearray(audioanalysis.FEATURE_SIZE * 10)
 voice = bytearray(10)
 
 # Feed the samples and watch the flags change. Slice k starts k * 10 ms in.

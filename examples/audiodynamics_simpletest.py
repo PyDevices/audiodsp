@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Compress a tone that drops from loud to quiet and save it as a WAV.
 
-An audiodynamics Dynamics compressor turns down whatever rises above its
+An audiotone Dynamics compressor turns down whatever rises above its
 threshold. The program plays it a tone that is loud for a second and
 quiet for the next, prints the gain the compressor applies every
 half second, and writes the result to a WAV file. Expect a gain of about
@@ -25,7 +25,7 @@ import struct
 from array import array
 
 import audiocore
-import audiodynamics
+import audiotone
 
 # Change these to match your setup.
 FILENAME = "compressed.wav"
@@ -42,7 +42,7 @@ for i in range(len(tone)):
 source = audiocore.RawSample(tone, sample_rate=SAMPLE_RATE)
 
 # A mono compressor that takes the tone as its input.
-effect = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS, sample_rate=SAMPLE_RATE,
+effect = audiotone.Dynamics(audiotone.DYN_COMPRESS, sample_rate=SAMPLE_RATE,
                                 channel_count=1, threshold_db=THRESHOLD_DB, ratio=RATIO)
 effect.play(source)
 

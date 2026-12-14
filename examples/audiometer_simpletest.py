@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Measure a tone's level and find the band it falls in.
 
-An audiometer Meter splits audio into log-spaced bands and reports each
+An audioanalysis Meter splits audio into log-spaced bands and reports each
 band's level in half-dB steps, plus the peak and the RMS. The program feeds
 it a second of a 1 kHz sine at half scale and prints the loudest band's
 edges and the levels in dB. Success is a band around 1 kHz, a peak near
@@ -11,7 +11,7 @@ edges and the levels in dB. Success is a band around 1 kHz, a peak near
 
 Needs: audiodsp, built into MicroPython or installed on CPython with
 pip install omnipython-audiodsp. CircuitPython's build does not include
-audiometer.
+audioanalysis.
 
 Run it:
 
@@ -24,7 +24,7 @@ Linux, which print the same lines.
 import math
 import struct
 
-import audiometer
+import audioanalysis
 
 # Change these to match your setup.
 FREQUENCY = 1000  # Hz
@@ -40,7 +40,7 @@ samples = [int(AMPLITUDE * math.sin(step * i)) for i in range(SAMPLE_RATE)]
 pcm = struct.pack("<%dh" % SAMPLE_RATE, *samples)
 
 # Feed it to the meter and take the reading.
-meter = audiometer.Meter(BANDS, low_hz=LOW_HZ, high_hz=HIGH_HZ)
+meter = audioanalysis.Meter(BANDS, low_hz=LOW_HZ, high_hz=HIGH_HZ)
 meter.feed(pcm, SAMPLE_RATE, 1)
 seq, levels, peak, rms = meter.levels()
 

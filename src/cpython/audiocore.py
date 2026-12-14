@@ -162,7 +162,7 @@ class _AudioSample:
         buffer = buffers[index]
         if len(buffer) != len(data):
             # A node whose block size varies -- `audiospeed.Resampler`,
-            # `audioshaper.SampleHold` -- takes a new buffer rather than a
+            # `audiotone.SampleHold` -- takes a new buffer rather than a
             # resize, because a resize raises while a borrower holds a view.
             buffers[index] = buffer = bytearray(len(data))
         buffer[:] = data

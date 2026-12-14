@@ -17,7 +17,7 @@ number, or a ``synthio.LFO`` or ``synthio.Math`` read once a block. A level
 moved on a playing node walks to its new value over 20 ms instead of
 stepping, so turning a knob does not click.
 
-`audioecho.FeedbackDelay` is a separate delay with a filter, a soft-clip and a
+`audiospace.FeedbackDelay` is a separate delay with a filter, a soft-clip and a
 cross-feed in its feedback loop; reach for it when `Echo` is not enough.
 """
 

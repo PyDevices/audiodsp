@@ -1,4 +1,4 @@
-// audiomath.SubOctave bindings for CircuitPython.
+// audioutility.SubOctave bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

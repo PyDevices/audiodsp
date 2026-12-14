@@ -1,4 +1,4 @@
-// audioroute.MidSide. See MidSide.h for provenance.
+// audioutility.MidSide. See MidSide.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioroute/MidSide.h"
@@ -74,8 +74,8 @@ static mp_obj_t audioroute_midside_play(mp_obj_t self_in, mp_obj_t sample) {
 static MP_DEFINE_CONST_FUN_OBJ_2(audioroute_midside_play_obj,
     audioroute_midside_play);
 
-// `set(width=...)` rather than a property, to match audiomath.Multiply and
-// audiodynamics.Dynamics -- one settable option does not earn three copies of
+// `set(width=...)` rather than a property, to match audioutility.Multiply and
+// audiotone.Dynamics -- one settable option does not earn three copies of
 // the getter/setter boilerplate.
 static mp_obj_t audioroute_midside_set(size_t n_args, const mp_obj_t *args,
     mp_map_t *kw_args) {

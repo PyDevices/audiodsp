@@ -1,4 +1,4 @@
-// audiomodal.Bank bindings for CircuitPython.
+// audiovoices.Bank bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 
@@ -17,8 +17,8 @@
 //|
 //|     Processes signed 16-bit audio and hands out 256 frames at a time. It
 //|     sits in an audiosample chain like any other effect and never reports
-//|     itself finished. Unlike `audiodelays.Echo`, `audioecho.FeedbackDelay`
-//|     and `audioverb.Tank`, the tail keeps ringing after the source stops -
+//|     itself finished. Unlike `audiodelays.Echo`, `audiospace.FeedbackDelay`
+//|     and `audiospace.Tank`, the tail keeps ringing after the source stops -
 //|     that is the whole behaviour of a struck object, and a drum whose decay
 //|     ended the instant the stick left would be the one thing this is not."""
 //|

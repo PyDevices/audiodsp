@@ -4,7 +4,7 @@ This program measures a filter by playing sines through it. It needs
 [CPython and the wheel](install.md#cpython-311-or-later) and nothing else.
 
 ```python
-import array, math, audiobiquad, audiocore
+import array, math, audiotone, audiocore
 
 RATE = 48000
 
@@ -13,7 +13,7 @@ def gain_db(freq):
     sine = array.array("h", (int(16000 * math.sin(2 * math.pi * freq * i / RATE))
                              for i in range(12000)))
     src = audiocore.RawSample(sine, sample_rate=RATE, channel_count=1)
-    lp = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=1000, Q=0.707,
+    lp = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=1000, Q=0.707,
                             sample_rate=RATE, channel_count=1)
     lp.play(src)
     peaks = [max(map(abs, memoryview(audiocore.get_buffer(lp)[1]).cast("h")))
@@ -41,7 +41,7 @@ and cuts hard above it. Here is the same measurement at 70 frequencies:
 ## What it does
 
 `gain_db` builds a quarter second of sine as an `array` of 16-bit samples and wraps
-it in an `audiocore.RawSample`. It builds an `audiobiquad.Biquad`, a
+it in an `audiocore.RawSample`. It builds an `audiotone.Biquad`, a
 low-pass at 1,000 Hz, and `play()`s the sine into it. A filter is a source:
 anything that can be played into something else is an audio sample.
 
@@ -80,5 +80,5 @@ CircuitPython and CPython.
 ## Next
 
 - [Play computed audio](../guides/play-computed-audio.md) with `audiopump.Ring`.
-- [Filter a sound](../guides/filter-a-sound.md) with more of `audiobiquad`.
+- [Filter a sound](../guides/filter-a-sound.md) with more of `audiotone`.
 - [The modules](../reference/modules.md), one by one.

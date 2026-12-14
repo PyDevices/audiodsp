@@ -1,4 +1,4 @@
-// audioroute.SplitterTap bindings for CircuitPython.
+// audioutility.SplitterTap bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

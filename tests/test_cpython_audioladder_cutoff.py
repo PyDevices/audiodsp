@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioladder's cutoff input: the cutoff moved every sample, not every block.
+"""audiotone's cutoff input: the cutoff moved every sample, not every block.
 
 `set(cutoff_hz=...)` moves the cutoff once a block, so a cutoff swept by an
 audio-rate signal that way is a staircase, and the staircase is heard: images
@@ -33,7 +33,7 @@ from array import array
 import numpy as np
 
 import audiocore
-import audioladder
+import audiotone
 
 RATE = 48000
 BLOCK = 64
@@ -83,7 +83,7 @@ class Once:
 
 def mono(**options):
     options.setdefault("buffer_size", BLOCK * 2)
-    return audioladder.Ladder(sample_rate=RATE, channel_count=1, **options)
+    return audiotone.Ladder(sample_rate=RATE, channel_count=1, **options)
 
 
 def line_db(spectrum, hz, reference):
@@ -230,7 +230,7 @@ class SurfaceTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             node.modulate(cutoff=600.0)
         with self.assertRaises(TypeError):
-            audioladder.Ladder(sample_rate=RATE, cutoff=600.0)
+            audiotone.Ladder(sample_rate=RATE, cutoff=600.0)
         with self.assertRaises(TypeError):
             node.set(cutoff=raw([0] * 10))
 

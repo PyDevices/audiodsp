@@ -13,10 +13,9 @@ python -m pip install omnipython-audiodsp
 ```
 
 This gets you `audiocore`, `synthio`, `audiomixer`, `audiofilters`,
-`audiodelays`, `audiofreeverb`, `audiospeed`, `audiodynamics`, `audioroute`,
-`audiomath`, `audioecho`, `audioshaper`, `audioladder`, `audiooscillator`,
-`audioconvolve`, `audiobiquad`, `audioverb`, `audiomodal`, `audiosampler`, `audiometer`,
-`audiofeatures`, `audiopump`, `audiovorbis`, `audiomp3`, `audiograph`, and the `audiorender` package.
+`audiodelays`, `audiofreeverb`, `audiospeed`, `audiomp3`, `audioanalysis`,
+`audiospace`, `audiotone`, `audioutility`, `audiovoices`, `audiopump`,
+`audiovorbis`, `audiograph` and the `audiorender` package.
 `audiomp3` decodes with the Helix C decoder a board's firmware compiles, so a
 file decodes to the same bytes here as on a board. The distribution declares no *required*
 runtime dependencies and does not itself publish an `audiodsp` import; its
@@ -84,16 +83,16 @@ the **build** step — `micropython.mk`/`micropython.cmake` read it, not
 `-D` cache entry.
 
 To fit a firmware into less flash, name the modules it needs in
-`AUDIODSP_MODULES` and leave the rest out. Each module you name brings the
-ones it needs, and `audiocore` always comes:
+`AUDIODSP_MODULES` and leave the rest out. Choose each group by its import
+name. The build includes its dependencies and always includes `audiocore`.
 
 ```sh
-make AUDIODSP_MODULES="audiopump audiometer"            # unix, windows
-cmake -DAUDIODSP_MODULES="audiopump;audiometer" ...     # esp32, rp2
+make AUDIODSP_MODULES="audioanalysis"        # unix, windows
+cmake -DAUDIODSP_MODULES="audioanalysis" ...  # esp32, rp2
 ```
 
 On a CMake port a board can set it in its own `.cmake` file instead, with
-`set(AUDIODSP_MODULES audiopump audiometer)`. A module left out isn't
+`set(AUDIODSP_MODULES audioanalysis)`. A module left out isn't
 compiled, so importing it raises `ImportError`. Leave the variable unset and
 every module is built.
 
@@ -123,5 +122,5 @@ own `audiobusio`, `audioio` and `audiopwmio`; `audiocore`, `synthio`,
 `audiomixer` and the effects modules stay CircuitPython's. One module
 differs there: `audiopump` has no pump, only `Ring`, `DriftResampler` and
 `Tap` (see [Play computed audio](../guides/play-computed-audio.md)), and a
-`Tap` is a sample you play your audio through, so `audiometer` and
-`audiofeatures` can read it ([Meter levels](../guides/meter-levels.md#on-circuitpython)).
+`Tap` is a sample you play your audio through, so `audioanalysis.Meter` and
+`audioanalysis.Frontend` can read it ([Meter levels](../guides/meter-levels.md#on-circuitpython)).

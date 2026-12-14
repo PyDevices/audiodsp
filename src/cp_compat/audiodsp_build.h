@@ -17,11 +17,8 @@
 // CPython target answers the same question through `_audiodsp.__version__` and
 // `_audiodsp.__revision__`, which the Python twins re-export.
 //
-// Scope: the NINE modules that are ours. The ported CircuitPython modules
-// (audiocore, audiodelays, audiofilters, audiofreeverb, audiomixer, audiomp3,
-// audiospeed, synthio) are left alone -- adding a dunder to upstream's
-// namespace would be a deviation from its surface, and any of our nine answers
-// the question, since they are always built together (2026-09-09).
+// The five native groups carry these markers on all targets, along with
+// the modules that already expose them.
 
 #pragma once
 

@@ -12,7 +12,7 @@
 // applied to a stereo pair intermodulates the two channels: the sides come
 // back as sum-and-difference products of both. Splitting to mid and side,
 // driving the mid, and rebuilding is how a stereo drive keeps its image --
-// and it is the only shape in which `audioroute.Splitter`'s parallel branches
+// and it is the only shape in which `audioutility.Splitter`'s parallel branches
 // can carry a mid and a side rather than two copies of the same stereo pair.
 //
 // The pulling loop is not here, for the same reason it is not in
@@ -25,7 +25,7 @@
 
 #include <stdint.h>
 
-//: Frames one output block carries. The same 256 audiomath and audiodynamics
+//: Frames one output block carries. The same 256 audioutility and audiotone
 //: use, so a chain built out of any of them moves in one block size.
 #define AUDIODSP_MIDSIDE_FRAMES 256u
 

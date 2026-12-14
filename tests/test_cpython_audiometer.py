@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiometer: that its levels mean what they say, and the surface.
+"""audioanalysis: that its levels mean what they say, and the surface.
 
 That every interpreter reads the same bytes is tests/parity/meter_probe.py's
 job, through verify_dsp.py. A comparison can't see a meter that is wrong the
@@ -33,7 +33,7 @@ from array import array
 
 import numpy as np
 
-import audiometer
+import audioanalysis
 import audiopump
 
 RATE = 48000
@@ -81,7 +81,7 @@ def centre(lo, hi, bands, i):
 
 def spread_db(seconds, slope, seed=7):
     """Each band's mean level after the first 0.5 s, in dB from the median band."""
-    m = audiometer.Meter(48, low_hz=35, high_hz=20000)
+    m = audioanalysis.Meter(48, low_hz=35, high_hz=20000)
     seen = feed_all(m, stereo(coloured(slope, seconds, seed=seed)))
     settle = int(0.5 * 60)
     lv = np.array([list(s[1]) for s in seen[settle:]], dtype=float).mean(axis=0) / 2
@@ -92,7 +92,7 @@ class LevelsTest(unittest.TestCase):
     def test_a_sine_reads_highest_in_its_band(self):
         for band in (0, 6, 12, 18, 24, 31):
             f = centre(35, 20000, 32, band)
-            m = audiometer.Meter(32, low_hz=35, high_hz=20000)
+            m = audioanalysis.Meter(32, low_hz=35, high_hz=20000)
             seen = feed_all(m, stereo(sine(f)))
             levels = list(seen[-1][1])
             self.assertEqual(levels.index(max(levels)), band, "%.0f Hz: %r" % (f, levels))
@@ -108,40 +108,40 @@ class LevelsTest(unittest.TestCase):
         self.assertGreater(np.max(d) - np.min(d), 10.0, np.round(d, 1))
 
     def test_silence_reads_the_floor(self):
-        m = audiometer.Meter(32)
+        m = audioanalysis.Meter(32)
         seen = feed_all(m, bytes(4 * RATE))
         self.assertTrue(seen)
         for seq, lv, pk, rms in seen:
             self.assertEqual((set(lv), pk, rms), ({0}, 0, 0))
 
     def test_peak_and_rms_of_a_half_scale_sine(self):
-        m = audiometer.Meter(16)
+        m = audioanalysis.Meter(16)
         seq, lv, pk, rms = feed_all(m, stereo(sine(1000.0)))[-1]
         self.assertLessEqual(abs(pk - 188), 1)
         self.assertLessEqual(abs(rms - 182), 1)
 
     def test_block_size_and_channels_do_not_move_a_byte(self):
         pcm = stereo(coloured(-3.0, 1.0, seed=3))
-        a = feed_all(audiometer.Meter(24), pcm, block=480)
-        b = feed_all(audiometer.Meter(24), pcm, block=37)
+        a = feed_all(audioanalysis.Meter(24), pcm, block=480)
+        b = feed_all(audioanalysis.Meter(24), pcm, block=37)
         self.assertEqual([s[1:] for s in a[::5]], [s[1:] for s in b[::5]])
         mono = array("h", pcm)[::2].tobytes()
-        c = feed_all(audiometer.Meter(24), mono, block=480, channels=1)
+        c = feed_all(audioanalysis.Meter(24), mono, block=480, channels=1)
         self.assertEqual([s[1:] for s in a], [s[1:] for s in c])
 
 
 class SurfaceTest(unittest.TestCase):
     def test_bad_arguments(self):
         with self.assertRaises(ValueError):
-            audiometer.Meter(audiometer.MAX_BANDS + 1)
+            audioanalysis.Meter(audioanalysis.MAX_BANDS + 1)
         with self.assertRaises(ValueError):
-            audiometer.Meter(8, low_hz=1000, high_hz=500)
-        m = audiometer.Meter(8)
+            audioanalysis.Meter(8, low_hz=1000, high_hz=500)
+        m = audioanalysis.Meter(8)
         with self.assertRaises(ValueError):
             m.feed(b"\x00" * 6, RATE, 2)
 
     def test_off_stops_the_count(self):
-        m = audiometer.Meter(8)
+        m = audioanalysis.Meter(8)
         feed_all(m, bytes(4 * RATE // 10))
         m.configure(0)
         before = m.levels()[0]
@@ -150,7 +150,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertFalse(m.stats()["enabled"])
 
     def test_levels_into_a_buffer(self):
-        m = audiometer.Meter(8)
+        m = audioanalysis.Meter(8)
         feed_all(m, stereo(sine(440.0, 0.2)))
         buf = bytearray(8)
         seq, lv, pk, rms = m.levels(buf)
@@ -158,7 +158,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(bytes(buf), m.levels()[1])
 
     def test_attach_refuses_what_is_not_a_tap(self):
-        m = audiometer.Meter(8)
+        m = audioanalysis.Meter(8)
         with self.assertRaises(TypeError):
             m.attach(object(), 48000)
         with self.assertRaises(TypeError):
@@ -166,18 +166,18 @@ class SurfaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.attach(audiopump.Tap(frames=64), 500)
         self.assertIsNone(m.stats()["source"])
-        self.assertFalse(hasattr(audiometer, "UAC"))
+        self.assertFalse(hasattr(audioanalysis, "UAC"))
 
     def test_deinit(self):
-        m = audiometer.Meter(8)
+        m = audioanalysis.Meter(8)
         m.deinit()
         with self.assertRaises(ValueError):
             m.levels()
 
     def test_db_byte(self):
-        self.assertEqual(audiometer.db_byte(1.0), 200)
-        self.assertEqual(audiometer.db_byte(0.5), 194)
-        self.assertEqual(audiometer.db_byte(1e-11), 0)
+        self.assertEqual(audioanalysis.db_byte(1.0), 200)
+        self.assertEqual(audioanalysis.db_byte(0.5), 194)
+        self.assertEqual(audioanalysis.db_byte(1e-11), 0)
 
 
 class TapTest(unittest.TestCase):
@@ -188,7 +188,7 @@ class TapTest(unittest.TestCase):
         self.now = [100.0]
 
     def meter(self, tap, bands):
-        m = audiometer.Meter(bands)
+        m = audioanalysis.Meter(bands)
         m._clock = lambda: self.now[0]
         m.attach(tap, RATE)
         return m
@@ -199,7 +199,7 @@ class TapTest(unittest.TestCase):
 
     def test_a_tap_reads_the_bytes_feed_does(self):
         pcm = stereo(coloured(-3.0, 1.0, seed=3))
-        fed = audiometer.Meter(24)
+        fed = audioanalysis.Meter(24)
         feed_all(fed, pcm)
         tap = audiopump.Tap(frames=RATE)
         tapped = self.meter(tap, 24)

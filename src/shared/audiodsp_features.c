@@ -1,4 +1,4 @@
-// audiofeatures' engine; audiodsp_features.h says what it does.
+// audioanalysis' engine; audiodsp_features.h says what it does.
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices
 

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiooscillator: the traits the parity gate cannot see.
+"""audiovoices: the traits the parity gate cannot see.
 
 `verify_dsp.py` pins what this node renders, byte for byte, on every
 interpreter. It would be just as green if the band-limiting had been left out
@@ -29,7 +29,7 @@ from array import array
 import numpy as np
 
 import audiocore
-import audiooscillator as ao
+import audiovoices as ao
 
 RATE = 48000
 

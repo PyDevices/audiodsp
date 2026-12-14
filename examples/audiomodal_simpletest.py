@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Strike a bank of resonators like a bell and save it as a WAV file.
 
-An audiomodal Bank rings at the frequencies you give it, each fading at its
+An audiovoices Bank rings at the frequencies you give it, each fading at its
 own rate. The program strikes it once with a single click and lets it ring
 into silence, writing the sound to a WAV file: a bell-like tone whose high
 partials die away before the low ones.
@@ -24,7 +24,7 @@ import array
 import struct
 
 import audiocore
-import audiomodal
+import audiovoices
 
 # Change these to match your setup.
 FILENAME = "bell.wav"
@@ -34,11 +34,11 @@ SECONDS = 3
 MODES = ((440, 2.5, 0.5), (1096, 1.5, 0.3), (1840, 0.8, 0.2), (2650, 0.4, 0.15))
 
 # A mono bank holding the modes.
-bank = audiomodal.Bank(modes=len(MODES), sample_rate=SAMPLE_RATE, channel_count=1)
+bank = audiovoices.Bank(modes=len(MODES), sample_rate=SAMPLE_RATE, channel_count=1)
 bank.set_modes(MODES)
 
 # The stick: one block of silence with a single click at its start.
-click = array.array("h", [0] * audiomodal.FRAMES)
+click = array.array("h", [0] * audiovoices.FRAMES)
 click[0] = 12000
 bank.play(audiocore.RawSample(click, sample_rate=SAMPLE_RATE))
 

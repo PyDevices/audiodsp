@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""What a block of audiosampler costs, by voice count and by what each voice does.
+"""What a block of audiovoices costs, by voice count and by what each voice does.
 
     sampler_cost.py [voices ...]
 
@@ -25,7 +25,7 @@ import sys
 from array import array
 
 import audiocore
-import audiosampler
+import audiovoices
 
 try:
     from time import ticks_diff, ticks_us
@@ -73,12 +73,12 @@ def tone():
 
 
 def cost(voices, case, data):
-    sampler = audiosampler.Sampler(voice_count=voices, channel_count=2,
+    sampler = audiovoices.Sampler(voice_count=voices, channel_count=2,
                                    sample_rate=RATE)
     for v in range(voices):
         sampler.voice[v].play(data, pitch=1.06, loop_start=0,
                               loop_end=LENGTH,
-                              loop_mode=audiosampler.LOOP_FOREVER,
+                              loop_mode=audiovoices.LOOP_FOREVER,
                               level=0.02, **CASES[case])
     for _ in range(4):
         audiocore.get_buffer(sampler)
@@ -103,7 +103,7 @@ def main():
         for case in ("plain", "filter", "full"):
             try:
                 row.append("%s %.0f" % (case, cost(voices, case, data)))
-            except TypeError:  # an audiosampler from before the filter
+            except TypeError:  # an audiovoices from before the filter
                 row.append("%s -" % case)
         print("%3d voices: %s us" % (voices, ", ".join(row)))
 

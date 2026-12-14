@@ -1,7 +1,7 @@
-// audioroute.MidSide -- MicroPython bindings over the runtime-neutral mid/side
+// audioutility.MidSide -- MicroPython bindings over the runtime-neutral mid/side
 // matrix in shared/audiodsp_midside.c.
 //
-// In `audioroute` rather than a module of its own because it is routing, not
+// In `audioutility` rather than a module of its own because it is routing, not
 // arithmetic on streams: it changes which signal reaches which channel, the
 // same job `Splitter` does across branches. See shared/audiodsp_midside.h for
 // why the palette could not already do it, and docs/dev/upstream-record.md for

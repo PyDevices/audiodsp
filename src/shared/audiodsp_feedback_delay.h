@@ -61,7 +61,7 @@
 
 #include "shared/audiodsp_level_ramp.h"
 
-//: Frames one output block carries. The same 256 audiodynamics and audiomath
+//: Frames one output block carries. The same 256 audiotone and audioutility
 //: use, so a chain built out of several of them moves in one block size.
 #define AUDIODSP_FEEDBACK_DELAY_FRAMES 256u
 
@@ -77,7 +77,7 @@ typedef enum {
     AUDIODSP_FEEDBACK_DELAY_OPT_CROSS_FEED,
     AUDIODSP_FEEDBACK_DELAY_OPT_LOOP_DRIVE,
     AUDIODSP_FEEDBACK_DELAY_OPT_INPUT_PAN,
-    // Appended, never inserted: `audioecho.py` maps option names to these
+    // Appended, never inserted: `audiospace.py` maps option names to these
     // numbers and the CPython binding range-checks against the last one, so
     // renumbering an existing option would silently change what an installed
     // wheel configures.
@@ -286,7 +286,7 @@ void audiodsp_feedback_delay_set_channel_count(
 void audiodsp_feedback_delay_state_init(audiodsp_feedback_delay_state_t *state,
     int16_t *line);
 
-// Clears the line and the filters. Unlike audiodynamics' reset this really
+// Clears the line and the filters. Unlike audiotone' reset this really
 // does drop everything: a delay's whole state is audible, and a chain that
 // restarts with the old repeats still in the line plays the previous take.
 void audiodsp_feedback_delay_reset(audiodsp_feedback_delay_state_t *state,
