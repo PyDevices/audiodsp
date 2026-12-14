@@ -1,3 +1,10 @@
+## v0.6.21rc2 (2026-12-14)
+
+- audiodsp: fifteen modules become five, and the old names are gone (#500)
+- natmod: audiomp3 and audiovorbis as native .mpy files (#499)
+- natmod: audiodsp's modules as native .mpy files for stock MicroPython (#498)
+- Roadmap: native modules for stock MicroPython, one audio surface (#497)
+
 ## v0.6.21rc1 (2026-12-09)
 
 
