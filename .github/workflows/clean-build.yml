@@ -437,10 +437,11 @@ jobs:
           UNIX=../micropython/ports/unix
           check="./.ci-venv/bin/python tests/natmod/verify_native.py --mpy-dir ../micropython
                  --built-in $UNIX/build-in/micropython --stock $UNIX/build-stock/micropython"
-          if $check --fault | tee /tmp/fault.txt; then
+          if $check --fault > /tmp/fault.txt; then
             echo "the planted fault passed, so this check proves nothing" >&2
             exit 1
           fi
+          cat /tmp/fault.txt
           grep -q "FAILED: freeverb_filter_probe.py differs (exit 0)" /tmp/fault.txt
           $check
       - name: Every chip's modules build
