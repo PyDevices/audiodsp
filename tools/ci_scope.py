@@ -51,6 +51,9 @@ RULES = (
     (".github/workflows/publish-release-packages.yml", ()),
     (".github/workflows/build-sdist.yml", ()),
     (".github/workflows/tag-release.yml", ()),
+    (".github/workflows/native-vorbis.yml", ()),
+    # clean-build.yml installs the native modules' compilers with this action.
+    (".github/actions/native-toolchain/**", ("build",)),
     # A type stub reaches the wheel, which carries it, and the test that holds
     # it to its module. That test compares every stub with the module built
     # into MicroPython, and the interpreter build is the only job that has one,

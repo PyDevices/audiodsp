@@ -40,7 +40,7 @@ ifneq ($(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_OMIT)),)
 $(error audiodsp: invalid AUDIODSP_LEAVE_OUT: $(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_OMIT)). Valid names: $(MPAUDIO_ALL_MODULES))
 endif
 ifneq ($(MPAUDIO_OMIT),)
-MPAUDIO_NAMED := $(filter-out $(MPAUDIO_OMIT),$(MPAUDIO_ALL_MODULES))
+MPAUDIO_NAMED := audiocore $(filter-out audiocore $(MPAUDIO_OMIT),$(MPAUDIO_ALL_MODULES))
 endif
 endif
 ifeq ($(MPAUDIO_NAMED),)
