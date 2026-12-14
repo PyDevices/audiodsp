@@ -48,10 +48,11 @@ python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-nat
 
 The synthesis and effects modules have run on an ESP32-S3 with stock MicroPython
 v1.29.0, and on Linux. Those and the two decoders, `audiomp3` and `audiovorbis`,
-have run on an ESP32-P4 with a v1.30 preview, not yet with the v1.29.0 download.
-The decoders haven't been tried on an ESP32-S3, nor the `rv32imc` build on any
-board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
-for it.
+have run on an ESP32-P4 with a v1.30 preview. The v1.29.0 downloads for the P4
+don't start on chip revision 3. The `rv32imc` build of `audiovorbis` has run on
+an ESP32-P4 too, not yet on a C3 or C6. Neither decoder has played a file on an
+ESP32-S3. An ESP32-S2 has no floating-point unit, so the `xtensawin` files
+aren't for it.
 
 On Debian and Ubuntu the RISC-V compiler is
 `apt install gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf`.
@@ -81,11 +82,12 @@ print(len(audiocore.get_buffer(synth)[1]))  # 512
 ## What to expect
 
 - **Memory.** On an ESP32 or an ESP32-S3 the code goes into the chip's executable
-  RAM. An S3 has about 200 KB of it free: `audiocore`, `synthio`, `audiomixer`
-  and several effects fit, but not every module at once (`audiovorbis` adds
-  30 KB of code and 45 KB of tables; `audiomp3` adds 23 KB of code and 14 KB of
-  tables, and both allocate their working state from MicroPython's heap). On an
-  ESP32-P4 the code goes into PSRAM, where there is plenty.
+  RAM. An S3 with stock v1.29.0 has about 150 KB of it free: `audiocore`,
+  `synthio`, `audiomixer` and several effects fit, but not every module at once
+  (`audiovorbis` adds 30 KB of code and 45 KB of tables; `audiomp3` adds 23 KB
+  of code and 14 KB of tables, and both allocate their working state from
+  MicroPython's heap). On an ESP32-P4 the code goes into PSRAM, where there is
+  plenty.
 - **Speed.** On an ESP32-S3, three `synthio` notes through a delay and a reverb
   take 23% of the time available at 22,050 Hz mono, and 71% at 44,100 Hz stereo.
   On an ESP32-P4 they take 12% and 31%, and decoding a 44,100 Hz stereo file

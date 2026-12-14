@@ -112,11 +112,14 @@ message(STATUS "audiodsp cmake check: CIRCUITPY_SYNTHIO_MAX_CHANNELS=${ceiling}"
 #    out. Set (configure again with -DAUDIODSP_MODULES=...), each module the
 #    build keeps has its sources, each one it leaves out has none and an
 #    AUDIODSP_WITHOUT_<NAME> definition, and audiocore is always kept.
-#    With -DAUDIODSP_LEAVE_OUT=..., exactly the modules it names are left out.
+#    With -DAUDIODSP_LEAVE_OUT=..., exactly the modules it names are left out,
+#    audiocore excepted.
 get_target_property(definitions usermod_mpaudio INTERFACE_COMPILE_DEFINITIONS)
 if(AUDIODSP_LEAVE_OUT)
-    if(NOT "${MPAUDIO_LEFT_OUT}" STREQUAL "${AUDIODSP_LEAVE_OUT}")
-        message(FATAL_ERROR "asked to leave out ${AUDIODSP_LEAVE_OUT}, left out '${MPAUDIO_LEFT_OUT}'")
+    set(expected ${AUDIODSP_LEAVE_OUT})
+    list(REMOVE_ITEM expected audiocore)
+    if(NOT "${MPAUDIO_LEFT_OUT}" STREQUAL "${expected}")
+        message(FATAL_ERROR "asked to leave out ${expected}, left out '${MPAUDIO_LEFT_OUT}'")
     endif()
 elseif(NOT AUDIODSP_MODULES AND MPAUDIO_LEFT_OUT)
     message(FATAL_ERROR "with AUDIODSP_MODULES unset, ${MPAUDIO_LEFT_OUT} were left out")
