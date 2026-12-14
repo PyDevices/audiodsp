@@ -5,11 +5,11 @@ audio pump holding up under live use such as a stompbox or a stage rig.
 
 ## On stock MicroPython
 
-- The effects, FM and sampler, MP3 and Vorbis modules as native modules for each
-  architecture, so stock MicroPython installs them with mip. OmniPython firmware
-  shares the pump's lock with them through a published function table.
-- Ogg Vorbis leaves the default firmware and installs as a native module, once
-  its tables are const. Code that decodes Vorbis installs that module first.
+- Ready-made native modules for each architecture, so stock MicroPython installs
+  them with mip instead of you building them. OmniPython firmware shares the
+  pump's lock with them through a published function table.
+- Ogg Vorbis leaves the default firmware and installs as a native module. Code
+  that decodes Vorbis installs that module first.
 
 ## One audio surface
 

@@ -36,6 +36,16 @@
 // clean and `nm` showing both symbols correctly emitted as PE weak
 // externals. unix is unaffected either way.
 //
+// Deviation from upstream, part 4: a native .mpy module frees with `m_free`.
+// `gc_free` isn't among the functions MicroPython hands a native module, and
+// the `m_free` it gives one takes a bare pointer, so part 1's reason is absent.
+//
+// Deviation from upstream, part 5: every block from the collected heap is
+// zeroed, in every build. `m_malloc_maybe` hands back a swept block with its
+// old contents, and the collector would take a stale address in it for a live
+// pointer and keep dead blocks. `AllocateBuffers` also frees through these
+// pointers when one of its own allocations fails, so they have to start NULL.
+//
 // SPDX-License-Identifier: MIT
 //
 // SPDX-FileCopyrightText: Copyright (c) 2013, 2014 Damien P. George
@@ -45,6 +55,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "audiomp3/mp3_alloc.h"
 #include "py/misc.h"
@@ -72,7 +83,11 @@ void *mp3_alloc(size_t sz) {
     if (p != NULL) {
         return p->mem_alloc_hot(sz);
     }
-    return m_malloc_maybe(sz);
+    void *ptr = m_malloc_maybe(sz);
+    if (ptr != NULL) {
+        memset(ptr, 0, sz);
+    }
+    return ptr;
 }
 
 void mp3_free(void *ptr) {
@@ -81,7 +96,9 @@ void mp3_free(void *ptr) {
         p->mem_free_hot(ptr);
         return;
     }
-    #if MICROPY_ENABLE_GC
+    #if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
+    m_free(ptr);
+    #elif MICROPY_ENABLE_GC
     gc_free(ptr);
     #else
     free(ptr);

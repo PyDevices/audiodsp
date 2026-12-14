@@ -33,6 +33,7 @@ import concurrent.futures
 import hashlib
 import importlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -72,6 +73,14 @@ CORE_ONLY = {
 }
 # Never part of a native module.
 LEFT_OUT = ("cpython/", "circuitpython/", "audiopump/", "mp_libc_shim.c", "mpaudio_modules.c")
+
+# Helix's MP3 decoder, fetched into .deps/mp3 by scripts/fetch_deps.sh.
+# buffers.c is compiled through src/audiomp3/mp3_buffers.c.
+MP3_SOURCES = (
+    "bitstream.c", "dct32.c", "dequant.c", "dqchan.c", "huffman.c",
+    "hufftabs.c", "imdct.c", "mp3dec.c", "mp3tabs.c", "polyphase.c",
+    "scalfact.c", "stproc.c", "subband.c", "trigtabs.c",
+)
 
 # mpy_ld links these itself, in code and in data.
 LINKED = {
@@ -184,15 +193,19 @@ def share_variables(text):
 class Toolchain:
     """The compiler, linker and flags for one architecture."""
 
-    def __init__(self, arch, mpy_dir, cross, work):
+    def __init__(self, arch, mpy_dir, cross, work, mp3_dir=None):
         prefix, flags, float_impl = ARCHS[arch]
-        self.arch, self.mpy_dir, self.work = LOADS_AS.get(arch, arch), mpy_dir, work
+        self.arch, self.mpy_dir, self.work, self.mp3_dir = LOADS_AS.get(arch, arch), mpy_dir, work, mp3_dir
         self.cross = cross if cross is not None else prefix
         self.flags = COMMON + flags
         self.includes = [
             f"-I{HERE}", f"-I{SRC}", f"-I{mpy_dir}", '-DMP_CONFIGFILE="natmod_config.h"',
             f"-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_{float_impl}",
             "-include", str(HERE / "natmod_prefix.h")]
+        if mp3_dir is not None:
+            self.includes += [f"-I{mp3_dir}"]
+            if arch != "x64":
+                self.includes += ["-DMP3DEC_GENERIC"]
         version = (ROOT / "VERSION").read_text().strip()
         revision = subprocess.run(
             ["git", "-C", str(ROOT), "describe", "--tags", "--match", "v[0-9]*", "--always",
@@ -265,7 +278,16 @@ class Pool:
         self.tools = tools
         files = [p for p in SRC.rglob("*.c") if not p.relative_to(SRC).as_posix().startswith(LEFT_OUT)]
         files += [HERE / "natmod_core.c", HERE / "natmod_shims.c"]
-        self.name = {p: p.relative_to(SRC if SRC in p.parents else HERE).as_posix() for p in files}
+        if tools.mp3_dir is not None:
+            files += [tools.mp3_dir / s for s in MP3_SOURCES]
+
+        def rel(p):
+            if SRC in p.parents:
+                return p.relative_to(SRC).as_posix()
+            if HERE in p.parents:
+                return p.relative_to(HERE).as_posix()
+            return f"mp3/{p.name}"
+        self.name = {p: rel(p) for p in files}
         self.text, self.defined, self.needed, self.failed = {}, {}, {}, {}
         with concurrent.futures.ThreadPoolExecutor() as ex:
             list(ex.map(self.add, files))
@@ -430,6 +452,10 @@ class Module:
         if libs:
             cmd += ["--start-group", *self.tools.libraries(), "--end-group"]
         run(cmd)
+        if gc:
+            # ld -r --gc-sections drops unused code, and leaves the names only
+            # that code asked for in the symbol table.
+            run([self.tools.tool("strip"), "--strip-unneeded", out])
         return out
 
     def build(self):
@@ -586,6 +612,19 @@ def static_qstrs(mpy_dir):
     return importlib.import_module("makeqstrdata").static_qstr_list
 
 
+def find_mp3(need_fetch):
+    """Where Adafruit_MP3's sources sit, fetching them if audiomp3 is asked for."""
+    for candidate in (ROOT / ".deps" / "mp3" / "src", ROOT.parent / "mp3" / "src"):
+        if (candidate / "mp3dec.c").is_file():
+            return candidate
+    if need_fetch and os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
+        run(["bash", ROOT / "scripts" / "fetch_deps.sh"])
+        candidate = ROOT / ".deps" / "mp3" / "src"
+        if (candidate / "mp3dec.c").is_file():
+            return candidate
+    return None
+
+
 def main():
     """Parse the command line and build each module named on it."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -598,7 +637,8 @@ def main():
     out = args.out.resolve() / args.arch
     work = out / "work"
     (work / "obj").mkdir(parents=True, exist_ok=True)
-    tools = Toolchain(args.arch, args.mpy_dir.resolve(), args.cross, work)
+    wanted = {m for spec in args.modules for m in (spec.partition("=")[2] or spec).split("+")}
+    tools = Toolchain(args.arch, args.mpy_dir.resolve(), args.cross, work, find_mp3("audiomp3" in wanted))
     pool = Pool(tools)
     (work / "failed.txt").write_text("\n\n".join(f"{n}: {e}" for n, e in sorted(pool.failed.items())))
     failed = 0

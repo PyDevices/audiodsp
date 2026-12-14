@@ -12,7 +12,8 @@ one without it that loads the `.mpy` files. Every line the two print has to
 match. Both interpreters need the same float type, which on unix is double.
 
 With `--fault`, one comb filter in the native `audiofreeverb` is a sample too
-long, and the check has to fail.
+long and the first decoded sample of each `audiomp3` and `audiovorbis` block is
+nudged by a bit, and the check has to fail.
 """
 
 import argparse
@@ -34,10 +35,11 @@ NATIVE = (
     "audiocore", "synthio", "audiomixer", "audiofilters", "audiodelays", "audiofreeverb", "audiospeed",
     "audiobiquad", "audioshaper", "audioladder", "audiodynamics", "audioecho", "audioverb", "audioconvolve",
     "audioroute", "audiomath", "audiosampler", "audiooscillator", "audiomodal", "audiofm",
+    "audiomp3", "audiovorbis",
 )
 NOT_NATIVE = re.compile(
     r'^\s*(?:(?:import|from)\b.*\b|MODULE = .*")'
-    r"(audiomp3|audiovorbis|audiofeatures|audiometer|audiopump|audiograph)\b", re.M)
+    r"(audiofeatures|audiometer|audiopump|audiograph)\b", re.M)
 
 
 def build(source, mpy_dir, out):
@@ -53,12 +55,25 @@ def with_fault(scratch):
     copy = scratch / "source"
     for folder in ("natmod", "src", "third_party"):
         shutil.copytree(ROOT / folder, copy / folder)
+    for item in ("DEPENDENCIES.lock", "patches", "scripts"):
+        os.symlink(ROOT / item, copy / item)
+    if (ROOT / ".deps").is_dir():
+        os.symlink(ROOT / ".deps", copy / ".deps")
     shutil.copy(ROOT / "VERSION", copy)
-    file = copy / "src" / "audiofreeverb" / "Freeverb.c"
-    text = file.read_text()
-    if text.count("= 1116;") != 1:
-        raise SystemExit("Freeverb.c has changed: the fault no longer fits")
-    file.write_text(text.replace("= 1116;", "= 1117;"))
+    faults = (
+        (copy / "src" / "audiofreeverb" / "Freeverb.c", "= 1116;", "= 1117;"),
+        (copy / "src" / "shared" / "audiodsp_vorbis.c",
+         "return got / (long)((size_t)v->channels * sizeof(int16_t));",
+         "pcm[0] ^= 1; return got / (long)((size_t)v->channels * sizeof(int16_t));"),
+        (copy / "src" / "audiomp3" / "MP3Decoder.c",
+         "self->samples_decoded += frame_buffer_size_bytes / sizeof(int16_t);",
+         "buffer[0] ^= 1; self->samples_decoded += frame_buffer_size_bytes / sizeof(int16_t);"),
+    )
+    for file, before, after in faults:
+        text = file.read_text()
+        if text.count(before) != 1:
+            raise SystemExit(f"{file.name} has changed: the fault no longer fits")
+        file.write_text(text.replace(before, after))
     return copy
 
 
@@ -66,7 +81,8 @@ def run(micropython, probe, native=None):
     """Run a probe and return its exit code, output and errors."""
     path = [ROOT, ROOT / "lib", ROOT / "tests" / "support", ROOT / "tests" / "vendor"]
     env = dict(os.environ, MICROPYPATH=":".join(str(p) for p in ([native] if native else []) + path))
-    got = subprocess.run([str(micropython), "-X", "heapsize=64M", str(probe)],
+    extra = ["--no-pump"] if probe.name == "vorbis_probe.py" else []
+    got = subprocess.run([str(micropython), "-X", "heapsize=64M", str(probe), *extra],
                          cwd=ROOT, env=env, capture_output=True, timeout=300)
     return got.returncode, got.stdout, got.stderr
 
@@ -113,6 +129,12 @@ def main():
         source = with_fault(scratch) if args.fault else ROOT
         native = build(source, args.mpy_dir.resolve(), scratch / "out")
         matched, skipped, failed = compare(args.built_in.resolve(), args.stock.resolve(), native)
+        if not args.fault:
+            gc_probe = ROOT / "tests" / "natmod" / "gc_decode_probe.py"
+            code, out, err = run(args.stock.resolve(), gc_probe, native)
+            if code != 0:
+                failed.append("%s failed (exit %d): %s" % (
+                    gc_probe.name, code, (out + err).decode()[-300:]))
     for line in skipped:
         print("skipped:", line)
     for line in failed:

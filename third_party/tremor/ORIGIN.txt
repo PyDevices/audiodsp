@@ -18,7 +18,11 @@ The files here are that commit's, with these changes:
   asked for megabytes and crashed even a desktop;
 - codebook.c, vorbis_book_unpack: a codebook whose dimensions and entries
   can't fit (libvorbis's own check), or with more than 256 dimensions, is
-  refused, since decoding puts a word per dimension on the stack.
+  refused, since decoding puts a word per dimension on the stack;
+- bitwise.c (mask), floor0.c (ADJUST_SQRT2), floor1.c (quant_look),
+  framing.c (crc_lookup) and mdct.c (bitrev): marked const, so every lookup
+  table lives in .rodata even when natmod/build.py compiles the decoder as a
+  native .mpy module.
 
 The example program and the autotools build are left out. Nothing in this directory is compiled on its
 own: src/shared/audiodsp_vorbis.c includes the .c files into one translation

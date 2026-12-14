@@ -190,8 +190,60 @@ int memcmp(const void *a, const void *b, size_t n) {
     return 0;
 }
 
+void *memchr(const void *s, int c, size_t n) {
+    const unsigned char *p = s;
+    unsigned char want = (unsigned char)c;
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] == want) {
+            return (void *)(p + i);
+        }
+    }
+    return NULL;
+}
+
 // Where the xtensa maths library reports an error. Nothing reads it.
 int natmod_errno;
 int *__errno(void) {
     return &natmod_errno;
+}
+
+// A native module can't read the interpreter's stack limit. mp_iternext checks
+// the stack before it calls a type's iternext, so an iterator that asks for its
+// own next item steps down the stack with a check at every step, and the
+// interpreter raises before any step passes the limit. STEP stays well inside
+// the margin a port keeps below that limit (1 KB on esp32).
+#define NATMOD_STACK_STEP (256)
+
+typedef struct {
+    mp_obj_base_t base;
+    uintptr_t start;
+    size_t bytes;
+} natmod_stack_walk_t;
+
+static mp_obj_t natmod_stack_walk_iternext(mp_obj_t self_in) {
+    natmod_stack_walk_t *self = MP_OBJ_TO_PTR(self_in);
+    volatile char step[NATMOD_STACK_STEP];
+    step[0] = 0;
+    if (self->start - (uintptr_t)&step[0] < self->bytes) {
+        mp_iternext(self_in);
+    }
+    return step[0] == 0 ? MP_OBJ_STOP_ITERATION : mp_const_none;
+}
+
+static MP_DEFINE_CONST_OBJ_TYPE(
+    natmod_stack_walk_type,
+    MP_QSTR_iterator,
+    MP_TYPE_FLAG_ITER_IS_ITERNEXT,
+    iter, natmod_stack_walk_iternext
+    );
+
+bool natmod_stack_has(size_t bytes) {
+    natmod_stack_walk_t walk = { { &natmod_stack_walk_type }, (uintptr_t)&walk, bytes };
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_iternext(MP_OBJ_FROM_PTR(&walk));
+        nlr_pop();
+        return true;
+    }
+    return false;
 }

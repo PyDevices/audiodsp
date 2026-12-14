@@ -442,7 +442,9 @@ jobs:
             exit 1
           fi
           cat /tmp/fault.txt
-          grep -q "FAILED: freeverb_filter_probe.py differs (exit 0)" /tmp/fault.txt
+          for probe in freeverb_filter_probe mp3_rewind_probe vorbis_probe; do
+            grep -q "FAILED: $probe.py differs (exit 0)" /tmp/fault.txt
+          done
           $check
       - name: Every chip's modules build
         working-directory: audiodsp
