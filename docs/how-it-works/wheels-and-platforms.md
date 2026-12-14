@@ -85,8 +85,10 @@ held to the oracle hash itself, the same one x86_64 is held to.
 - **win32** (32-bit Windows): every Windows target here is 64-bit, and
   nothing in this repository has been built or tested 32-bit. Also in the
   `skip` list.
-- **MicroPython `.mpy`**: the native modules are firmware. MicroPython and
-  CircuitPython build them from `src/` as a user module, so there is nothing
-  for mip to carry. The pure-Python tier publishes to mip as source, because
-  compiling it to `.mpy` would pin it to one bytecode version per MicroPython
-  release.
+- **MicroPython `.mpy` on mip**: MicroPython and CircuitPython firmware builds
+  the native modules from `src/` as a user module. They also build as native
+  `.mpy` files for a stock MicroPython, which you
+  [build and copy over yourself](../guides/install-on-stock-micropython.md);
+  mip doesn't carry those. The pure-Python tier publishes to mip as source,
+  because compiling it to `.mpy` would pin it to one bytecode version per
+  MicroPython release.

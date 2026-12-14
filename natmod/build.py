@@ -58,8 +58,10 @@ ARCHS = {
 }
 # For a chip with an FPU, such as the ESP32-P4. Stock MicroPython's native code
 # passes floats in integer registers, so that stays; the maths inside a module
-# uses the FPU.
-ARCHS["rv32imafc"] = (ARCHS["rv32imc"][0], ["-march=rv32imafc", *ARCHS["rv32imc"][1][1:]], "FLOAT")
+# uses the FPU. The firmware expects the fs registers to survive a call, but this
+# calling convention doesn't save them, so a module must leave them alone.
+ARCHS["rv32imafc"] = (ARCHS["rv32imc"][0], [
+    "-march=rv32imafc", *ARCHS["rv32imc"][1][1:], *(f"-ffixed-fs{n}" for n in range(12))], "FLOAT")
 # The name MicroPython's own tools and loader know an architecture by.
 LOADS_AS = {"rv32imafc": "rv32imc"}
 
@@ -493,6 +495,7 @@ class Module:
         whole = self.link([a, table], self.dir / "whole.o", "merge_again.ld", libs=False, gc=False)
 
         self.check_relocations(whole)
+        self.check_registers(whole)
 
         mpy = self.out / f"{self.name}.mpy"
         log = run([sys.executable, tools.mpy_dir / "tools/mpy_ld.py", "--arch", tools.arch, "--qstrs", qstrs,
@@ -530,6 +533,14 @@ class Module:
                     entry = relocations["sh_offset"] + i * relocations["sh_entsize"]
                     data[entry + 4:entry + 8] = info.to_bytes(4, "little")
         path.write_bytes(data)
+
+    def check_registers(self, path):
+        """Refuse RISC-V code that would change a float its caller is holding."""
+        if self.tools.arch != "rv32imc":
+            return
+        for line in run([self.tools.tool("objdump"), "-d", path]).splitlines():
+            if re.search(r"\bfs\d+\b", line):
+                raise BuildError(f"{self.name}: uses a float register that belongs to the caller: {line.strip()}")
 
     def fixups(self, a, b):
         """Compare the two links: where each stand-in sits, and what it stands for."""
