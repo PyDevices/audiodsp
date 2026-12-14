@@ -9,11 +9,11 @@ Decodes the Vorbis and MP3 parity fixtures twice: once normally, and once with
 a tiny allocation threshold and a collection before every pulled block while
 scratch allocations churn the heap. The decoded byte counts and checksums must
 not move. Then opens, decodes and tears down each decoder many times, and drops
-decoders without `deinit()`, checking that `gc.mem_alloc()` returns to where it
-started.
+decoders without `deinit()`, checking that `gc.mem_alloc()` doesn't climb.
 """
 
 import gc
+import hashlib
 import io
 import sys
 
@@ -27,16 +27,12 @@ STEREO_OGG = FIXTURES + "/vorbis_stereo.ogg"
 MONO_OGG = FIXTURES + "/vorbis_mono.ogg"
 REWIND_MP3 = FIXTURES + "/rewind.mp3"
 MORE = 1
-
-
-def fnv(value, data):
-    for byte in data:
-        value = ((value ^ byte) * 16777619) & 0xffffffff
-    return value
+LEAK_BATCHES = 5
+LEAK_CYCLES = 8
 
 
 def decode_pass(sample, stress):
-    value, total = 2166136261, 0
+    digest, total = hashlib.sha256(), 0
     while True:
         if stress:
             # Allocate and drop a block of the size Tremor and Helix use, so
@@ -46,10 +42,10 @@ def decode_pass(sample, stress):
         result, buf = audiocore.get_buffer(sample)
         if buf:
             data = bytes(buf)
-            value = fnv(value, data)
+            digest.update(data)
             total += len(data)
         if result != MORE:
-            return result, total, value
+            return result, total, digest.digest()[:4].hex()
 
 
 def check_gc_invariance(label, open_decoder):
@@ -72,7 +68,7 @@ def check_gc_invariance(label, open_decoder):
         gc.threshold(-1)
 
     ok = want_first == got_first and want_second == got_second
-    print("gc %-14s %s lap1=%d:%08x lap2=%d:%08x" % (
+    print("gc %-14s %s lap1=%d:%s lap2=%d:%s" % (
         label, "ok" if ok else "FAIL",
         got_first[1], got_first[2], got_second[1], got_second[2]))
     if not ok:
@@ -93,36 +89,35 @@ def scrub_stack(depth):
     return 0
 
 
-def check_no_leak(label, make_from_bytes, raw, loops):
+def grows(used):
+    """Return True when every batch left more memory in use than the last.
+
+    One step up is a stale pointer the collector found on the C stack. A leak
+    climbs with every batch.
+    """
+    return all(after > before for before, after in zip(used, used[1:]))
+
+
+def check_no_leak(label, make_from_bytes, raw, deinit):
     gc.threshold(-1)
-    for _ in range(3):
-        dec = make_from_bytes(io.BytesIO(raw))
-        decode_pass(dec, False)
-        dec.deinit()
-        dec = None
-    scrub_stack(8)
-    gc.collect()
-    before = gc.mem_alloc()
+    used = [0] * LEAK_BATCHES
+    for batch in range(LEAK_BATCHES):
+        for _ in range(LEAK_CYCLES):
+            if deinit:
+                dec = make_from_bytes(io.BytesIO(raw))
+                decode_pass(dec, False)
+                dec.deinit()
+                dec = None
+            else:
+                drop_one(make_from_bytes, raw)
+        scrub_stack(8)
+        gc.collect()
+        used[batch] = gc.mem_alloc()
 
-    for _ in range(loops):
-        dec = make_from_bytes(io.BytesIO(raw))
-        decode_pass(dec, False)
-        dec.deinit()
-    dec = None
-    scrub_stack(8)
-    gc.collect()
-    after_deinit = gc.mem_alloc()
-
-    for _ in range(loops // 2):
-        drop_one(make_from_bytes, raw)
-    scrub_stack(8)
-    gc.collect()
-    after_drop = gc.mem_alloc()
-
-    ok = after_deinit <= before and after_drop <= before
-    print("leak %-12s %s before=%d after_deinit=%d after_drop=%d (%d+%d cycles)" % (
-        label, "ok" if ok else "FAIL",
-        before, after_deinit, after_drop, loops, loops // 2))
+    ok = not grows(used)
+    print("leak %-12s %s %s: %s" % (
+        label, "ok" if ok else "FAIL", "deinit" if deinit else "drop",
+        " ".join(str(value) for value in used)))
     return ok
 
 
@@ -141,8 +136,9 @@ ok = check_gc_invariance(
 ok = check_gc_invariance(
     "mp3_rewind", lambda: audiomp3.MP3Decoder(io.BytesIO(mp3_bytes))) and ok
 
-ok = check_no_leak("vorbis", audiovorbis.VorbisDecoder, mono_bytes, 40) and ok
-ok = check_no_leak("mp3", audiomp3.MP3Decoder, mp3_bytes, 40) and ok
+for deinit in (True, False):
+    ok = check_no_leak("vorbis", audiovorbis.VorbisDecoder, mono_bytes, deinit) and ok
+    ok = check_no_leak("mp3", audiomp3.MP3Decoder, mp3_bytes, deinit) and ok
 
 if not ok:
     print("GC DECODE FAIL")

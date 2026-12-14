@@ -28,11 +28,11 @@ python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-nat
 | ESP32-C3, ESP32-C6 | `rv32imc` | `riscv64-unknown-elf-gcc` with picolibc |
 | Linux on x86-64 | `x64` | `gcc` |
 
-The synthesis and effects modules have run on an ESP32-S3 with stock MicroPython
-v1.29.0, and on Linux; `audiomp3` and `audiovorbis` have run on Linux and build
-for the boards, and haven't been tried on a board yet. The other board builds
-haven't been tried on a board either. An ESP32-S2 has no floating-point unit,
-so the `xtensawin` files aren't for it.
+The synthesis and effects modules have run on an ESP32-S3, an ESP32-P4 and
+Linux. `audiomp3` and `audiovorbis` have run on an ESP32-P4 and Linux, and
+haven't been tried on an ESP32-S3 yet. The `rv32imc` build hasn't been tried on
+a board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
+for it.
 
 On Debian and Ubuntu the RISC-V compiler is
 `apt install gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf`.
@@ -69,6 +69,8 @@ print(len(audiocore.get_buffer(synth)[1]))  # 512
   ESP32-P4 the code goes into PSRAM, where there is plenty.
 - **Speed.** On an ESP32-S3, three `synthio` notes through a delay and a reverb
   take 23% of the time available at 22,050 Hz mono, and 71% at 44,100 Hz stereo.
+  On an ESP32-P4 they take 12% and 31%, and decoding a 44,100 Hz stereo file
+  takes 7%, for Ogg Vorbis or MP3.
   An `rv32imc` build does its float maths in software, so don't use it on an
   ESP32-P4, which has a floating-point unit.
 - **What isn't there.** `audiofeatures`, `audiometer`, `audiograph` and
