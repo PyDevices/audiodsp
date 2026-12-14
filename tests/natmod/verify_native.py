@@ -11,6 +11,9 @@ each parity probe twice: on a unix MicroPython with audiodsp compiled in, and on
 one without it that loads the `.mpy` files. Every line the two print has to
 match. Both interpreters need the same float type, which on unix is double.
 
+Use `--without-vorbis` in place of `--stock` to compare decoded PCM with
+audiocore built in and only audiovorbis loaded from an .mpy file.
+
 With `--fault`, one comb filter in the native `audiofreeverb` is a sample too
 long and the first decoded sample of each `audiomp3` and `audiovorbis` block is
 nudged by a bit, and the check has to fail.
@@ -41,16 +44,16 @@ NOT_NATIVE = re.compile(
     r"(audioanalysis|audiopump|audiograph)\b", re.M)
 
 
-def build(source, mpy_dir, out, jobs):
-    """Build every native module from `source`, and return their folder."""
+def build(source, mpy_dir, out, jobs, modules):
+    """Build the selected native modules from `source` and return their folder."""
     subprocess.run(
         [sys.executable, str(source / "natmod" / "build.py"), "--mpy-dir", str(mpy_dir),
-         "--arch", "x64", "--out", str(out), "-j", str(jobs), *NATIVE], check=True, timeout=900)
+         "--arch", "x64", "--out", str(out), "-j", str(jobs), *modules], check=True, timeout=900)
     return out / "x64"
 
 
 def with_fault(scratch):
-    """Copy the sources and make one of the reverb's comb filters too long."""
+    """Copy the sources and plant the reverb and decoder faults."""
     copy = scratch / "source"
     for folder in ("natmod", "src", "third_party"):
         shutil.copytree(ROOT / folder, copy / folder)
@@ -115,22 +118,81 @@ def compare(built_in, stock, native, jobs):
     return matched, skipped, failed
 
 
+def compare_vorbis(built_in, without_vorbis, native, scratch):
+    """Compare PCM from built-in audiocore with either decoder."""
+    check = """
+import sys
+sys.path[:] = []
+import audiocore
+try:
+    import audiovorbis
+except ImportError:
+    pass
+else:
+    raise AssertionError("audiovorbis is already built in")
+"""
+    env = dict(os.environ, MICROPYPATH="")
+    subprocess.run([without_vorbis, "-c", check], env=env, check=True, timeout=10)
+
+    fixture = PROBES / "fixtures" / "vorbis_stereo.ogg"
+    probe = PROBES / "vorbis_decode.py"
+    renders = []
+    for interpreter, label, path in ((built_in, "built-in", ""), (without_vorbis, "native", str(native))):
+        pcm = scratch / f"{label}.raw"
+        result = subprocess.run([interpreter, probe, fixture, pcm], env=dict(env, MICROPYPATH=path),
+                                capture_output=True, timeout=30)
+        if result.returncode:
+            print(f"FAILED: {label} Vorbis decode: {(result.stdout + result.stderr).decode().strip()}")
+            return 1
+        renders.append((result.stdout.strip(), pcm.read_bytes()))
+
+    (want_info, want_pcm), (got_info, got_pcm) = renders
+    if not want_pcm or want_info != got_info or want_pcm != got_pcm:
+        first = next((i for i, (want, got) in enumerate(zip(want_pcm, got_pcm)) if want != got),
+                     min(len(want_pcm), len(got_pcm)))
+        print(f"FAILED: native Vorbis PCM differs at byte {first} "
+              f"(built-in {len(want_pcm)} bytes, native {len(got_pcm)} bytes; {want_info!r} vs {got_info!r})")
+        return 1
+    print(f"Native Vorbis with built-in audiocore matches: {len(got_pcm)} PCM bytes "
+          f"(rate, channels, frames: {got_info.decode()})")
+    return 0
+
+
 def main():
     """Parse the command line, build, and compare."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--mpy-dir", type=Path, required=True, help="the MicroPython checkout both were built from")
+    parser.add_argument("--mpy-dir", type=Path, help="the MicroPython checkout both were built from")
     parser.add_argument("--built-in", type=Path, required=True, help="a unix MicroPython with audiodsp compiled in")
-    parser.add_argument("--stock", type=Path, required=True, help="a unix MicroPython without audiodsp")
+    runtime = parser.add_mutually_exclusive_group(required=True)
+    runtime.add_argument("--stock", type=Path, help="a unix MicroPython without audiodsp")
+    runtime.add_argument("--without-vorbis", type=Path, help="a unix MicroPython with audiodsp except audiovorbis")
+    parser.add_argument("--native-vorbis", type=Path, help="a prebuilt audiovorbis.mpy for --without-vorbis")
     parser.add_argument("--fault", action="store_true", help="plant a fault, which has to be caught")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
                         help="number of compiler jobs and probe pairs to run concurrently")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.native_vorbis:
+        if not args.without_vorbis or args.fault:
+            parser.error("--native-vorbis requires --without-vorbis and a file that already contains any planted fault")
+    elif not args.mpy_dir:
+        parser.error("--mpy-dir is required when building native modules")
     with tempfile.TemporaryDirectory() as scratch:
         scratch = Path(scratch)
+        if args.without_vorbis:
+            native = scratch / "vorbis"
+            native.mkdir()
+            if args.native_vorbis:
+                mpy = args.native_vorbis
+            else:
+                source = with_fault(scratch) if args.fault else ROOT
+                mpy = build(source, args.mpy_dir.resolve(), scratch / "out", args.jobs,
+                            ("audiovorbis",)) / "audiovorbis.mpy"
+            shutil.copyfile(mpy, native / "audiovorbis.mpy")
+            return compare_vorbis(args.built_in.resolve(), args.without_vorbis.resolve(), native, scratch)
         source = with_fault(scratch) if args.fault else ROOT
-        native = build(source, args.mpy_dir.resolve(), scratch / "out", args.jobs)
+        native = build(source, args.mpy_dir.resolve(), scratch / "out", args.jobs, NATIVE)
         matched, skipped, failed = compare(args.built_in.resolve(), args.stock.resolve(), native, args.jobs)
         if not args.fault:
             gc_probe = ROOT / "tests" / "natmod" / "gc_decode_probe.py"

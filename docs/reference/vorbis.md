@@ -15,6 +15,13 @@ print(song.sample_rate, song.channel_count)       # from the file
 mixer.voice[0].play(song, loop=True)
 ```
 
+## Install on OmniPython firmware
+
+When the audiodsp release carries the ready-made decoder and the OmniPython
+index lists it, run `mip.install("audiovorbis")` after `import omip as mip`.
+You need `audiocore`. See [the install guide](../guides/install-on-stock-micropython.md#install-the-ready-made-vorbis-decoder)
+for the supported architectures and manual installation.
+
 ## What it has, and how it differs from `MP3Decoder`
 
 The constructor takes a file or a path and an optional buffer, and the object

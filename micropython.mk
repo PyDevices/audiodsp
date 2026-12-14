@@ -11,6 +11,9 @@
 # named module brings the ones it needs, audiocore always comes, and the rest
 # aren't compiled, so importing one raises ImportError. micropython.cmake reads
 # the same variable and keeps the same table; change both together.
+#
+# AUDIODSP_LEAVE_OUT is the other way round: every module but the ones it names
+# and that no other module needs. AUDIODSP_MODULES wins when both are set.
 MPAUDIO_ALL_MODULES := audioanalysis audiocore audiodelays audiofilters \
     audiofreeverb audiograph audiomixer audiomp3 audiopump audiospace audiospeed \
     audiotone audioutility audiovoices audiovorbis synthio
@@ -31,6 +34,15 @@ MPAUDIO_FOLDERS_audiovoices := audiosampler audiooscillator audiomodal audiofm
 MPAUDIO_FOLDERS_audioanalysis := audiofeatures audiometer
 MPAUDIO_COMMA := ,
 MPAUDIO_NAMED := $(strip $(subst $(MPAUDIO_COMMA), ,$(AUDIODSP_MODULES)))
+ifeq ($(MPAUDIO_NAMED),)
+MPAUDIO_OMIT := $(strip $(subst $(MPAUDIO_COMMA), ,$(AUDIODSP_LEAVE_OUT)))
+ifneq ($(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_OMIT)),)
+$(error audiodsp: invalid AUDIODSP_LEAVE_OUT: $(filter-out $(MPAUDIO_ALL_MODULES),$(MPAUDIO_OMIT)). Valid names: $(MPAUDIO_ALL_MODULES))
+endif
+ifneq ($(MPAUDIO_OMIT),)
+MPAUDIO_NAMED := $(filter-out $(MPAUDIO_OMIT),$(MPAUDIO_ALL_MODULES))
+endif
+endif
 ifeq ($(MPAUDIO_NAMED),)
 MPAUDIO_MODULES := $(MPAUDIO_ALL_MODULES)
 else

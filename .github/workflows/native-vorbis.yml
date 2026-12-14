@@ -1,0 +1,119 @@
+name: Native audiovorbis
+
+on:
+  pull_request:
+    paths:
+      - 'natmod/**'
+      - 'src/audiovorbis/**'
+      - 'src/shared/audiodsp_vorbis*'
+      - 'src/shared/audiodsp_tremor*'
+      - 'third_party/tremor/**'
+      - 'tests/natmod/test_package_json.py'
+      - '.github/actions/native-toolchain/**'
+      - '.github/workflows/native-vorbis.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release-ref:
+        description: Exact tag whose release gets the files (empty builds only)
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: ${{ github.event.release.tag_name || inputs.release-ref || github.sha }}
+  SPEC: natmod/audiovorbis/package.json
+  PYTHONHASHSEED: '0'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      archs: ${{ steps.spec.outputs.archs }}
+      micropython: ${{ steps.spec.outputs.micropython }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+      - id: spec
+        run: |
+          python3 tests/natmod/test_package_json.py
+          echo "archs=$(jq -c '.native_release.archs' "$SPEC")" >> "$GITHUB_OUTPUT"
+          echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.plan.outputs.archs) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+      - uses: actions/checkout@v7
+        with:
+          repository: micropython/micropython
+          ref: ${{ needs.plan.outputs.micropython }}
+          path: micropython
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pyelftools ar
+      - uses: ./.github/actions/native-toolchain
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build and check the release file
+        env:
+          ARCH: ${{ matrix.arch }}
+          PYTHONPATH: micropython/tools
+        run: |
+          python natmod/build.py --mpy-dir micropython --arch "$ARCH" --out build-natmod -j 4 audiovorbis
+          python - "$ARCH" "$SPEC" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          import mpy_ld
+
+          arch, spec = sys.argv[1:]
+          native = json.loads(Path(spec).read_text())["native_release"]
+          data = (Path("build-natmod") / arch / native["module"]).read_bytes()
+          major, minor = map(int, native["mpy"].split("."))
+          expected = bytes((ord("M"), major, mpy_ld.ARCH_DATA[arch].mpy_feature | minor))
+          if data[:3] != expected:
+              sys.exit(f"{arch}: header {data[:3].hex()} does not match {expected.hex()}")
+          asset = Path("dist") / native["asset"].format(arch=arch)
+          asset.parent.mkdir()
+          asset.write_bytes(data)
+          print(f"{asset}: {len(data)} bytes")
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: audiovorbis-${{ matrix.arch }}
+          path: dist/*.mpy
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release-ref != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: audiovorbis-*
+          merge-multiple: true
+          path: dist
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
+        run: gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- "$TAG" dist/*.mpy

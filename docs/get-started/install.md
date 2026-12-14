@@ -96,6 +96,16 @@ On a CMake port a board can set it in its own `.cmake` file instead, with
 compiled, so importing it raises `ImportError`. Leave the variable unset and
 every module is built.
 
+To drop one or two modules and keep the rest, name them in
+`AUDIODSP_LEAVE_OUT` instead:
+
+```sh
+make AUDIODSP_LEAVE_OUT="audiovorbis"        # unix, windows
+cmake -DAUDIODSP_LEAVE_OUT="audiovorbis" ...  # esp32, rp2
+```
+
+On every port it can also be an environment variable. A module that another
+one needs stays in, and `AUDIODSP_MODULES` wins when you set both.
 
 **Older than 1.29?** Manifests there have no `c_module()`, so do not include
 this one; use `USER_C_MODULES`. On esp32 and rp2 point it at this checkout;

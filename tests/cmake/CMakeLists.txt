@@ -76,7 +76,7 @@ message(STATUS "audiodsp cmake check: usermod_mpaudio is linked into usermod")
 #    cheap place to catch it.
 get_target_property(sources usermod_mpaudio INTERFACE_SOURCES)
 list(LENGTH sources source_count)
-if(NOT AUDIODSP_MODULES AND source_count LESS 50)
+if(NOT AUDIODSP_MODULES AND NOT AUDIODSP_LEAVE_OUT AND source_count LESS 50)
     message(FATAL_ERROR
         "usermod_mpaudio carries only ${source_count} sources, which cannot be right")
 endif()
@@ -112,8 +112,13 @@ message(STATUS "audiodsp cmake check: CIRCUITPY_SYNTHIO_MAX_CHANNELS=${ceiling}"
 #    out. Set (configure again with -DAUDIODSP_MODULES=...), each module the
 #    build keeps has its sources, each one it leaves out has none and an
 #    AUDIODSP_WITHOUT_<NAME> definition, and audiocore is always kept.
+#    With -DAUDIODSP_LEAVE_OUT=..., exactly the modules it names are left out.
 get_target_property(definitions usermod_mpaudio INTERFACE_COMPILE_DEFINITIONS)
-if(NOT AUDIODSP_MODULES AND MPAUDIO_LEFT_OUT)
+if(AUDIODSP_LEAVE_OUT)
+    if(NOT "${MPAUDIO_LEFT_OUT}" STREQUAL "${AUDIODSP_LEAVE_OUT}")
+        message(FATAL_ERROR "asked to leave out ${AUDIODSP_LEAVE_OUT}, left out '${MPAUDIO_LEFT_OUT}'")
+    endif()
+elseif(NOT AUDIODSP_MODULES AND MPAUDIO_LEFT_OUT)
     message(FATAL_ERROR "with AUDIODSP_MODULES unset, ${MPAUDIO_LEFT_OUT} were left out")
 endif()
 if(NOT "audiocore" IN_LIST MPAUDIO_MODULES)

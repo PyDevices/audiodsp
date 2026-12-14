@@ -5,7 +5,25 @@ micropython.org, without building a firmware. Each module is a native `.mpy`
 file you copy to the board, and it plays the same samples as the one compiled
 into a firmware.
 
-There are no ready-made files yet, so you build them once on a computer.
+## Install the ready-made Vorbis decoder
+
+Once an audiodsp release includes the native files and the OmniPython index
+lists it, you can install the decoder from your OmniPython firmware:
+
+```python
+import omip as mip
+
+mip.install("audiovorbis")
+import audiovorbis
+```
+
+You need `audiocore` in your firmware or installed separately. On stock
+MicroPython, you can also download the file for your architecture from the
+[audiodsp release](https://github.com/PyDevices/audiodsp/releases) and copy it to
+`/lib/audiovorbis.mpy`. The ready-made files target MicroPython v1.29.0 on
+`x64`, `xtensawin` and `rv32imc` (also used on ESP32-P4).
+
+Build the other modules on a computer.
 
 ## Build the modules
 
@@ -72,8 +90,9 @@ print(len(audiocore.get_buffer(synth)[1]))  # 512
   take 23% of the time available at 22,050 Hz mono, and 71% at 44,100 Hz stereo.
   On an ESP32-P4 they take 12% and 31%, and decoding a 44,100 Hz stereo file
   takes 7%, for Ogg Vorbis or MP3.
-  An `rv32imc` build does its float maths in software, so don't use it on an
-  ESP32-P4, which has a floating-point unit.
+  Build for an ESP32-P4 with `rv32imafc`, which uses its floating-point unit:
+  an `rv32imc` build does its float maths in software. The ready-made Vorbis
+  decoder is `rv32imc` and loses almost nothing by it, as it decodes in integers.
 - **What isn't there.** `audioanalysis`, `audiograph` and
   `audiopump` aren't built this way. Without the pump, your program feeds
   the sound out itself, with `audiocore.get_buffer()` and `machine.I2S`.
