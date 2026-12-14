@@ -1,0 +1,76 @@
+# Use audiodsp on stock MicroPython
+
+You can add audiodsp to the MicroPython firmware you download from
+micropython.org, without building a firmware. Each module is a native `.mpy`
+file you copy to the board, and it plays the same samples as the one compiled
+into a firmware.
+
+There are no ready-made files yet, so you build them once on a computer.
+
+## Build the modules
+
+You need a checkout of the MicroPython release your board runs, 1.29 or later,
+the compiler for your board's chip, and two Python packages:
+
+```sh
+git clone https://github.com/PyDevices/audiodsp
+git clone --depth 1 --branch v1.29.0 https://github.com/micropython/micropython
+python -m pip install pyelftools ar
+cd audiodsp
+python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-natmod \
+    audiocore synthio audiomixer audioecho audioverb
+```
+
+| Your board | `--arch` | Compiler |
+|---|---|---|
+| ESP32-S3, ESP32 | `xtensawin` | `xtensa-esp32-elf-gcc`, which comes with ESP-IDF |
+| ESP32-P4 | `rv32imafc` | `riscv64-unknown-elf-gcc` with picolibc |
+| ESP32-C3, ESP32-C6 | `rv32imc` | `riscv64-unknown-elf-gcc` with picolibc |
+| Linux on x86-64 | `x64` | `gcc` |
+
+These have run on an ESP32-S3 with stock MicroPython v1.29.0, on an ESP32-P4 with
+OmniPython's firmware, and on Linux. The others build, and haven't been tried on
+a board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
+for it.
+
+On Debian and Ubuntu the RISC-V compiler is
+`apt install gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf`.
+
+`audiocore` always goes on the board: the others find it when you import them.
+`name=a+b` puts the classes of several modules in one file, so
+`space=audioecho+audioverb` makes a `space.mpy`.
+
+## Put them on the board
+
+```sh
+mpremote mkdir :lib
+mpremote cp build-natmod/xtensawin/*.mpy :lib/
+```
+
+Then import them as you would anywhere else:
+
+```python
+import audiocore
+import synthio
+
+synth = synthio.Synthesizer(sample_rate=22050)
+synth.press(69)
+print(len(audiocore.get_buffer(synth)[1]))  # 512
+```
+
+## What to expect
+
+- **Memory.** On an ESP32 or an ESP32-S3 the code goes into the chip's executable
+  RAM. An S3 has about 200 KB of it free: `audiocore`, `synthio`, `audiomixer`
+  and several effects fit, but not every module at once. On an ESP32-P4 the code
+  goes into PSRAM, where there is plenty.
+- **Speed.** On an ESP32-S3, three `synthio` notes through a delay and a reverb
+  take 23% of the time available at 22,050 Hz mono, and 71% at 44,100 Hz stereo.
+  An ESP32-P4 takes 12% and 32%. An `rv32imc` build does its float maths in
+  software, about ten times slower, so don't use it on a P4.
+- **What isn't there.** `audiomp3`, `audiovorbis`, `audiofeatures`,
+  `audiometer`, `audiograph` and `audiopump` aren't built this way. Without the
+  pump, your program feeds the sound out itself, with `audiocore.get_buffer()`
+  and `machine.I2S`.
+
+[Install](../get-started/install.md) has the other ways to get audiodsp.

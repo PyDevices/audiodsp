@@ -399,6 +399,63 @@ jobs:
           echo "checkout $want, firmware $got"
           [ "$got" = "$want" ]
 
+  # The same modules as native .mpy files on a MicroPython without audiodsp:
+  # every probe has to print what it prints with them compiled in. The planted
+  # fault runs too, and must FAIL. Then every chip's files are built; those need
+  # a board to run.
+  native-modules:
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    name: native modules on stock MicroPython
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: audiodsp
+      - name: Fetch pinned dependencies
+        working-directory: audiodsp
+        run: ./scripts/fetch_deps.sh
+      - name: Check out upstream MicroPython v1.29.0
+        uses: actions/checkout@v7
+        with:
+          repository: micropython/micropython
+          ref: v1.29.0
+          path: micropython
+      - name: Build MicroPython with audiodsp and without
+        run: |
+          make -C micropython/mpy-cross -j4
+          make -C micropython/ports/unix submodules
+          make -C micropython/ports/unix -j4 BUILD=build-stock
+          USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j4 \
+            BUILD=build-in FROZEN_MANIFEST=$GITHUB_WORKSPACE/audiodsp/manifest.py
+      - name: The native modules play the same samples, and the check can fail
+        working-directory: audiodsp
+        run: |
+          python3 -m venv .ci-venv
+          ./.ci-venv/bin/python -m pip install -q pyelftools ar
+          UNIX=../micropython/ports/unix
+          check="./.ci-venv/bin/python tests/natmod/verify_native.py --mpy-dir ../micropython
+                 --built-in $UNIX/build-in/micropython --stock $UNIX/build-stock/micropython"
+          if $check --fault | tee /tmp/fault.txt; then
+            echo "the planted fault passed, so this check proves nothing" >&2
+            exit 1
+          fi
+          grep -q "FAILED: freeverb_filter_probe.py differs (exit 0)" /tmp/fault.txt
+          $check
+      - name: Every chip's modules build
+        working-directory: audiodsp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf > /dev/null
+          curl -fsSL https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20251107/xtensa-esp-elf-14.2.0_20251107-x86_64-linux-gnu.tar.xz \
+            | tar -xJ -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xtensa-esp-elf/bin:$PATH"
+          modules=$(./.ci-venv/bin/python -c "import sys; sys.path.insert(0, 'tests/natmod'); import verify_native; print(*verify_native.NATIVE)")
+          for arch in xtensawin rv32imc rv32imafc; do
+            ./.ci-venv/bin/python natmod/build.py --mpy-dir ../micropython --arch $arch --out build-natmod $modules
+          done
+
   # Scenario S2: the *CMake* half of the standalone contract. Until this job
   # existed nothing in CI ran CMake at all - clean-build built through
   # micropython.mk only - so an edit to micropython.cmake, or to the README's

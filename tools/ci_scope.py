@@ -81,6 +81,9 @@ RULES = (
     ("tests/parity/**", ("lint", "unit", "build")),
     ("tests/data/**", ("lint", "unit", "build")),
     ("tests/cmake/**", ("build",)),
+    # The native modules are built and compared in clean-build.yml alone.
+    ("natmod/**", ("lint", "build")),
+    ("tests/natmod/**", ("lint", "build")),
     ("tests/test_*.py", ("lint", "unit")),
     ("tests/support/**", ("lint", "unit")),
     # This tool and its own test.
