@@ -1,4 +1,4 @@
-// audioroute.Port bindings for CircuitPython.
+// audioutility.Port bindings for CircuitPython.
 //
 // The MicroPython twin is audiodsp's src/audioroute/Port.c. Same class, same
 // methods, same argument checks, in the same order -- deliberately, because

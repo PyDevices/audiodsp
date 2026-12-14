@@ -12,7 +12,7 @@ here, and a click or a lost note there plays cleanly here. If your program also
 has to run on a stock CircuitPython board, the **On CircuitPython** line under
 each entry says what to avoid.
 
-The modules CircuitPython doesn't have at all, such as `audiobiquad` and
+The modules CircuitPython doesn't have at all, such as `audiotone` and
 `audiopump`, are listed in [The modules](../reference/modules.md). The
 measurements behind every entry here, and how the port is kept in step with
 upstream, are contributor material:
@@ -106,7 +106,7 @@ that stops the audio and everything waiting on it. Here each one returns.
   next pull. A looping source that comes back empty straight after a reset has
   nothing at all, so they let it go (`playing` goes false).
 - **A looped `Echo` on a source that has ended.** For example, an
-  `audioroute.Port` pointed at a finished sound. `Echo` lets the source go and
+  `audioutility.Port` pointed at a finished sound. `Echo` lets the source go and
   rings out what its delay line holds.
 - **A looping sample shorter than one 32-bit word in a `Mixer`.** A one-frame
   mono `RawSample` played with `loop=True` measures zero words, so
@@ -192,7 +192,7 @@ Here a low-pass settles at exact zero at 400 Hz and above, and within a few
 counts of it at 100 Hz and 40 Hz, which you can't hear.
 
 For a filter whose tail must reach exact zero at any frequency, use
-`audiobiquad`, which keeps its state in floating point. Above a few hundred
+`audiotone.Biquad`, which keeps its state in floating point. Above a few hundred
 hertz the two differ by a few LSB, so a sketch ported from CircuitPython can
 keep its `audiofilters.Filter`.
 
@@ -207,7 +207,7 @@ same.
 - **`audiofilters.Phaser`'s tail settles on a constant**, not zero: −8 at
   48 kHz, −9 at 44.1 kHz stereo, −5 at 22.05 kHz. The value depends on the
   rate and channel count. If you need a tail that reaches zero, build the
-  phaser from `audiobiquad.AllPass`.
+  phaser from `audiotone.AllPass`.
 - **`audiofilters.Distortion` ignores `drive` in `OVERDRIVE` mode.** The curve
   is fixed; `CLIP` and `WAVESHAPE` use `drive`. To drive the overdrive harder,
   raise `pre_gain`.

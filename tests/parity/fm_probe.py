@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Deterministic audiofm PCM and bank bytes, for every interpreter to agree on.
+"""Deterministic audiovoices PCM and bank bytes, for every interpreter to agree on.
 
-    fm_probe.py audiofm
+    fm_probe.py audiovoices
 
-`audiofm` is audiodsp's own module, so there is no oracle: what the gate pins
+`audiovoices` is audiodsp's own module, so there is no oracle: what the gate pins
 is that every interpreter renders it identically. The kernel is fixed point
 throughout, and the bindings hand it only integers (the pitch bend is turned
 into whole 14-bit steps before it reaches the kernel), so the output has no
@@ -27,7 +27,7 @@ import sys
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiofm"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiovoices"
 fm = __import__(MODULE)
 
 RATE = 32000

@@ -63,7 +63,7 @@ exception in [the upstream record](upstream-record.md). The scripts' zero-argume
 defaults don't point at any directory, so pass `--micropython` and
 `--circuitpython`, or set `CP_DIR`, `MP_UNIX` or `ULAB_DIR`.
 
-The nine modules that are ours have no oracle
+Audiodsp’s own modules have no external oracle
 ([the standard](../how-it-works/correctness-standard.md)). They are held to two things: every
 target renders them identically, and their numeric traits hold.
 

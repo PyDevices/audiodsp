@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioverb.Tank: the surface the parity gate cannot check.
+"""audiospace.Tank: the surface the parity gate cannot check.
 
 What the tank *renders* is pinned across every interpreter by
 tests/parity/tank_probe.py through verify_dsp.py. What is left for here is
@@ -16,7 +16,7 @@ import unittest
 from array import array
 
 import audiocore
-import audioverb
+import audiospace
 
 SAMPLE_RATE = 8000
 
@@ -49,7 +49,7 @@ class TankSurface(unittest.TestCase):
     def test_mix_zero_is_a_wire(self):
         """The whole network runs and the output is the input, sample for
         sample -- which is what makes `mix` safe to automate down to nothing."""
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
                               mix=0.0, decay=0.9, mod_rate_hz=1.1,
                               mod_depth_ms=0.3)
         node.play(source(burst=3000))
@@ -61,7 +61,7 @@ class TankSurface(unittest.TestCase):
         """Every line write is a magnitude truncation, so a loop under unity
         gain strictly loses magnitude every pass. A rounding quantiser leaves
         the network humming at one LSB for as long as it is pulled."""
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
                               mix=2.0, decay=0.4)
         node.play(source(frames=60000, burst=160))
         silent = None
@@ -76,7 +76,7 @@ class TankSurface(unittest.TestCase):
             self.assertFalse(any(bytes(audiocore.get_buffer(node)[1])))
 
     def test_reverberates_and_decays(self):
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
                               mix=2.0, decay=0.6)
         node.play(source())
         peaks = [max(abs(value) for value in samples(
@@ -94,10 +94,10 @@ class TankSurface(unittest.TestCase):
                     return index // 2
             return None
 
-        plain = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=60.0,
+        plain = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=60.0,
                                mix=2.0, decay=0.3)
         plain.play(source())
-        delayed = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=60.0,
+        delayed = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=60.0,
                                  mix=2.0, decay=0.3, predelay_ms=20.0)
         delayed.play(source())
         self.assertEqual(onset(delayed) - onset(plain),
@@ -106,18 +106,18 @@ class TankSurface(unittest.TestCase):
     def test_python_supplied_topology_renders(self):
         delays = [16, 12, 40, 28, 70, 460, 190, 380, 95, 430, 275, 330]
         taps = [0, 9, 27, 0.6, 0, 5, 200, -0.6, 1, 5, 36, 0.6, 1, 11, 12, -0.6]
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0,
                               delays=delays, taps=taps, mix=2.0, decay=0.6)
         node.play(source())
         custom = render(node, 6)
-        stock = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0,
+        stock = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0,
                                mix=2.0, decay=0.6)
         stock.play(source())
         self.assertNotEqual(custom, render(stock, 6))
         self.assertTrue(any(custom))
 
     def test_set_changes_the_render_without_emptying_the_lines(self):
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
                               mix=2.0, decay=0.75)
         node.play(source())
         before = render(node, 3)
@@ -130,64 +130,64 @@ class TankSurface(unittest.TestCase):
                          "clear() left something in the lines")
 
     def test_starved_gives_silence_not_a_short_block(self):
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0)
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0)
         for _ in range(3):
             result, data = audiocore.get_buffer(node)
             data = bytes(data)
             self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
-            self.assertEqual(len(data), audioverb.FRAMES * 4)
+            self.assertEqual(len(data), audiospace.FRAMES * 4)
             self.assertFalse(any(data))
 
     def test_mono(self):
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=20.0,
                               channel_count=1, mix=2.0, decay=0.6)
         node.play(source(channels=1))
         data = render(node, 4)
-        self.assertEqual(len(data), 4 * audioverb.FRAMES * 2)
+        self.assertEqual(len(data), 4 * audiospace.FRAMES * 2)
         self.assertTrue(any(data))
 
 
 class TankArguments(unittest.TestCase):
     def test_delays_must_be_twelve(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, delays=[100] * 11)
+            audiospace.Tank(sample_rate=SAMPLE_RATE, delays=[100] * 11)
 
     def test_every_line_needs_room_for_the_interpolator(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, delays=[3] * 12)
+            audiospace.Tank(sample_rate=SAMPLE_RATE, delays=[3] * 12)
 
     def test_taps_come_in_fours(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, taps=[0, 5, 10])
+            audiospace.Tank(sample_rate=SAMPLE_RATE, taps=[0, 5, 10])
 
     def test_a_tap_cannot_name_a_line_that_does_not_exist(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, taps=[0, 99, 10, 0.5])
+            audiospace.Tank(sample_rate=SAMPLE_RATE, taps=[0, 99, 10, 0.5])
 
     def test_a_tap_cannot_name_a_third_channel(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, taps=[2, 5, 10, 0.5])
+            audiospace.Tank(sample_rate=SAMPLE_RATE, taps=[2, 5, 10, 0.5])
 
     def test_a_tap_cannot_reach_past_its_line(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, taps=[0, 5, 10 ** 9, 0.5])
+            audiospace.Tank(sample_rate=SAMPLE_RATE, taps=[0, 5, 10 ** 9, 0.5])
 
     def test_channel_count(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, channel_count=3)
+            audiospace.Tank(sample_rate=SAMPLE_RATE, channel_count=3)
 
     def test_negative_predelay(self):
         with self.assertRaises(ValueError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=-1.0)
+            audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=-1.0)
 
     def test_unknown_option(self):
         with self.assertRaises(TypeError):
-            audioverb.Tank(sample_rate=SAMPLE_RATE, roomsize=0.5)
+            audiospace.Tank(sample_rate=SAMPLE_RATE, roomsize=0.5)
 
     def test_set_refuses_what_construction_fixed(self):
         """`delays` and `taps` re-cut in place (RecutTest); these three are
         the node's shape and stay fixed."""
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE)
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE)
         for name in ("sample_rate", "channel_count", "max_predelay_ms"):
             with self.assertRaises(TypeError):
                 node.set(**{name: 1})
@@ -195,12 +195,12 @@ class TankArguments(unittest.TestCase):
     def test_options_clamp_rather_than_raise(self):
         """A knob past its bound is held at the bound, the way every other
         node in the palette treats one."""
-        node = audioverb.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
+        node = audiospace.Tank(sample_rate=SAMPLE_RATE, max_predelay_ms=40.0,
                               decay=9.0, diffusion=9.0, mix=9.0, width=9.0,
                               drive=9.0, tone_db=900.0, predelay_ms=9e5,
                               mod_depth_ms=9e5, mod_rate_hz=9e5)
         node.play(source())
-        self.assertEqual(len(render(node, 2)), 2 * audioverb.FRAMES * 4)
+        self.assertEqual(len(render(node, 2)), 2 * audiospace.FRAMES * 4)
 
 
 def noise(frames, channels, seed=7, level=12000):
@@ -234,7 +234,7 @@ class ToneStateTest(unittest.TestCase):
                    mix=0.5, max_predelay_ms=20.0)
 
     def _node(self, channels, tone_db):
-        return audioverb.Tank(sample_rate=self.RATE, channel_count=channels,
+        return audiospace.Tank(sample_rate=self.RATE, channel_count=channels,
                               tone_db=tone_db, **self.OPTIONS)
 
     def test_tone_back_in_after_silence_plays_nothing(self):
@@ -244,13 +244,13 @@ class ToneStateTest(unittest.TestCase):
                                   after=after):
                     node = self._node(channels, before)
                     node.play(audiocore.RawSample(
-                        noise(4 * audioverb.FRAMES, channels),
+                        noise(4 * audiospace.FRAMES, channels),
                         sample_rate=self.RATE, channel_count=channels))
                     render(node, 3)
                     node.set(tone_db=0.0)
                     render(node, 1)
                     node.play(audiocore.RawSample(
-                        array("h", bytes(2 * audioverb.FRAMES * channels)),
+                        array("h", bytes(2 * audiospace.FRAMES * channels)),
                         sample_rate=self.RATE, channel_count=channels))
                     quiet = 0
                     for _ in range(400):
@@ -268,7 +268,7 @@ class ToneStateTest(unittest.TestCase):
             for before, after in ((12.0, 12.0), (-12.0, 6.0), (6.0, -3.0)):
                 with self.subTest(channels=channels, before=before,
                                   after=after):
-                    material = noise(12 * audioverb.FRAMES, channels, seed=11)
+                    material = noise(12 * audiospace.FRAMES, channels, seed=11)
                     outputs = []
                     for held in (0.0, 1.0 / 16777216.0):
                         node = self._node(channels, before)
@@ -316,7 +316,7 @@ class FilterStateTest(unittest.TestCase):
     def _node(self, channels, **options):
         merged = dict(self.OPTIONS)
         merged.update(options)
-        return audioverb.Tank(sample_rate=self.RATE, channel_count=channels,
+        return audiospace.Tank(sample_rate=self.RATE, channel_count=channels,
                               **merged)
 
     def _play(self, node, material, channels):
@@ -324,7 +324,7 @@ class FilterStateTest(unittest.TestCase):
                                       channel_count=channels))
 
     def _silence(self, channels, blocks=1):
-        return array("h", bytes(2 * blocks * audioverb.FRAMES * channels))
+        return array("h", bytes(2 * blocks * audiospace.FRAMES * channels))
 
     def _until_quiet(self, nodes):
         """Pull every node until all of them have put out four blocks of
@@ -342,7 +342,7 @@ class FilterStateTest(unittest.TestCase):
             for channels in (2, 1):
                 with self.subTest(option=option, channels=channels):
                     node = self._node(channels, **{option: corner})
-                    self._play(node, noise(10 * audioverb.FRAMES, channels),
+                    self._play(node, noise(10 * audiospace.FRAMES, channels),
                                channels)
                     # Eight blocks, so the damping has seen the tank's long
                     # lines come round (about 1200 frames at 8 kHz).
@@ -361,7 +361,7 @@ class FilterStateTest(unittest.TestCase):
     def test_a_filter_out_renders_as_no_filter(self):
         for option, corner in self.FILTERS:
             with self.subTest(option=option):
-                material = noise(8 * audioverb.FRAMES, 2, seed=5)
+                material = noise(8 * audiospace.FRAMES, 2, seed=5)
                 plain = self._node(2)
                 switched = self._node(2, **{option: corner})
                 switched.set(**{option: 0.0})
@@ -376,8 +376,8 @@ class FilterStateTest(unittest.TestCase):
         with `off`. Both die out, take the same input, and get `on`."""
         switched = self._node(channels, **built, **switched_on)
         fresh = self._node(channels, **built, **off)
-        self._play(switched, noise(10 * audioverb.FRAMES, channels), channels)
-        self._play(fresh, noise(10 * audioverb.FRAMES, channels), channels)
+        self._play(switched, noise(10 * audiospace.FRAMES, channels), channels)
+        self._play(fresh, noise(10 * audiospace.FRAMES, channels), channels)
         render(switched, 8)
         render(fresh, 8)
         switched.set(**off)
@@ -386,7 +386,7 @@ class FilterStateTest(unittest.TestCase):
         for node in (switched, fresh):
             self._play(node, self._silence(channels, 200), channels)
         self._until_quiet([switched, fresh])
-        material = noise(6 * audioverb.FRAMES, channels, seed=13)
+        material = noise(6 * audiospace.FRAMES, channels, seed=13)
         for node in (switched, fresh):
             self._play(node, material, channels)
         before = [render(node, 2) for node in (switched, fresh)]
@@ -463,7 +463,7 @@ class RecutTest(unittest.TestCase):
         for block in (1024, 0):
             for channels in (2, 1):
                 with self.subTest(block=block, channels=channels):
-                    material = noise(10 * audioverb.FRAMES, channels, seed=5)
+                    material = noise(10 * audiospace.FRAMES, channels, seed=5)
                     raw = audiocore.RawSample(material, sample_rate=self.RATE,
                                               channel_count=channels)
                     source = raw
@@ -475,7 +475,7 @@ class RecutTest(unittest.TestCase):
                             samples_signed=True, channel_count=channels)
                         source.play(raw, loop=False)
                     options = dict(self.OPTIONS, mix=0.0)
-                    node = audioverb.Tank(sample_rate=self.RATE,
+                    node = audiospace.Tank(sample_rate=self.RATE,
                                           channel_count=channels, **options)
                     node.play(source)
                     head = render(node, 3)
@@ -491,8 +491,8 @@ class RecutTest(unittest.TestCase):
         for name, (lines, taps) in cuts.items():
             for channels in (2, 1):
                 with self.subTest(cut=name, channels=channels):
-                    material = noise(12 * audioverb.FRAMES, channels, seed=9)
-                    node = audioverb.Tank(sample_rate=self.RATE,
+                    material = noise(12 * audiospace.FRAMES, channels, seed=9)
+                    node = audiospace.Tank(sample_rate=self.RATE,
                                           channel_count=channels,
                                           delays=self.LINES, taps=self.TAPS,
                                           **self.OPTIONS)
@@ -508,10 +508,10 @@ class RecutTest(unittest.TestCase):
                     moved = render(node, 5)
 
                     options = dict(self.OPTIONS, decay=0.5, mod_depth_ms=2.0)
-                    fresh = audioverb.Tank(sample_rate=self.RATE,
+                    fresh = audiospace.Tank(sample_rate=self.RATE,
                                            channel_count=channels,
                                            delays=lines, taps=taps, **options)
-                    start = 4 * audioverb.FRAMES * channels
+                    start = 4 * audiospace.FRAMES * channels
                     fresh.play(audiocore.RawSample(
                         material[start:], sample_rate=self.RATE,
                         channel_count=channels))
@@ -524,10 +524,10 @@ class RecutTest(unittest.TestCase):
                     dict(delays=self._scaled(0.5)[0], taps=[0, 5, 999, 0.5]))
         for refusal in refusals:
             with self.subTest(refusal=sorted(refusal)):
-                material = noise(8 * audioverb.FRAMES, 2, seed=3)
+                material = noise(8 * audiospace.FRAMES, 2, seed=3)
                 renders = []
                 for refuse in (True, False):
-                    node = audioverb.Tank(sample_rate=self.RATE,
+                    node = audiospace.Tank(sample_rate=self.RATE,
                                           delays=self.LINES, taps=self.TAPS,
                                           **self.OPTIONS)
                     node.play(audiocore.RawSample(
@@ -540,20 +540,20 @@ class RecutTest(unittest.TestCase):
                 self.assertEqual(renders[0], renders[1])
 
     def test_taps_alone_start_the_network_empty(self):
-        material = noise(8 * audioverb.FRAMES, 2, seed=4)
+        material = noise(8 * audiospace.FRAMES, 2, seed=4)
         taps = list(self.TAPS)
         taps[2] = 5
-        node = audioverb.Tank(sample_rate=self.RATE, delays=self.LINES,
+        node = audiospace.Tank(sample_rate=self.RATE, delays=self.LINES,
                               taps=self.TAPS, **self.OPTIONS)
         node.play(audiocore.RawSample(material, sample_rate=self.RATE,
                                       channel_count=2))
         render(node, 3)
         node.set(taps=taps)
         moved = render(node, 4)
-        fresh = audioverb.Tank(sample_rate=self.RATE, delays=self.LINES,
+        fresh = audiospace.Tank(sample_rate=self.RATE, delays=self.LINES,
                                taps=taps, **self.OPTIONS)
         fresh.play(audiocore.RawSample(
-            material[3 * audioverb.FRAMES * 2:], sample_rate=self.RATE,
+            material[3 * audiospace.FRAMES * 2:], sample_rate=self.RATE,
             channel_count=2))
         self.assertEqual(moved, render(fresh, 4))
 
@@ -599,7 +599,7 @@ class UniversalTraitTest(unittest.TestCase):
         covered elsewhere in this file on ordinary material; what is new here is
         **at +/-32767**, which is where an arithmetic width error shows and a
         range check does not. Measured 0 LSB."""
-        node = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        node = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                 mix=0.0)
         node.play(self._alternating())
         rendered = self._words(node, 6)
@@ -607,7 +607,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_the_identity_trait_discriminates(self):
         """Its control: the same node wet must not satisfy it."""
-        node = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        node = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                mix=1.0)
         node.play(self._alternating())
         rendered = self._words(node, 6)
@@ -615,7 +615,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_silence_in_is_exactly_zero_out(self):
         """V13. Measured exact."""
-        node = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        node = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                mix=1.0)
         node.play(self._silence())
         for _block in range(6):
@@ -625,7 +625,7 @@ class UniversalTraitTest(unittest.TestCase):
     def test_clear_leaves_the_node_as_a_freshly_built_one(self):
         """V14. Not the same claim as "clear() stops it": this is that a
         cleared node and a node that never played render the same bytes."""
-        used = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        used = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                mix=1.0)
         used.play(self._alternating())
         for _block in range(4):
@@ -633,7 +633,7 @@ class UniversalTraitTest(unittest.TestCase):
         used.clear()
         used.play(self._silence())
 
-        fresh = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        fresh = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                mix=1.0)
         fresh.play(self._silence())
         for _block in range(6):
@@ -642,14 +642,14 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_the_clear_trait_discriminates(self):
         """Its control: without the clear the two must differ."""
-        used = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        used = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                mix=1.0)
         used.play(self._alternating())
         for _block in range(4):
             audiocore.get_buffer(used)
         used.play(self._silence())               # deliberately not cleared
 
-        fresh = audioverb.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
+        fresh = audiospace.Tank(sample_rate=self.RATE, channel_count=self.CHANNELS,
                                mix=1.0)
         fresh.play(self._silence())
         differed = any(bytes(audiocore.get_buffer(used)[1])

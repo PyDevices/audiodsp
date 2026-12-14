@@ -4,7 +4,7 @@
 
 """Node level ramps and `Port.play(after=)`, the same bytes on every target.
 
-    node_level_ramp_probe.py audioshaper
+    node_level_ramp_probe.py audiotone
 
     RAMP  <case>  <checksum of each pull>
     PORT  <case>  <first value of each pull>
@@ -24,14 +24,10 @@ Port are this package's own, and every target runs the same C for them.
 
 from array import array
 
-import audiobiquad
+import audiotone
 import audiocore
-import audiodynamics
-import audioecho
-import audiomath
-import audioroute
-import audioshaper
-import audioverb
+import audiospace
+import audioutility
 
 PULLS = 12
 MOVE_AT = 3
@@ -74,29 +70,29 @@ def tone(rate, channels):
 
 def shaper(rate, channels, name, value):
     options = {name: value}
-    return audioshaper.Waveshaper(sample_rate=rate, curve=CLIP, oversample=1,
+    return audiotone.Waveshaper(sample_rate=rate, curve=CLIP, oversample=1,
                                   channel_count=channels, **options)
 
 
 def biquad(rate, channels, name, value):
-    return audiobiquad.Biquad(mode=audiobiquad.HIGH_PASS, frequency=400.0,
+    return audiotone.Biquad(mode=audiotone.HIGH_PASS, frequency=400.0,
                               mix=value, sample_rate=rate,
                               channel_count=channels)
 
 
 def allpass(rate, channels, name, value):
-    return audiobiquad.AllPass(stages=4, frequency=300.0, mix=value,
+    return audiotone.AllPass(stages=4, frequency=300.0, mix=value,
                                sample_rate=rate, channel_count=channels)
 
 
 def dynamics(rate, channels, name, value):
-    return audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+    return audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                   sample_rate=rate, channel_count=channels,
                                   threshold_db=-24, ratio=4, makeup_db=value)
 
 
 def delay(rate, channels, name, value):
-    return audioecho.FeedbackDelay(sample_rate=rate, max_delay_ms=20,
+    return audiospace.FeedbackDelay(sample_rate=rate, max_delay_ms=20,
                                    channel_count=channels, delay_ms=3.0,
                                    feedback=0.3, mix=value)
 
@@ -111,7 +107,7 @@ def multiply(rate, channels, name, value):
         v = t if t < 32767 else 65534 - t
         for _ in range(channels):
             values.append(v)
-    node = audiomath.Multiply(mix=value, sample_rate=rate,
+    node = audioutility.Multiply(mix=value, sample_rate=rate,
                               channel_count=channels)
     node.modulate(audiocore.RawSample(values, sample_rate=rate,
                                       channel_count=channels))
@@ -119,7 +115,7 @@ def multiply(rate, channels, name, value):
 
 
 def tank(rate, channels, name, value):
-    return audioverb.Tank(sample_rate=rate, channel_count=channels,
+    return audiospace.Tank(sample_rate=rate, channel_count=channels,
                           max_predelay_ms=10.0, decay=0.5, mix=value)
 
 
@@ -184,42 +180,42 @@ def firsts(port, pulls):
 
 A, B, C = constant(1000), constant(2000), constant(3000)
 
-port = audioroute.Port(A)
+port = audioutility.Port(A)
 seen = firsts(port, 1)
 port.play(B, after=300)
 print("PORT", "after-pulled", seen + firsts(port, 4))
 
-port = audioroute.Port(A)
+port = audioutility.Port(A)
 port.play(B, after=300)
 print("PORT", "after-unpulled", firsts(port, 3))
 
-port = audioroute.Port(A)
+port = audioutility.Port(A)
 seen = firsts(port, 1)
 port.play(B, after=300)
 seen += firsts(port, 3)
 port.play(C, after=300)
 print("PORT", "after-switched", seen + firsts(port, 4))
 
-port = audioroute.Port(A)
+port = audioutility.Port(A)
 seen = firsts(port, 1)
 port.play(B, after=600)
 seen += firsts(port, 1)
 port.play(C, after=300)
 print("PORT", "after-replaced", seen + firsts(port, 4))
 
-port = audioroute.Port(A)
+port = audioutility.Port(A)
 seen = firsts(port, 1)
 port.play(B, after=256)
 print("PORT", "after-exact", seen + firsts(port, 3))
 
-port = audioroute.Port(A)
+port = audioutility.Port(A)
 seen = firsts(port, 1)
 port.play(A)
 port.play(B, after=300)
 print("PORT", "after-same-again", seen + firsts(port, 4))
 
 try:
-    audioroute.Port(A).play(B, after=-1)
+    audioutility.Port(A).play(B, after=-1)
     print("PORT", "after-negative", "accepted")
 except ValueError:
     print("PORT", "after-negative", "ValueError")

@@ -26,7 +26,7 @@ import sys
 from array import array
 
 import audiocore
-import audioroute
+import audioutility
 
 mixers = __import__(sys.argv[1] if len(sys.argv) > 1 else "audiomixer")
 
@@ -68,7 +68,7 @@ def raw_voice(channels):
 def tap_voice(channels):
     source = audiocore.RawSample(ramp(BLOCK * 8, channels), sample_rate=RATE,
                                  channel_count=channels)
-    return audioroute.Splitter(source, taps=1).tap(0)
+    return audioutility.Splitter(source, taps=1).tap(0)
 
 
 def render(channels, make_source, reset, frames_per_pull):

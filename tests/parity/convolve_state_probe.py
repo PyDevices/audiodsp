@@ -5,7 +5,7 @@
 """Deterministic Convolver PCM across a re-synthesis or a reload on a
 playing node.
 
-    convolve_state_probe.py audioconvolve
+    convolve_state_probe.py audiospace
 
 `convolve_probe.py` synthesizes every room on a fresh node, before anything
 plays. This one moves the room while audio is in flight, which is where
@@ -26,7 +26,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioconvolve"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 convolve = __import__(MODULE)
 
 SAMPLE_RATE = 8000

@@ -4,7 +4,7 @@
 
 """Deterministic Dynamics PCM, from whichever module provides the node.
 
-    dynamics_probe.py audiodynamics
+    dynamics_probe.py audiotone
 
 Every interpreter renders this and the outputs must be identical, so any
 difference in the printed stats is a difference in the DSP - a width, a shift,
@@ -26,7 +26,7 @@ from array import array
 import audiocore
 from audiodsp_util import float32_bits
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiodynamics"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 # Both spellings are built-in modules under MicroPython, which does not record
 # those in sys.modules - take what __import__ hands back.
 dynamics = __import__(MODULE)

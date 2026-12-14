@@ -39,12 +39,9 @@ SRC = ROOT / "src"
 
 # The modules that have a stub: all of them.
 MODULES = (
-    "audiocore", "audiofeatures", "audiomath", "audiometer", "audiomp3",
-    "audiovorbis", "audiooscillator", "audiopump", "audioroute",
-    "audiosampler", "audiomodal", "audiofm", "audioconvolve", "synthio",
-    "audiobiquad", "audiodelays", "audiodynamics", "audioecho",
-    "audiofilters", "audiofreeverb", "audiograph", "audioladder",
-    "audiomixer", "audioshaper", "audiospeed", "audioverb",
+    "audioanalysis", "audiocore", "audiodelays", "audiofilters", "audiofreeverb",
+    "audiograph", "audiomixer", "audiomp3", "audiopump", "audiospace",
+    "audiospeed", "audiotone", "audioutility", "audiovoices", "audiovorbis", "synthio",
 )
 
 KEPT_DUNDERS = ("__enter__", "__exit__")
@@ -229,13 +226,13 @@ class StubsMatchModules(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
     def test_the_comparison_catches_a_renamed_method(self):
-        stub = read_stub("audiometer")
+        stub = read_stub("audioanalysis")
         stub["classes"]["Meter"].discard("levels")
         stub["classes"]["Meter"].add("level")
-        real = {"names": sorted(stub["names"]), "classes": {
-            "Meter": sorted((stub["classes"]["Meter"] - {"level"}) | {"levels"})},
-            "fields": {}}
-        problems = compare_micropython("audiometer", stub, real)
+        real = {"names": sorted(stub["names"]), "classes": dict(stub["classes"]),
+                "fields": {}}
+        real["classes"]["Meter"] = sorted((stub["classes"]["Meter"] - {"level"}) | {"levels"})
+        problems = compare_micropython("audioanalysis", stub, real)
         self.assertEqual(len(problems), 2, problems)
 
 

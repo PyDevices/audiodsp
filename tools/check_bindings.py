@@ -370,7 +370,7 @@ def main(argv: list[str]) -> int:
     wanted = [a for a in argv if not a.startswith("-")]
     files = sorted(f for d in SRC.iterdir() if d.is_dir() and d.name not in NOT_BINDINGS
                    for f in d.glob("*.c"))
-    files += [SRC / "mpaudio_modules.c"] + sorted((SRC / "cp_compat").glob("*.c"))
+    files += sorted((SRC / "cp_compat").glob("*.c"))
     cs = CSources(files)
     stubs = {p.stem: p for p in sorted(SRC.glob("*/*.pyi")) if p.parent.name not in NOT_BINDINGS}
     findings: dict[str, list[str]] = {}

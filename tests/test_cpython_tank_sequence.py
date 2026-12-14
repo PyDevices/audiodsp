@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioverb's native TankState reads its delay and tap tables safely.
+"""audiospace's native TankState reads its delay and tap tables safely.
 
 `delays` and `taps` are read one number at a time, and reading a number can
 run Python: an item's `__float__`. If that code changes the list (or another

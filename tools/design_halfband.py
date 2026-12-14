@@ -8,7 +8,7 @@
     tools/design_halfband.py --verify      check the shipped four
     tools/design_halfband.py --design      search for them again
 
-`audioshaper.Waveshaper` interpolates and decimates with a two-path
+`audiotone.Waveshaper` interpolates and decimates with a two-path
 polyphase all-pass half-band,
 
     H(w) = ( A0(e^{j2w}) + e^{-jw} A1(e^{j2w}) ) / 2

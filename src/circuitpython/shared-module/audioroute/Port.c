@@ -1,4 +1,4 @@
-// audioroute.Port for CircuitPython. See Port.h.
+// audioutility.Port for CircuitPython. See Port.h.
 //
 // SPDX-License-Identifier: MIT
 

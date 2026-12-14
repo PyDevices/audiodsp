@@ -7,9 +7,9 @@ Each class is an audio source that reads another source, changes it and hands
 the result on, so it sits in a chain like any other effect:
 ``mixer.play(effect)`` after ``effect.play(source)``. The module is
 CircuitPython's own and takes the same arguments on every port, so a program
-written for a board runs here unchanged. The biquad filter of
-`audiobiquad`, which carries more options and whose tail reaches exact zero,
-is a separate module.
+written for a board runs here unchanged. A second
+biquad, `audiotone.Biquad`, carries more options and its tail reaches exact
+zero.
 
 A setting that takes a `synthio.BlockInput` can be a number, or a
 `synthio.LFO` or `synthio.Math` that is read once a block.

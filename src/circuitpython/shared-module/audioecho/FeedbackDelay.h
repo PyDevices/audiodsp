@@ -1,4 +1,4 @@
-// audioecho.FeedbackDelay for CircuitPython. See audiodsp's
+// audiospace.FeedbackDelay for CircuitPython. See audiodsp's
 // src/audioecho/FeedbackDelay.h for the MicroPython twin; the DSP is the same
 // shared/audiodsp_feedback_delay.c in both, built into CircuitPython by
 // audiodsp's circuitpython.mk.

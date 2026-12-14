@@ -49,9 +49,10 @@ so audio at 0.5 is a quarter of full scale.
 
 An input left None is open: an oscillator without a pitch input plays
 `OSC_FREQUENCY`, a ladder without a cutoff input sits at `LADDER_CUTOFF_HZ`.
-The kernel nodes take their parameters under the same numbers as the modules
-that wrap them (`audiooscillator`, `audioladder`, `audiobiquad`, `audioecho`,
-and `audiobiquad.AllPass` for `PHASER`), re-exported here so a caller needs
+The kernel nodes take their parameters under the same numbers as the classes
+that wrap them (`audiovoices.Oscillator`, `audiotone.Ladder`,
+`audiotone.Biquad`, `audiospace.FeedbackDelay`, and `audiotone.AllPass` for
+`PHASER`), re-exported here so a caller needs
 no other module.
 
 Every node kind and every parameter index is a constant below; a kind's
@@ -72,13 +73,13 @@ or the nearest one and the commit. "unknown" when the build had no git."""
 CONST: int
 """A node kind with no inputs: writes the value of parameter 0, in counts, every sample."""
 OSC: int
-"""A band-limited oscillator, `audiooscillator`'s. Inputs: pitch, fm, pwm, sync."""
+"""A band-limited oscillator, `audiovoices.Oscillator`'s. Inputs: pitch, fm, pwm, sync."""
 LADDER: int
-"""A transistor ladder filter, `audioladder`'s, with the cutoff input read every sample. Inputs: audio, cutoff."""
+"""A transistor ladder filter, `audiotone.Ladder`'s, with the cutoff input read every sample. Inputs: audio, cutoff."""
 BIQUAD: int
-"""A float biquad, `audiobiquad.Biquad`'s, which walks to new coefficients. Input: audio."""
+"""A float biquad, `audiotone.Biquad`'s, which walks to new coefficients. Input: audio."""
 FBDELAY: int
-"""A feedback delay, `audioecho.FeedbackDelay`'s. Built with ``arg`` the line's length in milliseconds. `Graph.table` sets its wow shape. Input: audio."""
+"""A feedback delay, `audiospace.FeedbackDelay`'s. Built with ``arg`` the line's length in milliseconds. `Graph.table` sets its wow shape. Input: audio."""
 ENV: int
 """An ADSR envelope from 0 to `UNIT`; each stage is a one-pole approach, the attack aimed past 1.0 so it arrives with a slope. Input: gate."""
 LFO: int
@@ -92,7 +93,7 @@ VCA: int
 OUT: int
 """Writes the run's output buffer: interleaved stereo, or the mean when the graph is mono. Parameter 0 is a scale. Inputs: left, right. It writes no buffer, so its output is None."""
 PHASER: int
-"""`audiobiquad.AllPass` on one channel: first-order all-pass stages, one feedback around the chain, and a dry and wet mix. Built with ``arg`` the number of stages (0 means 4). Input: audio."""
+"""`audiotone.AllPass` on one channel: first-order all-pass stages, one feedback around the chain, and a dry and wet mix. Built with ``arg`` the number of stages (0 means 4). Input: audio."""
 LAG: int
 """Glides a note's pitch CV to each new note, with the bend (pitch minus note) on top. Inputs: note, pitch, legato."""
 SAMPLE_HOLD: int
@@ -110,7 +111,7 @@ WAVEFOLD: int
 LPG: int
 """A vactrol low-pass gate. Inputs: audio, control, strike."""
 MODAL: int
-"""Eight tuned resonators struck or rung by the input: bells, bars and drum heads, `audiomodal.Bank`'s kernel. Inputs: excitation, strike."""
+"""Eight tuned resonators struck or rung by the input: bells, bars and drum heads, `audiovoices.Bank`'s kernel. Inputs: excitation, strike."""
 STRUCK: int
 """A hammer or pluck exciter into a 24-mode struck bar bank, for tine, reed, vibraphone and clavinet voices. `Graph.table` replaces its modes. Inputs: strike, velocity."""
 PICKUP: int
@@ -424,7 +425,7 @@ LADDER_MIX: int
 LADDER_CUTOFF_OCTAVES: int
 """`LADDER` parameter: octaves for a full-scale cutoff input."""
 BIQUAD_MODE: int
-"""`BIQUAD` parameter: a mode numbered as `audiobiquad` numbers them."""
+"""`BIQUAD` parameter: a mode numbered as `audiotone.Biquad` numbers them."""
 BIQUAD_FREQUENCY: int
 """`BIQUAD` parameter: the corner or centre frequency in Hz."""
 BIQUAD_Q: int

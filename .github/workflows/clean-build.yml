@@ -130,9 +130,8 @@ jobs:
         run: |
           ./micropython/ports/unix/build-standard/micropython -c "
           import audiocore, synthio, audiomixer, audiofilters, audiodelays
-          import audiomp3, audiodynamics, audioroute, audiomath, audioecho
-          import audiofreeverb, audiospeed, audioconvolve, audioshaper
-          import audiovorbis, audiograph
+          import audiomp3, audiofreeverb, audiospeed, audiovorbis, audiograph, audiopump
+          import audioanalysis, audiospace, audiotone, audioutility, audiovoices
           s = synthio.Synthesizer(sample_rate=8000); s.press(69)
           r, b = audiocore.get_buffer(s)
           assert r == 1 and len(b) == 512
@@ -395,7 +394,7 @@ jobs:
             FROZEN_MANIFEST=$GITHUB_WORKSPACE/audiodsp/manifest.py \
             CFLAGS_EXTRA="${{ matrix.float-impl.cflags }}"
           want=$(git -C audiodsp describe --tags --match 'v[0-9]*' --always --dirty --abbrev=7)
-          got=$(./micropython/ports/unix/build-standard/micropython -c "import audioecho; print(audioecho.__revision__)")
+          got=$(./micropython/ports/unix/build-standard/micropython -c "import audiospace; print(audiospace.__revision__)")
           echo "checkout $want, firmware $got"
           [ "$got" = "$want" ]
 
@@ -508,7 +507,7 @@ jobs:
                 -DMICROPY_DIR="$GITHUB_WORKSPACE/micropython" \
                 -DMICROPY_FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py" \
                 -DUSER_C_MODULES="$GITHUB_WORKSPACE/audiodsp" \
-                -DAUDIODSP_MODULES="audiometer;audiomath"
+                -DAUDIODSP_MODULES="audioanalysis;audioutility"
       # The same for CMake, where the revision was fixed when CMake configured
       # and stayed in CMakeCache.txt (audiodsp#156). Build, move HEAD, build
       # again without reconfiguring.

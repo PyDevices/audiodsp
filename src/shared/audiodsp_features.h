@@ -1,4 +1,4 @@
-// audiofeatures' engine: speech features for a wake word model, from PCM at
+// audioanalysis.Frontend's engine: speech features for a wake word model, from PCM at
 // any rate.
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices

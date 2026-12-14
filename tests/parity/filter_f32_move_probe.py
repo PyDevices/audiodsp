@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiobiquad's coefficient moves, rendered for every interpreter to agree on.
+"""audiotone's coefficient moves, rendered for every interpreter to agree on.
 
-    filter_f32_move_probe.py audiobiquad
+    filter_f32_move_probe.py audiotone
 
 A Biquad whose coefficients change while it is playing walks to the new ones
 over about 20 ms through a state-variable filter, then hands its memory back
@@ -25,7 +25,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiobiquad"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 biquad = __import__(MODULE)
 
 #: 48 kHz, where a walk is 1024 frames: four of the node's blocks, so a set

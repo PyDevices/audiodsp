@@ -8,11 +8,11 @@ and let the rest of it out when the key lifts. `Sampler` does that, which is
 what a SoundFont instrument and every drum machine need.
 
 ```python
-sampler = audiosampler.Sampler(voice_count=8, sample_rate=48000)
+sampler = audiovoices.Sampler(voice_count=8, sample_rate=48000)
 audio_out.play(sampler)
 sampler.voice[0].play(piano_c4, rate=44100, pitch=2 ** (5 / 12),
                       loop_start=11000, loop_end=19000,
-                      loop_mode=audiosampler.LOOP_UNTIL_RELEASE,
+                      loop_mode=audiovoices.LOOP_UNTIL_RELEASE,
                       attack=0.005, release=0.3)
 ...
 sampler.voice[0].release()
@@ -51,7 +51,7 @@ volume:
 
 ```python
 sampler.voice[0].play(brass_c4, rate=44100, loop_start=2000, loop_end=6000,
-                      loop_mode=audiosampler.LOOP_UNTIL_RELEASE,
+                      loop_mode=audiovoices.LOOP_UNTIL_RELEASE,
                       attack=0.02, release=0.2,
                       cutoff=800, resonance=6,             # Hz, dB
                       mod_attack=0.05, mod_decay=0.4, mod_sustain=0.3,
@@ -98,7 +98,7 @@ Every voice is mixed in one C call per block, summed in float and quantised
 once, through a 4-point Hermite interpolator, so a loop at pitch 1.0 is a
 wire. For why the position is fixed point and how the pitch is verified by
 measurement, see
-[the upstream record](https://github.com/PyDevices/audiodsp/blob/main/docs/dev/upstream-record.md#audiosampler-a-sample-player-because-a-mixer-voice-cannot-change-pitch).
+[the upstream record](https://github.com/PyDevices/audiodsp/blob/main/docs/dev/upstream-record.md#audiovoices-a-sample-player-because-a-mixer-voice-cannot-change-pitch).
 
 `SampleBuffer(size)` is memory for the samples, outside the collected heap:
 `size` zeroed bytes, with a buffer, so you can read into it and play views of

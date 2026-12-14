@@ -57,6 +57,7 @@ RULES = (
     # so a stub or the test also reaches "build". The Stubs workflow runs mypy
     # over a stub on its own.
     ("src/*/*.pyi", ("unit", "wheels", "build")),
+    ("circuitpython.mk", ("unit", "build")),
     ("tests/test_stubs_match_modules.py", ("lint", "unit", "build")),
     # The stubs of the pure-Python packages in lib/ reach the wheel and nothing
     # else: no test compares them with their modules. The Stubs workflow runs

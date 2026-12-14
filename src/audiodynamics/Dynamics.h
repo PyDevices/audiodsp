@@ -1,4 +1,4 @@
-// audiodynamics.Dynamics -- MicroPython bindings over the runtime-neutral
+// audiotone.Dynamics -- MicroPython bindings over the runtime-neutral
 // dynamics DSP in shared/audiodsp_dynamics.c.
 //
 // Not a CircuitPython port: this module comes from micropython-vst3's

@@ -1,4 +1,4 @@
-// audioroute.Splitter. See Splitter.h for provenance.
+// audioutility.Splitter. See Splitter.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioroute/Splitter.h"

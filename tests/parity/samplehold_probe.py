@@ -4,9 +4,9 @@
 
 """Deterministic SampleHold PCM, and the counts PCM alone would not say.
 
-    samplehold_probe.py audioshaper
+    samplehold_probe.py audiotone
 
-Like `waveshaper_probe.py` beside it this has no oracle: `audioshaper` is
+Like `waveshaper_probe.py` beside it this has no oracle: `audiotone` is
 audiodsp's own module, with no ancestor in CircuitPython or in
 micropython-vst3's engine. What the gate pins is that every interpreter
 renders it identically.
@@ -38,7 +38,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioshaper"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 hold = __import__(MODULE)

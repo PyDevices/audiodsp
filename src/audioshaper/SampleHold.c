@@ -1,4 +1,4 @@
-// audioshaper.SampleHold. See SampleHold.h for provenance.
+// audiotone.SampleHold. See SampleHold.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioshaper/SampleHold.h"

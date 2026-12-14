@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Put a short note through a plate reverb and save it as a WAV file.
 
-An audioverb Tank is a plate reverberator. The program plays one short
+An audiospace Tank is a plate reverberator. The program plays one short
 synthio note into it and keeps listening after the note ends, writing the
 result to a WAV file: a quick pluck followed by a smooth tail that fades
 away over a couple of seconds.
@@ -23,7 +23,7 @@ files.
 import struct
 
 import audiocore
-import audioverb
+import audiospace
 import synthio
 
 # Change these to match your setup.
@@ -38,7 +38,7 @@ envelope = synthio.Envelope(attack_time=0.002, decay_time=0.15, sustain_level=0,
 synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, envelope=envelope)
 
 # A mono plate that takes the synthesizer as its input.
-plate = audioverb.Tank(sample_rate=SAMPLE_RATE, channel_count=1, decay=DECAY, damping_hz=5000, mix=0.5)
+plate = audiospace.Tank(sample_rate=SAMPLE_RATE, channel_count=1, decay=DECAY, damping_hz=5000, mix=0.5)
 plate.play(synth)
 
 # Write the WAV header now; the data size is filled in at the end.

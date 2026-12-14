@@ -1,4 +1,4 @@
-// audiosampler.Sampler for CircuitPython: the buffer plumbing around
+// audiovoices.Sampler for CircuitPython: the buffer plumbing around
 // shared/audiodsp_sampler.c. See Sampler.h.
 //
 // SPDX-License-Identifier: MIT

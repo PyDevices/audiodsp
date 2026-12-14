@@ -111,7 +111,7 @@ typedef enum {
     // Added after OUT so the kinds above keep their numbers.
     //
     // inputs: audio. params: audiodsp_allpass_f32_option_t (frequency,
-    // feedback, mix). audiobiquad.AllPass on one channel: first-order
+    // feedback, mix). audiotone.AllPass on one channel: first-order
     // all-pass stages with one feedback around the chain and a dry/wet mix.
     // Built with `arg` = stages (0 takes AllPass's default of 4).
     AUDIODSP_GRAPH_PHASER,
@@ -122,7 +122,7 @@ typedef enum {
     AUDIODSP_GRAPH_LAG,
     // inputs: signal, clock. params: lag coefficient, rate Hz. Holds the
     // signal at each rising edge of the clock (vrack's SampleAndHoldCore);
-    // with the clock open and a rate set, audioshaper's sample-and-hold
+    // with the clock open and a rate set, audiotone.SampleHold's
     // kernel refreshes it that many times a second instead.
     AUDIODSP_GRAPH_SAMPLE_HOLD,
     // inputs: audio, cutoff CV. params: type, cutoff Hz, depth, resonance,
@@ -167,7 +167,7 @@ typedef enum {
     AUDIODSP_GRAPH_LPG,
     // inputs: excitation, strike. params: frequency, decay, brightness,
     // input, mix, and eight ratios. A struck modal resonator: eight of
-    // audiomodal.Bank's two-pole modes at frequency * ratio[m] (a ratio of 0
+    // audiovoices.Bank's two-pole modes at frequency * ratio[m] (a ratio of 0
     // turns its mode off), mode m ringing for decay * (1 - m / 16) seconds
     // at a gain of (0.2 + 0.8 * brightness)^m / (m + 1). The first rising
     // edge of the strike above 0.1 in a block starts a burst of forty
@@ -180,7 +180,7 @@ typedef enum {
     // inputs: strike, velocity. params: frequency, hardness, level, shape.
     // table(): up to 24 (ratio, decay, gain) triples. A struck bar, tine, reed
     // or string: HammerExciter and StruckBarCore from audioinstruments'
-    // dsp/keys.py over audiomodal.Bank's kernel at a bank gain of 1/16,
+    // dsp/keys.py over audiovoices.Bank's kernel at a bank gain of 1/16,
     // without the bridge's 256 frames of latency. A rising edge of the strike
     // above 0.1 clears the bank and starts a half-sine hammer or a rising-ramp
     // pluck pulse of 128 * (rate / 48000) * 0.125^hardness samples (held to

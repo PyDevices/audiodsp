@@ -1,4 +1,4 @@
-// audioroute.Port. See Port.h for what it is for.
+// audioutility.Port. See Port.h for what it is for.
 // SPDX-License-Identifier: MIT
 
 #include "audioroute/Port.h"

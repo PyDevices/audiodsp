@@ -1,7 +1,7 @@
 # Mixing and routing
 
 What the modules that combine, split and steer streams take and return.
-`audiomixer.Mixer` plays several sources at once; `audioroute` fans a stream
+`audiomixer.Mixer` plays several sources at once; `audioutility` fans a stream
 out, re-points a wire and scales stereo width. To change what plays without
 rewiring, see
 [Change what plays without a click](../guides/change-without-a-click.md#swap-one-part-of-the-graph-through-a-port).
@@ -22,11 +22,4 @@ Generated from [`audiomixer.pyi`](https://github.com/PyDevices/audiodsp/blob/mai
 .. autoclass:: audiomixer._MixerVoice
 ```
 
-## `audioroute`
-
-Generated from [`audioroute.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioroute/audioroute.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audioroute
-   :exclude-members: MidSide
-```
+See the [`audioutility` reference](analysis-and-utilities.md#audioutility) for routing and arithmetic.

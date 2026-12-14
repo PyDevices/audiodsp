@@ -123,3 +123,11 @@ The Tremor Vorbis decoder that `audiovorbis` wraps is in this repository, in
 [third_party/tremor](third_party/tremor), under Xiph.Org's BSD-3-Clause
 license ([COPYING](third_party/tremor/COPYING)), which travels with the
 wheel.
+
+## Native module groups
+
+Put a new export in its group's `module.c` table and in the matching stub
+and CPython module. The class implementations live in their existing
+directories under `src/`. When changing build selection, keep the group
+patterns and dependencies in `micropython.mk` and `micropython.cmake` in
+step with the CircuitPython bindings. See [the module reference](docs/reference/modules.md).

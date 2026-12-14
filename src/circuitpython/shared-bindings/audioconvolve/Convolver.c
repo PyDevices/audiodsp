@@ -1,4 +1,4 @@
-// audioconvolve.Convolver bindings for CircuitPython.
+// audiospace.Convolver bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

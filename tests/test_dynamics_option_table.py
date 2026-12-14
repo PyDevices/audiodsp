@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The three option tables for `audiodynamics` must agree, name for number.
+"""The three option tables for `audiotone` must agree, name for number.
 
 `Dynamics` takes its settings by keyword, and each keyword has to reach the
 same slot in `audiodsp_dynamics_configure()` on all three targets. Three tables
@@ -10,7 +10,7 @@ say which slot:
 
     src/shared/audiodsp_dynamics.h   the C enum -- the authority
     src/audiodynamics/Dynamics.c    MicroPython, name -> enum constant
-    src/cpython/audiodynamics.py    the CPython twin, name -> a LITERAL INTEGER
+    src/cpython/audiotone.py    the CPython twin, name -> a LITERAL INTEGER
     src/circuitpython/shared-bindings/audiodynamics/Dynamics.c
                                     the CircuitPython binding, name -> constant
 
@@ -46,7 +46,7 @@ HEADER = ROOT / "src" / "shared" / "audiodsp_dynamics.h"
 BINDING = ROOT / "src" / "audiodynamics" / "Dynamics.c"
 SPIKE = (ROOT / "src" / "circuitpython" / "shared-bindings"
          / "audiodynamics" / "Dynamics.c")
-TWIN = ROOT / "src" / "cpython" / "audiodynamics.py"
+TWIN = ROOT / "src" / "cpython" / "audiotone.py"
 
 PREFIX = "AUDIODSP_DYNAMICS_OPT_"
 
@@ -86,11 +86,11 @@ def spike_pairs():
 
 
 def twin_numbers():
-    """`{python name: slot}` out of the CPython twin's `_OPTIONS`."""
+    """`{python name: slot}` out of the CPython twin's `_DYNAMICS_OPTIONS`."""
     text = TWIN.read_text()
-    body = re.search(r"^_OPTIONS = \{(.*?)^\}", text, re.DOTALL | re.MULTILINE)
+    body = re.search(r"^_DYNAMICS_OPTIONS = \{(.*?)^\}", text, re.DOTALL | re.MULTILINE)
     if body is None:
-        raise AssertionError("no _OPTIONS mapping in %s" % TWIN)
+        raise AssertionError("no _DYNAMICS_OPTIONS mapping in %s" % TWIN)
     found = re.findall(r'"([A-Za-z0-9_]+)"\s*:\s*(\d+)', body.group(1))
     return dict((name, int(slot)) for name, slot in found)
 

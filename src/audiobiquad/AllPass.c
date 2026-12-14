@@ -1,4 +1,4 @@
-// audiobiquad.AllPass. See AllPass.h for provenance.
+// audiotone.AllPass. See AllPass.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audiobiquad/AllPass.h"
@@ -40,7 +40,7 @@ static mp_obj_t audiobiquad_allpass_make_new(const mp_obj_type_t *type,
     mp_int_t stages = args[ARG_stages].u_int;
     if (stages < 1 || stages > (mp_int_t)AUDIODSP_FILTER_F32_MAX_STAGES) {
         mp_raise_ValueError(MP_ERROR_TEXT(
-            "stages must be between 1 and audiobiquad.MAX_STAGES"));
+            "stages must be between 1 and audiotone.MAX_STAGES"));
     }
 
     // `buffer_size` is bytes per block, as on the CircuitPython effects, so a
@@ -75,7 +75,7 @@ static mp_obj_t audiobiquad_allpass_make_new(const mp_obj_type_t *type,
         (uint32_t)channel_count, (uint32_t)stages);
     // `stages` sizes the state, so it is fixed at construction and the state
     // is allocated by the binding -- the DSP layer only borrows the pointer,
-    // the same division of labour audioecho and audioconvolve use.
+    // the same division of labour audiospace.FeedbackDelay and audiospace.Convolver use.
     const uint32_t count = (uint32_t)(channel_count * stages);
     float *lanes = m_malloc((size_t)count * sizeof(float));
     memset(lanes, 0, (size_t)count * sizeof(float));

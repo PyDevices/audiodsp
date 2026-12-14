@@ -1,9 +1,5 @@
-// audioconvolve.Convolver -- MicroPython bindings over the runtime-neutral
+// audiospace.Convolver -- MicroPython bindings over the runtime-neutral
 // partitioned convolution in shared/audiodsp_convolve.c.
-//
-// Its own module for the same reason audioecho is: a class that only exists
-// where audiodsp's build has been applied has to be absent and say so on a
-// stock CircuitPython board, rather than quietly being a different effect.
 //
 // The storage is one block, allocated here and carved up by the DSP layer,
 // because how much a convolver needs depends on the impulse it is going to be

@@ -24,7 +24,7 @@ Tested on: the unix port of MicroPython 1.30 preview and CPython 3.12 on
 Linux, which print the same lines.
 """
 
-import audiobiquad
+import audiotone
 from audiodsp_util import float32, float32_bits
 
 # Change these to match your setup.
@@ -38,5 +38,5 @@ print("as a board holds it: %.12f (bits %s)" % (held, float32_bits(held)))
 print("already single precision here:", held == corner)
 
 # Give the rounded corner to a filter and print its coefficients' bits.
-lowpass = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=held, sample_rate=48000)
+lowpass = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=held, sample_rate=48000)
 print("coefficients:", " ".join(float32_bits(c) for c in lowpass.coefficients))

@@ -1,4 +1,4 @@
-// audiobiquad.AllPass for CircuitPython: the buffer plumbing around
+// audiotone.AllPass for CircuitPython: the buffer plumbing around
 // shared/audiodsp_filter_f32.c. See AllPass.h.
 //
 // SPDX-License-Identifier: MIT

@@ -9,7 +9,7 @@ description = "CircuitPython-compatible audio synthesis and effects for PyDevice
 readme = "README.md"
 requires-python = ">=3.11"
 # audiovorbis compiles Xiph's Tremor into the extension, under its own
-# BSD-3-Clause licence, and audiofeatures compiles TensorFlow Lite Micro's
+# BSD-3-Clause licence, and audioanalysis compiles TensorFlow Lite Micro's
 # microfrontend (Apache-2.0) and kissfft (BSD-3-Clause). Their texts travel
 # with the wheel. audiomp3 compiles the Helix MP3 decoder, under the
 # RealNetworks Public Source License 1.0, which its source files state
@@ -45,7 +45,11 @@ Repository = "https://github.com/PyDevices/audiodsp"
 Issues = "https://github.com/PyDevices/audiodsp/issues"
 
 [tool.setuptools]
-py-modules = ["audiocore", "synthio", "audiomixer", "audiofilters", "audiodelays", "audiofreeverb", "audiospeed", "audiodynamics", "audioroute", "audiomath", "audioecho", "audioconvolve", "audiobiquad", "audioshaper", "audioladder", "audiooscillator", "audioverb", "audiomodal", "audiofm", "audiosampler", "audiometer", "audiofeatures", "audiopump", "audiovorbis", "audiomp3", "audiograph"]
+py-modules = [
+  "audioanalysis", "audiocore", "audiodelays", "audiofilters", "audiofreeverb",
+  "audiograph", "audiomixer", "audiomp3", "audiopump", "audiospace", "audiospeed",
+  "audiotone", "audioutility", "audiovoices", "audiovorbis", "synthio",
+]
 # Keep py-modules explicit: src/cpython is the root package directory now, and
 # an automatic scan there would also pick up anything else that lands in it.
 packages = ["audiorender", "audiodsp_util"]
@@ -62,7 +66,7 @@ packages = ["audiorender", "audiodsp_util"]
 # stops (docs/how-it-works/correctness-standard.md, audiodsp#80, audiocomponents#75).
 
 # The CPython target is one directory: src/cpython holds the extension source,
-# the extension built in place, and the thirteen modules that wrap it. They are
+# the extension built in place, and the Python modules that wrap it. They are
 # top-level modules once installed -- `import audiocore` -- so the "" entry
 # below is what remaps the root package, and it is also what puts a
 # `build_ext --inplace` .so beside the wrappers instead of at the repo root.

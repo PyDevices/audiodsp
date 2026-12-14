@@ -4,12 +4,12 @@
 
 """Deterministic Dynamics PCM for the options the original never had.
 
-    dynamics_options_probe.py audiodynamics
+    dynamics_options_probe.py audiotone
 
 Like `feedback_delay_probe.py` and `dynamics_extras_probe.py`, this has no
 oracle. `dynamics_probe.py` is held against micropython-vst3's
 `vstaudio_dsp.c` compiled unmodified, so it may only use forms that original
-accepts; everything the effects program added to `audiodynamics` -- the RMS
+accepts; everything the effects program added to `audiotone` -- the RMS
 detector, the feedback and external-key detector topologies, the 4x true-peak
 reconstruction, the key band's second pole and low corner, Key Listen, the
 settable expander/gate depth, the gate's four-stage envelope, the
@@ -30,7 +30,7 @@ from array import array
 import audiocore
 from audiodsp_util import float32_bits
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiodynamics"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 dynamics = __import__(MODULE)

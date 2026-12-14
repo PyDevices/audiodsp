@@ -4,7 +4,7 @@
 
 """Tank: a filter or the modulation taken to 0 and brought back.
 
-    tank_return_probe.py audioverb
+    tank_return_probe.py audiospace
 
 A corner of 0 takes `bandwidth_hz`, `low_cut_hz` or `damping_hz` out. Their
 states used to stop where they were, so a corner brought back started from
@@ -26,7 +26,7 @@ from array import array
 
 import audiocore
 
-verb = __import__(sys.argv[1] if len(sys.argv) > 1 else "audioverb")
+verb = __import__(sys.argv[1] if len(sys.argv) > 1 else "audiospace")
 
 RATE = 8000
 FRAMES = 256

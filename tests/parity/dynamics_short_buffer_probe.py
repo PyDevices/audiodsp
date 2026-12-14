@@ -26,9 +26,9 @@ so every block from 5 on must be exact silence.
 from array import array
 
 import audiocore
-import audiodynamics
+import audiotone
 import audiofilters
-import audioroute
+import audioutility
 
 RATE = 48000
 
@@ -59,7 +59,7 @@ def reblock(channels, frames):
 
 
 def dynamics(channels):
-    return audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+    return audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                   sample_rate=RATE, channel_count=channels,
                                   threshold_db=-12.0, ratio=4.0)
 
@@ -75,11 +75,11 @@ def report(name, block, data):
 
 
 def run(shape, channels, frames, blocks=10, end_at=None):
-    port = audioroute.Port(reblock(channels, frames))
+    port = audioutility.Port(reblock(channels, frames))
     empty = audiocore.RawSample(memoryview(array("h", [0, 0]))[0:0],
                                 sample_rate=RATE, channel_count=channels)
     if shape == "chain":
-        splitter = audioroute.Splitter(port, taps=1)
+        splitter = audioutility.Splitter(port, taps=1)
         first = dynamics(channels)
         first.play(splitter.tap(0))
         node = dynamics(channels)

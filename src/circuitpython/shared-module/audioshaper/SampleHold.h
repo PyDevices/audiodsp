@@ -1,4 +1,4 @@
-// audioshaper.SampleHold for CircuitPython. See audiodsp's
+// audiotone.SampleHold for CircuitPython. See audiodsp's
 // src/audioshaper/SampleHold.h for the MicroPython twin and for why an exact
 // rational hold is a node of audiodsp's own rather than a rate form added to
 // `audiospeed.SpeedChanger`; the arithmetic is the same

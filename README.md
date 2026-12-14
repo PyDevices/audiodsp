@@ -15,7 +15,7 @@ git clone https://github.com/PyDevices/audiodsp ~/build/audiodsp && ~/build/audi
 The first is for a desktop. The second is for a MicroPython firmware build: add `include("/home/you/build/audiodsp/manifest.py")` to your port's manifest, and [Install](docs/get-started/install.md) has the rest.
 
 ```python
-import array, math, audiobiquad, audiocore
+import array, math, audiotone, audiocore
 
 RATE = 48000
 
@@ -24,7 +24,7 @@ def gain_db(freq):
     sine = array.array("h", (int(16000 * math.sin(2 * math.pi * freq * i / RATE))
                              for i in range(12000)))
     src = audiocore.RawSample(sine, sample_rate=RATE, channel_count=1)
-    lp = audiobiquad.Biquad(mode=audiobiquad.LOW_PASS, frequency=1000, Q=0.707,
+    lp = audiotone.Biquad(mode=audiotone.LOW_PASS, frequency=1000, Q=0.707,
                             sample_rate=RATE, channel_count=1)
     lp.play(src)
     peaks = [max(map(abs, memoryview(audiocore.get_buffer(lp)[1]).cast("h")))

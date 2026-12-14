@@ -712,7 +712,7 @@ static PyObject *biquad_state_process(audiodsp_biquad_state_object_t *self,
         input.len);
     PyBuffer_Release(&input);
     if (result == NULL) return NULL;
-    // CircuitPython's kernel, not audiobiquad's beside it: this backs
+    // CircuitPython's kernel, not audiotone.Biquad's beside it: this backs
     // synthio.Biquad and audiofilters.Filter, which CircuitPython also has, so
     // they render CircuitPython's bytes. audiodsp#77, 2026-09-09.
     audiodsp_biquad_cp_coefficients_t coefficients;
@@ -807,11 +807,11 @@ static PyType_Spec biquad_state_spec = {
     .slots = biquad_state_slots,
 };
 
-// --- audiodynamics / audioroute ---------------------------------------
+// --- audiotone.Dynamics / audioutility.Splitter ---------------------------------------
 //
 // Unlike the CircuitPython-derived effects above, these two nodes come from
 // micropython-vst3's `vstaudio` usermod. The wrappers that drive them live in
-// audiodynamics.py and audioroute.py; what is exposed here is the state each
+// audiotone.py and audioutility.py; what is exposed here is the state each
 // keeps between blocks, so the arithmetic stays in the same C the MicroPython
 // build compiles.
 
@@ -1131,7 +1131,7 @@ static PyType_Spec splitter_ring_spec = {
     .slots = splitter_ring_slots,
 };
 
-// audioecho.FeedbackDelay's line and filters. Unlike multiply_s16() below --
+// audiospace.FeedbackDelay's line and filters. Unlike multiply_s16() below --
 // which is a plain function, because the multiply carries no state at all and
 // the Python side already holds its one setting -- this one is all state: the
 // delay line dwarfs everything else in the object. So it is a type, the way
@@ -1363,11 +1363,11 @@ static PyType_Spec feedback_delay_state_spec = {
     .slots = feedback_delay_state_slots,
 };
 
-// audiobiquad's two kernels. Both are state plus a small config, so both are
-// types rather than plain functions -- the way DynamicsState and
+// The kernels of audiotone.Biquad and audiotone.AllPass. Both are state plus a
+// small config, so both are types rather than plain functions -- the way DynamicsState and
 // FeedbackDelayState are, and unlike multiply_s16() below.
 //
-// The Python side (src/cpython/audiobiquad.py) resolves synthio BlockInputs
+// The Python side (src/cpython/audiotone.py) resolves synthio BlockInputs
 // once per chunk and hands the floats down here, which is exactly what the
 // MicroPython bindings do with synthio_block_slot_get_limited(). Neither
 // target evaluates a block inside the sample loop.
@@ -1625,7 +1625,7 @@ static PyType_Spec allpass_f32_state_spec = {
     .slots = allpass_f32_state_slots,
 };
 
-// audioshaper.Waveshaper's half-band memories, play position and curve. A
+// audiotone.Waveshaper's half-band memories, play position and curve. A
 // type rather than a plain function, the way FeedbackDelayState is: the
 // half-bands carry state across blocks, and the curve is an allocation.
 
@@ -1789,7 +1789,7 @@ static PyType_Spec waveshaper_state_spec = {
     .slots = waveshaper_state_slots,
 };
 
-// audioshaper.SampleHold's ratio and held frame. A type rather than a plain
+// audiotone.SampleHold's ratio and held frame. A type rather than a plain
 // function because the accumulator is what makes the node exact: it has to
 // survive from one block to the next, and the Python side must not be able to
 // lose it. The whole of it is two integers and four bytes.
@@ -2083,7 +2083,7 @@ static PyType_Spec drift_state_spec = {
     .slots = drift_state_slots,
 };
 
-// audioladder.Ladder's integrators and solver history. Small enough to sit in
+// audiotone.Ladder's integrators and solver history. Small enough to sit in
 // the object -- unlike FeedbackDelayState above there is no line to allocate,
 // four floats a stage and three more a channel is the whole of it -- but a
 // type all the same, because it is state and the Python side must not be able
@@ -2244,7 +2244,7 @@ static PyType_Spec ladder_state_spec = {
     .slots = ladder_state_slots,
 };
 
-// audiooscillator.Oscillator's phase and the half-finished sample its
+// audiovoices.Oscillator's phase and the half-finished sample its
 // band-limiting kernel is still adding to. The pulling loop over the four
 // inputs is the Python wrapper's; this renders one run of frames from the
 // inputs it is handed.
@@ -2395,9 +2395,9 @@ static PyType_Spec oscillator_state_spec = {
     .slots = oscillator_state_slots,
 };
 
-// audioverb.Tank's twelve lines, its predelay and its filters. All state, and
+// audiospace.Tank's twelve lines, its predelay and its filters. All state, and
 // a great deal of it: one allocation carved up by the DSP layer, exactly as in
-// the MicroPython binding and in audioconvolve's.
+// the MicroPython binding and in audiospace.Convolver's.
 
 typedef struct {
     PyObject_HEAD
@@ -2679,7 +2679,7 @@ static PyType_Spec tank_state_spec = {
     .slots = tank_state_slots,
 };
 
-// audiomodal.Bank's mode table, coefficients and recursion memory. One
+// audiovoices.Bank's mode table, coefficients and recursion memory. One
 // allocation per array, carved up the same way the MicroPython binding does
 // it -- the DSP layer never allocates.
 typedef struct {
@@ -2849,7 +2849,7 @@ static PyType_Spec modal_state_spec = {
     .slots = modal_state_slots,
 };
 
-// audiofm.Synth's voices and its kernel state. The voice array is allocated
+// audiovoices.Synth's voices and its kernel state. The voice array is allocated
 // here and borrowed by the kernel, the same split the MicroPython binding
 // makes.
 typedef struct {
@@ -3102,7 +3102,7 @@ static PyObject *audiodsp_fm_patch_max_py(PyObject *module,
         AUDIODSP_FM_PATCH_BYTES);
 }
 
-// audiosampler.Sampler's voice table, mix accumulator and the buffer each
+// audiovoices.Sampler's voice table, mix accumulator and the buffer each
 // voice is reading. The kernel borrows a pointer into each buffer; this
 // object holds the Py_buffer that keeps the exporter alive and unresized for
 // as long as the voice sounds, and lets go of it when the voice stops --
@@ -3544,7 +3544,7 @@ static PyType_Spec sampler_state_spec = {
     .slots = sampler_state_slots,
 };
 
-// audioconvolve.Convolver's transform tables, frequency-delay line and stored
+// audiospace.Convolver's transform tables, frequency-delay line and stored
 // impulse. All state, and a great deal of it, in two allocations carved up
 // by the DSP layer: the history in one and the impulse in another, the
 // layout the MicroPython binding uses, so that load() and synthesize() can
@@ -3847,7 +3847,7 @@ static PyType_Spec convolver_state_spec = {
     .slots = convolver_state_slots,
 };
 
-// --- MeterState: audiometer's engine (shared/audiodsp_meter.c) -------------
+// --- MeterState: audioanalysis.Meter's engine (shared/audiodsp_meter.c) -------------
 
 typedef struct {
     PyObject_HEAD
@@ -3947,7 +3947,7 @@ static PyType_Spec meter_state_spec = {
     .slots = meter_state_slots,
 };
 
-// --- FeaturesState: audiofeatures' engine (shared/audiodsp_features.c) ------
+// --- FeaturesState: audioanalysis.Frontend's engine (shared/audiodsp_features.c) ------
 
 typedef struct {
     PyObject_HEAD
@@ -6047,7 +6047,7 @@ static char audiodsp_native_format(const char *format) {
 }
 
 // cast_into(dst, src, scale): shared/audiodsp_cast.h into a buffer the caller
-// owns. audiomath.cast_into gives scale its default.
+// owns. audioutility.cast_into gives scale its default.
 static PyObject *audiodsp_py_cast_into(PyObject *module, PyObject *args) {
     PyObject *dst_obj;
     PyObject *src_obj;
@@ -6103,7 +6103,7 @@ static PyObject *audiodsp_py_cast_into(PyObject *module, PyObject *args) {
     Py_RETURN_NONE;
 }
 
-// audiomath.SubOctave's divider. Unlike multiply_s16() above -- which is a
+// audioutility.SubOctave's divider. Unlike multiply_s16() above -- which is a
 // plain function, because the multiply carries no state at all -- the divider
 // is nothing but state: the count has to survive from one block to the next,
 // and a chain that restarted it every block would flip polarity at the block

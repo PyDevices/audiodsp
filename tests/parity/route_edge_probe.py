@@ -21,7 +21,7 @@ from array import array
 
 import audiocore
 import audiomixer
-import audioroute
+import audioutility
 
 RATE = 48000
 
@@ -52,18 +52,18 @@ def pull(node):
 # split-part-frame
 source = audiocore.RawSample(array("h", [1000, 2000, 3000]),
                              sample_rate=RATE, channel_count=2)
-splitter = audioroute.Splitter(source, taps=1)
+splitter = audioutility.Splitter(source, taps=1)
 tap = splitter.tap(0)
 print("EDGE split-part-frame", " ".join(pull(tap) for _ in range(3)))
 
 # midside-surface
-node = audioroute.MidSide(width=1.0)
+node = audioutility.MidSide(width=1.0)
 print("EDGE midside-surface",
       " ".join(name for name in ("deinit", "play", "playing", "set", "stop")
                if hasattr(node, name)))
 
 # midside-set-twice
-node = audioroute.MidSide(width=1.0, sample_rate=RATE)
+node = audioutility.MidSide(width=1.0, sample_rate=RATE)
 node.play(audiocore.RawSample(ramp(2048), sample_rate=RATE, channel_count=2))
 node.set(width=0.25)
 node.set(width=1.75)

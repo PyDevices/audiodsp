@@ -47,7 +47,7 @@
 #include "shared/audiodsp_fft.h"
 
 //: Frames one output block carries, and taps in one partition. The same 256
-//: audiodynamics, audiomath and audioecho use, so a chain built out of
+//: audiotone.Dynamics, audioutility.Multiply and audiospace.FeedbackDelay use, so a chain built out of
 //: several of them moves in one block size.
 #define AUDIODSP_CONVOLVE_FRAMES 256u
 

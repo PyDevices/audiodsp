@@ -6,7 +6,7 @@
 
 | node | held to | bar |
 |---|---|---|
-| `PHASER` | `audiobiquad.AllPass` on one channel, fed the same frequency, feedback and mix each 256-frame block | 0 counts |
+| `PHASER` | `audiotone.AllPass` on one channel, fed the same frequency, feedback and mix each 256-frame block | 0 counts |
 | `BIQUAD`, `BIQUAD_RAMP` | the float kernel with the same ramp, a move every block | 0 counts |
 | `LAG`, linear | vrack's `dsp/glide.py` `GlideCore` (OFF, ON, AUTO with legato, a new note mid-glide, the bend on top) | 0 counts |
 | `LAG`, one-pole | vrack's `dsp/utility.py` `GlideCore` | 1 count |
@@ -16,7 +16,7 @@
 | `LFO` random | the square: a new level at each of its rising edges, held between | the same samples; levels in range and spread |
 | `SAMPLE_HOLD`, clocked | vrack's `dsp/utility.py` `SampleAndHoldCore`, with no lag and with one | 0 counts; 1 count |
 | `SAMPLE_HOLD`, two edges in a block | latches at each (`SampleAndHoldCore` keeps one a block) | the second edge's sample |
-| `SAMPLE_HOLD`, rate | `audioshaper.SampleHold` at `num` = the sample rate, `den` = the rate | 0 counts |
+| `SAMPLE_HOLD`, rate | `audiotone.SampleHold` at `num` = the sample rate, `den` = the rate | 0 counts |
 | `TWOPOLE`, CMOS low-pass, band-pass, high-pass | vrack's `dsp/twopole.py` `CMOSFilterCore`, with the cutoff CV still, stepping between blocks, running through a block, and not connected | 0 counts |
 | `TWOPOLE`, Sallen-Key low-pass and high-pass | `SallenKeyLPFCore` and `SallenKeyHPFCore`, the same four CV cases | 1 count, on under 1 sample in 100 (the float `tanh`) |
 | `OVERDRIVE` | vrack's `OverdriveCore`: `audiofilters.Distortion` in overdrive mode with soft clipping, then `audiofilters.Filter` with a `synthio.Biquad` high shelf, driven the way vrack's bridge drives them | 0 counts |
@@ -24,7 +24,7 @@
 | `PAN` | two `MIX` nodes, one a side, given the balance's gains in float32: centred, panned, past the ends, with gains and pans moving between blocks, an open input, a reset and a skipped group | 0 counts |
 | `WAVEFOLD` | vrack's `dsp/wavefolder.py` `WavefolderCore`, with no CV, a fold CV, the knobs moving, a hot input, an open input and the bypass at fold 0.001 | 1 count, on about 1 sample in 1000 (the sine is a polynomial) |
 | `LPG` | vrack's `dsp/lpg.py` `LowPassGateCore`, its filter `audiofilters.Filter` with a `synthio.Biquad` low-pass driven as vrack's bridge drives it: VCF, VCA and BOTH, struck, on a control, with the manual level, the knobs and level moving, a hot input and an open one | 1 count (the node's own exp and pow against libm's); 0 measured over 168192 samples |
-| `MODAL` | vrack's `dsp/modal.py` `ModalResonatorCore`: its `Exciter` in float32, the sum cast to int16 as vrack's bridge casts it, and `audiomodal.Bank` pulled 256 frames at a time, lined up with its input: bar and membrane ratios, struck, rung by noise, mix 0, a mode turned off, the knobs moving, and 32 to 256 frames | 1 count (the strike's burst is a product where numpy takes an exp); 586 of 170240 samples measured |
+| `MODAL` | vrack's `dsp/modal.py` `ModalResonatorCore`: its `Exciter` in float32, the sum cast to int16 as vrack's bridge casts it, and `audiovoices.Bank` pulled 256 frames at a time, lined up with its input: bar and membrane ratios, struck, rung by noise, mix 0, a mode turned off, the knobs moving, and 32 to 256 frames | 1 count (the strike's burst is a product where numpy takes an exp); 586 of 170240 samples measured |
 | `ACID` | vrack's `dsp/ladder.py` `AcidFilterCore`: four one-pole stages, high-passed feedback and the accent capacitor, with the cutoff, resonance and env_mod moving and accent bursts | 1 count (the graph's `tanh` polynomial against libm's) |
 | `SPRING` | vrack's `dsp/reverb.py` `SpringReverbCore` over `audiofreeverb.Freeverb` at mix 1.0, dry and wet mixed as the rack mixes them: two tanks, decay and decay + 0.05 | 0 counts |
 | `ADSR2` | vrack's `dsp/envelope.py` `EnvelopeCore` contour remapped to start at `initial` and peak at `attack_level`, as poly80's filter envelope remaps it | 0 counts |
@@ -47,12 +47,11 @@ import math
 import unittest
 
 import _audiodsp
-import audiobiquad
+import audiotone
 import audiocore
 import audiofilters
 import audiofreeverb
 import audiograph as ag
-import audioshaper
 import synthio
 
 RATE = 48000
@@ -118,7 +117,7 @@ class Phaser(unittest.TestCase):
     def render_both(self, stages, settings):
         blocks = len(settings)
         source = program(blocks)
-        ap = audiobiquad.AllPass(stages=stages, frequency=1000.0, feedback=0.0,
+        ap = audiotone.AllPass(stages=stages, frequency=1000.0, feedback=0.0,
                                  mix=0.5, sample_rate=RATE, channel_count=1)
         ap.play(audiocore.RawSample(source, sample_rate=RATE, channel_count=1))
         rig = Rig(256, ag.PHASER, 1, float(stages))
@@ -539,7 +538,7 @@ class SampleHold(unittest.TestCase):
         for rate in (26040, 9000, 48000):
             blocks = 24
             source = array("h", [v for block in held_signal(128, blocks) for v in block])
-            node = audioshaper.SampleHold(
+            node = audiotone.SampleHold(
                 audiocore.RawSample(source, sample_rate=RATE, channel_count=1),
                 num=RATE, den=rate)
             want = []
@@ -1527,7 +1526,7 @@ class Lpg(unittest.TestCase):
 
 # ------------------------------------------------------------------- MODAL --
 
-import audiomodal  # noqa: E402
+import audiovoices  # noqa: E402
 
 MODAL_BAR = (1.0, 2.0, 3.0, 4.2, 7.9, 9.8, 11.9, 14.2)
 MODAL_MEMBRANE = (1.0, 1.59, 2.14, 2.30, 2.65, 2.92, 3.16, 3.50)
@@ -1536,7 +1535,7 @@ MODAL_MEMBRANE = (1.0, 1.59, 2.14, 2.30, 2.65, 2.92, 3.16, 3.50)
 class ModalRef:
     """vrack's `ModalResonatorCore`: its `Exciter` transcribed in float32 as
     numpy runs it, the sum rounded to int16 by the bridge's cast, and an
-    `audiomodal.Bank` pulled 256 frames at a time behind a passthrough
+    `audiovoices.Bank` pulled 256 frames at a time behind a passthrough
     `audiofilters.Filter`, as vrack's `ChunkedBridge` pulls it. The rack hears
     each chunk 256 frames late; this lines the chunk up with its input."""
 
@@ -1545,7 +1544,7 @@ class ModalRef:
         self.high = False
         self.level = 0.0
         self.pending = 0
-        self.bank = audiomodal.Bank(sample_rate=RATE, modes=8, channel_count=1,
+        self.bank = audiovoices.Bank(sample_rate=RATE, modes=8, channel_count=1,
                                     mix=1.0, gain=1.0)
         self.input = array("h", bytes(512))
         source = audiocore.RawSample(self.input, channel_count=1, sample_rate=RATE)
@@ -1760,7 +1759,7 @@ STRUCK_CLAVI_C4 = (
 class StruckRef:
     """vrack's `HammerExciter` and `StruckBarCore` (`dsp/keys.py`): the hammer
     or pluck pulse rendered in float32 as numpy runs it, cast to int16 by the
-    bridge's rounding, and processed by a 24-mode `audiomodal.Bank` (`mix=1.0`,
+    bridge's rounding, and processed by a 24-mode `audiovoices.Bank` (`mix=1.0`,
     `gain=0.0625`)."""
 
     def __init__(self, frames, table=STRUCK_TINE_C4):
@@ -1771,7 +1770,7 @@ class StruckRef:
         self.pulse_amp = 0.0
         self.pulse_active = False
         self.pulse_shape = ag.STRUCK_HAMMER
-        self.bank = audiomodal.Bank(sample_rate=RATE, modes=24, channel_count=1,
+        self.bank = audiovoices.Bank(sample_rate=RATE, modes=24, channel_count=1,
                                     mix=1.0, gain=0.0625)
         self.table = tuple((f32(r), f32(d), f32(g)) for r, d, g in table)
         self.tuned_f0 = None

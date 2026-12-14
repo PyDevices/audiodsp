@@ -16,11 +16,11 @@ have. Start with install, then your first program.
 - [Use audiodsp on stock MicroPython](guides/install-on-stock-micropython.md), with no firmware to build.
 - [Play computed audio](guides/play-computed-audio.md) with `audiopump.Ring`.
 - [Run audio off the interpreter thread](guides/run-the-audio-pump.md) with `audiopump`, or on several threads of your own.
-- [Change what plays without a click](guides/change-without-a-click.md) with `fade=` or `audioroute.Port`.
+- [Change what plays without a click](guides/change-without-a-click.md) with `fade=` or `audioutility.Port`.
 - [Decode Ogg Vorbis](guides/decode-vorbis.md).
-- [Filter a sound](guides/filter-a-sound.md) with `audiobiquad`.
-- [Play recorded notes](guides/play-recorded-notes.md) with `audiosampler`.
-- [Play FM voices](guides/play-fm-voices.md) with `audiofm`.
+- [Filter a sound](guides/filter-a-sound.md) with `audiotone`.
+- [Play recorded notes](guides/play-recorded-notes.md) with `audiovoices`.
+- [Play FM voices](guides/play-fm-voices.md) with `audiovoices`.
 - [Meter levels](guides/meter-levels.md) for a spectrum display.
 - [Speech features](guides/speech-features.md) for a wake word model.
 - [Speak text](guides/speak-text.md) with `picotts`.
@@ -28,10 +28,10 @@ have. Start with install, then your first program.
 ## Reference
 
 - [The modules](reference/modules.md): what ships, and where each is documented.
-- [Sources and synthesis](reference/sources-and-synthesis.md): `audiocore`, `audiomp3`, `synthio`, `audiooscillator`, `audiomodal`, `audiofm`, `audiosampler`, `audiograph`.
-- [Filters and effects](reference/filters-and-effects.md): `audiobiquad`, `audiodynamics`, `audioecho`, `audioshaper`, `audioladder`, `audioverb`, `audiofilters`, `audiodelays`, `audiofreeverb`, `audiospeed`, `audioconvolve`.
-- [Mixing and routing](reference/mixing-and-routing.md): `audiomixer`, `audioroute`.
-- [Analysis and utilities](reference/analysis-and-utilities.md): `audiometer`, `audiofeatures`, `audiomath`.
+- [Sources and synthesis](reference/sources-and-synthesis.md): `audiocore`, `audiomp3`, `synthio`, `audiovoices`, `audiograph`.
+- [Filters and effects](reference/filters-and-effects.md): `audiotone`, `audiospace`, `audiofilters`, `audiodelays`, `audiofreeverb`, `audiospeed`.
+- [Mixing and routing](reference/mixing-and-routing.md): `audiomixer`, `audioutility`.
+- [Analysis and utilities](reference/analysis-and-utilities.md): `audioanalysis`, `audioutility`.
 - [audiopump](reference/audiopump.md): status, builds, sources.
 - [Vorbis](reference/vorbis.md): `audiovorbis`, the C interface, memory and tests.
 

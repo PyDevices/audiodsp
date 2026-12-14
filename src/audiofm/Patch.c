@@ -1,4 +1,4 @@
-// audiofm.Patch and audiofm.Operator. See Patch.h.
+// audiovoices.Patch and audiovoices.Operator. See Patch.h.
 // SPDX-License-Identifier: MIT
 
 #include "audiofm/Patch.h"

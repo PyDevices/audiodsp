@@ -1,4 +1,4 @@
-// audiodynamics.Dynamics bindings for CircuitPython.
+// audiotone.Dynamics bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

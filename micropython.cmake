@@ -15,43 +15,50 @@ add_library(usermod_mpaudio INTERFACE)
 # Every module by default. A firmware short of flash names the ones it needs,
 # from its board or variant .cmake file or on the command line:
 #
-#   set(AUDIODSP_MODULES audiocore audiopump audiomixer synthio audiometer)
-#   idf.py build -DAUDIODSP_MODULES="audiopump;audiometer"
+#   set(AUDIODSP_MODULES audiocore audiopump audiomixer synthio audioanalysis)
+#   idf.py build -DAUDIODSP_MODULES="audiopump;audioanalysis"
 #
 # Each named module brings the ones it needs (MPAUDIO_NEEDS_<name>, already
 # followed all the way down), audiocore always comes, and the rest aren't
 # compiled: importing one raises ImportError, as for any module a firmware
 # doesn't have. micropython.mk reads the same variable for the Make ports.
 set(MPAUDIO_ALL_MODULES
-    audiobiquad audioconvolve audiocore audiodelays audiodynamics audioecho
-    audiofeatures audiofilters audiofm audiofreeverb audiograph audioladder
-    audiomath audiometer audiomixer audiomodal audiomp3 audiooscillator
-    audiopump audioroute audiosampler audioshaper audiospeed audioverb
-    audiovorbis synthio)
-# What each module needs besides audiocore. The effects don't call synthio,
-# but their filters and block inputs are synthio objects, so they bring it.
-# audiopump's events strike an audiomodal.Bank, which is compiled out when
-# that module is (AUDIODSP_WITHOUT_<NAME>), so it isn't a need.
+    audioanalysis audiocore audiodelays audiofilters audiofreeverb audiograph
+    audiomixer audiomp3 audiopump audiospace audiospeed audiotone audioutility
+    audiovoices audiovorbis synthio)
+# Dependencies are transitive. Pump events can strike an audiovoices.Bank
+# when audiovoices is present, and are compiled without it otherwise.
+set(MPAUDIO_NEEDS_audioanalysis audiopump audiomixer synthio)
 set(MPAUDIO_NEEDS_audiomixer synthio)
 set(MPAUDIO_NEEDS_audiopump audiomixer synthio)
-set(MPAUDIO_NEEDS_audiometer audiopump audiomixer synthio)
-set(MPAUDIO_NEEDS_audiofeatures audiopump audiomixer synthio)
 set(MPAUDIO_NEEDS_audiograph audiopump audiomixer synthio)
-set(MPAUDIO_NEEDS_audiobiquad synthio)
+set(MPAUDIO_NEEDS_audiotone synthio)
 set(MPAUDIO_NEEDS_audiofilters synthio)
 set(MPAUDIO_NEEDS_audiodelays audiofilters synthio)
 set(MPAUDIO_NEEDS_audiofreeverb audiofilters synthio)
 
+# Source directories that still hold each group's implementations.
+set(MPAUDIO_FOLDERS_audioutility audioroute audiomath)
+set(MPAUDIO_FOLDERS_audiotone audiobiquad audioshaper audioladder audiodynamics)
+set(MPAUDIO_FOLDERS_audiospace audioecho audioverb audioconvolve)
+set(MPAUDIO_FOLDERS_audiovoices audiosampler audiooscillator audiomodal audiofm)
+set(MPAUDIO_FOLDERS_audioanalysis audiofeatures audiometer)
+
 set(MPAUDIO_MODULES ${MPAUDIO_ALL_MODULES})
 set(MPAUDIO_LEFT_OUT)
-if(AUDIODSP_MODULES)
-    string(REPLACE "," ";" _mpaudio_named "${AUDIODSP_MODULES}")
-    string(REPLACE " " ";" _mpaudio_named "${_mpaudio_named}")
-    list(REMOVE_ITEM _mpaudio_named "")
+string(REPLACE "," ";" _mpaudio_named "${AUDIODSP_MODULES}")
+string(REPLACE " " ";" _mpaudio_named "${_mpaudio_named}")
+list(REMOVE_ITEM _mpaudio_named "")
+if(NOT "${_mpaudio_named}" STREQUAL "")
     set(MPAUDIO_MODULES audiocore)
     foreach(_mod ${_mpaudio_named})
         if(NOT _mod IN_LIST MPAUDIO_ALL_MODULES)
-            message(FATAL_ERROR "audiodsp: AUDIODSP_MODULES names ${_mod}, which isn't one of audiodsp's modules: ${MPAUDIO_ALL_MODULES}")
+            foreach(_group ${MPAUDIO_ALL_MODULES})
+                if(_mod IN_LIST MPAUDIO_FOLDERS_${_group})
+                    message(FATAL_ERROR "audiodsp: invalid AUDIODSP_MODULES: ${_mod}. Use ${_group} for ${_mod}.")
+                endif()
+            endforeach()
+            message(FATAL_ERROR "audiodsp: invalid AUDIODSP_MODULES: ${_mod}. Valid names: ${MPAUDIO_ALL_MODULES}")
         endif()
         list(APPEND MPAUDIO_MODULES ${_mod} ${MPAUDIO_NEEDS_${_mod}})
     endforeach()
@@ -119,9 +126,6 @@ target_sources(usermod_mpaudio INTERFACE
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_fm.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_oscillator.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_sampler.c
-    ${MPAUDIO_SRC_DIR}/shared/audiodsp_meter.c
-    ${MPAUDIO_SRC_DIR}/audiometer/module.c
-    ${MPAUDIO_SRC_DIR}/mpaudio_modules.c
     ${MPAUDIO_SRC_DIR}/audiocore/__init__.c
     ${MPAUDIO_SRC_DIR}/audiocore/pull.c
     ${MPAUDIO_SRC_DIR}/audiocore/block.c
@@ -156,41 +160,32 @@ target_sources(usermod_mpaudio INTERFACE
     ${MPAUDIO_SRC_DIR}/audiodelays/MultiTapDelay.c
     ${MPAUDIO_SRC_DIR}/audiodelays/PitchShift.c
     ${MPAUDIO_SRC_DIR}/audiodelays/module.c
-    ${MPAUDIO_SRC_DIR}/audiodynamics/Dynamics.c
-    ${MPAUDIO_SRC_DIR}/audiodynamics/module.c
+    ${MPAUDIO_SRC_DIR}/audioutility/module.c
     ${MPAUDIO_SRC_DIR}/audioroute/MidSide.c
     ${MPAUDIO_SRC_DIR}/audioroute/Port.c
     ${MPAUDIO_SRC_DIR}/audioroute/Splitter.c
     ${MPAUDIO_SRC_DIR}/audioroute/SplitterTap.c
-    ${MPAUDIO_SRC_DIR}/audioroute/module.c
     ${MPAUDIO_SRC_DIR}/audiomath/Multiply.c
     ${MPAUDIO_SRC_DIR}/audiomath/SubOctave.c
-    ${MPAUDIO_SRC_DIR}/audiomath/module.c
-    ${MPAUDIO_SRC_DIR}/audioecho/FeedbackDelay.c
-    ${MPAUDIO_SRC_DIR}/audioecho/module.c
-    ${MPAUDIO_SRC_DIR}/audioshaper/Waveshaper.c
-    ${MPAUDIO_SRC_DIR}/audioshaper/SampleHold.c
-    ${MPAUDIO_SRC_DIR}/audioshaper/module.c
-    ${MPAUDIO_SRC_DIR}/audioladder/Ladder.c
-    ${MPAUDIO_SRC_DIR}/audioladder/module.c
-    ${MPAUDIO_SRC_DIR}/audiooscillator/Oscillator.c
-    ${MPAUDIO_SRC_DIR}/audiooscillator/module.c
-    ${MPAUDIO_SRC_DIR}/audioconvolve/Convolver.c
-    ${MPAUDIO_SRC_DIR}/audioconvolve/module.c
-    ${MPAUDIO_SRC_DIR}/audiobiquad/Biquad.c
+    ${MPAUDIO_SRC_DIR}/audiotone/module.c
     ${MPAUDIO_SRC_DIR}/audiobiquad/AllPass.c
-    ${MPAUDIO_SRC_DIR}/audiobiquad/module.c
+    ${MPAUDIO_SRC_DIR}/audiobiquad/Biquad.c
+    ${MPAUDIO_SRC_DIR}/audioshaper/SampleHold.c
+    ${MPAUDIO_SRC_DIR}/audioshaper/Waveshaper.c
+    ${MPAUDIO_SRC_DIR}/audioladder/Ladder.c
+    ${MPAUDIO_SRC_DIR}/audiodynamics/Dynamics.c
+    ${MPAUDIO_SRC_DIR}/audiospace/module.c
+    ${MPAUDIO_SRC_DIR}/audioecho/FeedbackDelay.c
     ${MPAUDIO_SRC_DIR}/audioverb/Tank.c
-    ${MPAUDIO_SRC_DIR}/audioverb/module.c
-    ${MPAUDIO_SRC_DIR}/audiomodal/Bank.c
-    ${MPAUDIO_SRC_DIR}/audiomodal/module.c
-    ${MPAUDIO_SRC_DIR}/audiofm/Patch.c
-    ${MPAUDIO_SRC_DIR}/audiofm/Synth.c
-    ${MPAUDIO_SRC_DIR}/audiofm/module.c
+    ${MPAUDIO_SRC_DIR}/audioconvolve/Convolver.c
+    ${MPAUDIO_SRC_DIR}/audiovoices/module.c
     ${MPAUDIO_SRC_DIR}/audiosampler/SampleBuffer.c
     ${MPAUDIO_SRC_DIR}/audiosampler/Sampler.c
     ${MPAUDIO_SRC_DIR}/audiosampler/SamplerVoice.c
-    ${MPAUDIO_SRC_DIR}/audiosampler/module.c
+    ${MPAUDIO_SRC_DIR}/audiooscillator/Oscillator.c
+    ${MPAUDIO_SRC_DIR}/audiomodal/Bank.c
+    ${MPAUDIO_SRC_DIR}/audiofm/Patch.c
+    ${MPAUDIO_SRC_DIR}/audiofm/Synth.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_graph.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_graph_overdrive.c
     ${MPAUDIO_SRC_DIR}/audiograph/Graph.c
@@ -315,17 +310,20 @@ if("audiovorbis" IN_LIST MPAUDIO_MODULES)
     )
 endif()
 
-# --- audiofeatures (Frontend) ---
+# --- audioanalysis (Frontend and Meter) ---
 #
 # See micropython.mk: TensorFlow Lite Micro's microfrontend and kissfft from
 # third_party, compiled as one translation unit by
 # src/shared/audiodsp_microfrontend.c, which renames their symbols and silences
 # their warnings for their own code only.
-if("audiofeatures" IN_LIST MPAUDIO_MODULES)
+if("audioanalysis" IN_LIST MPAUDIO_MODULES)
     target_sources(usermod_mpaudio INTERFACE
         ${MPAUDIO_SRC_DIR}/shared/audiodsp_microfrontend.c
         ${MPAUDIO_SRC_DIR}/shared/audiodsp_features.c
-        ${MPAUDIO_SRC_DIR}/audiofeatures/module.c
+        ${MPAUDIO_SRC_DIR}/shared/audiodsp_meter.c
+        ${MPAUDIO_SRC_DIR}/audiofeatures/Frontend.c
+        ${MPAUDIO_SRC_DIR}/audiometer/Meter.c
+        ${MPAUDIO_SRC_DIR}/audioanalysis/module.c
     )
     target_include_directories(usermod_mpaudio INTERFACE
         ${MPAUDIO_MOD_DIR}/third_party/microfrontend
@@ -341,7 +339,9 @@ endif()
 if(MPAUDIO_LEFT_OUT)
     get_target_property(_mpaudio_sources usermod_mpaudio INTERFACE_SOURCES)
     foreach(_mod ${MPAUDIO_LEFT_OUT})
-        list(FILTER _mpaudio_sources EXCLUDE REGEX "/src/${_mod}/")
+        foreach(_folder ${_mod} ${MPAUDIO_FOLDERS_${_mod}})
+            list(FILTER _mpaudio_sources EXCLUDE REGEX "/src/${_folder}/")
+        endforeach()
         string(TOUPPER ${_mod} _mod_upper)
         target_compile_definitions(usermod_mpaudio INTERFACE AUDIODSP_WITHOUT_${_mod_upper}=1)
         list(APPEND MICROPY_CPP_DEF_EXTRA AUDIODSP_WITHOUT_${_mod_upper}=1)
@@ -471,7 +471,7 @@ if(AUDIODSP_GRAPH_IRAM AND (CONFIG_IDF_TARGET_ARCH_RISCV OR CONFIG_IDF_TARGET_AR
     message(STATUS "audiodsp: graph per-block path in IRAM (AUDIODSP_GRAPH_IRAM=1)")
 endif()
 
-# audiometer's feed and analysis, and the FFT they share with audioconvolve,
+# audioanalysis's feed and analysis, and the FFT they share with audiospace.Convolver,
 # in IRAM: ON wherever there is IRAM, unlike the pump loop above, because the
 # meter runs inside usbif's sound-card pump and from flash it cost that core
 # 8.9 % against the spike's 4.8 % from IRAM.

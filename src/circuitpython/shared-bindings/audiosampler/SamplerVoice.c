@@ -1,4 +1,4 @@
-// audiosampler.SamplerVoice bindings for CircuitPython.
+// audiovoices.SamplerVoice bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

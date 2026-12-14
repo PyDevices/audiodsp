@@ -18,7 +18,7 @@ Run it from a checkout, with the wheel (or an editable install) in the
 interpreter you use::
 
     python3 tools/check_stubtest.py                # every module
-    python3 tools/check_stubtest.py audiofilters   # one module
+    python3 tools/check_stubtest.py audiotone      # one module
 
 The stubs it checks are the ones in ``src/``, not the copies a wheel carries, so
 an edit shows at once. Exit status is stubtest's: 0 when clean.

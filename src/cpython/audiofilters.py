@@ -297,7 +297,7 @@ class Phaser(_Effect):
 # src/shared/audiodsp_biquad.c has it (CircuitPython main ae47a3f15d): the
 # coefficients from the same fast_sincos / Q_rsqrt tick as
 # shared-module/synthio/Biquad.c with a per-filter shift, and the feedback
-# state kept with _STATE_SHIFT bits below the sample. audiobiquad's sine and
+# state kept with _STATE_SHIFT bits below the sample. audiotone.Biquad's sine and
 # cosine are different and are not this helper.
 _PAIR_SCALE = 0xfffffff // (32768 * 2 - 28000)
 

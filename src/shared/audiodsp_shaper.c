@@ -146,8 +146,8 @@ void audiodsp_shaper_config_finish(audiodsp_shaper_config_t *config) {
     // twice the gain the same absolute half-width covers half as much of the
     // input's swing, and the enclosed area would *fall* as drive rose, which
     // is the direction the palette's two memory elements already fail in
-    // (audioecho.FeedbackDelay's area is largest with its nonlinearity off;
-    // audiodynamics.Dynamics' shrinks with drive). With it, the loop width
+    // (audiospace.FeedbackDelay's area is largest with its nonlinearity off;
+    // audiotone.Dynamics' shrinks with drive). With it, the loop width
     // in input units is 2 * hysteresis * hysteresis_width whatever the drive,
     // and the only thing that moves it is the knob that is meant to.
     float gain = config->pre_gain < 0.0f ? -config->pre_gain :

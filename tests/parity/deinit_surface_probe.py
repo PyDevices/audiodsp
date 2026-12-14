@@ -24,8 +24,8 @@ no guard on the C protocol entry point, and pulling a released one dumped
 core (audiodsp#59).
 
 **Every method, on the nodes audiodsp wrote.** The audio path is not the
-only way back in. On the native builds `audioverb.Tank` still took `set()`,
-`clear()` and `play()` after `deinit()`, and `audioconvolve.Convolver` still
+only way back in. On the native builds `audiospace.Tank` still took `set()`,
+`clear()` and `play()` after `deinit()`, and `audiospace.Convolver` still
 took `clear()`, `load()` and `synthesize()`, writing through pointers into
 storage the collector was free to take back (audiodsp#176). So for every node
 type audiodsp wrote itself (`OWN`), every public method and property on that
@@ -48,24 +48,15 @@ failing mode was never run is not a gate.
 import array
 import sys
 
-import audiobiquad
-import audioconvolve
+import audiotone
+import audiospace
 import audiocore
 import audiodelays
-import audiodynamics
-import audioecho
 import audiofilters
 import audiofreeverb
-import audioladder
-import audiomath
+import audioutility
 import audiomixer
-import audiomodal
-import audiofm
-import audiooscillator
-import audiosampler
-import audioroute
-import audioshaper
-import audioverb
+import audiovoices
 import synthio
 
 #: Modules some target does not build. CircuitPython has its own audio core
@@ -98,11 +89,11 @@ def source():
 #: the same day: the probe's claim is *every* type, and a list that quietly
 #: falls behind the module tables makes that claim false.
 NODES = (
-    ("audiobiquad.AllPass", lambda: audiobiquad.AllPass(
+    ("audiotone.AllPass", lambda: audiotone.AllPass(
         frequency=1000.0, stages=2, **PCM)),
-    ("audiobiquad.Biquad", lambda: audiobiquad.Biquad(
-        mode=audiobiquad.LOW_PASS, frequency=1000.0, Q=0.7071, **PCM)),
-    ("audioconvolve.Convolver", lambda: audioconvolve.Convolver(
+    ("audiotone.Biquad", lambda: audiotone.Biquad(
+        mode=audiotone.LOW_PASS, frequency=1000.0, Q=0.7071, **PCM)),
+    ("audiospace.Convolver", lambda: audiospace.Convolver(
         impulse=_IMPULSE, **PCM)),
     ("audiocore.RawSample", source),
     ("audiodelays.Chorus", lambda: audiodelays.Chorus(
@@ -113,9 +104,9 @@ NODES = (
     ("audiodelays.MultiTapDelay", lambda: audiodelays.MultiTapDelay(
         max_delay_ms=50, **PCM)),
     ("audiodelays.PitchShift", lambda: audiodelays.PitchShift(**PCM)),
-    ("audiodynamics.Dynamics", lambda: audiodynamics.Dynamics(
-        audiodynamics.DYN_LIMIT, **PCM)),
-    ("audioecho.FeedbackDelay", lambda: audioecho.FeedbackDelay(
+    ("audiotone.Dynamics", lambda: audiotone.Dynamics(
+        audiotone.DYN_LIMIT, **PCM)),
+    ("audiospace.FeedbackDelay", lambda: audiospace.FeedbackDelay(
         max_delay_ms=50, **PCM)),
     ("audiofilters.Distortion", lambda: audiofilters.Distortion(**PCM)),
     ("audiofilters.Filter", lambda: audiofilters.Filter(
@@ -123,27 +114,27 @@ NODES = (
         **PCM)),
     ("audiofilters.Phaser", lambda: audiofilters.Phaser(**PCM)),
     ("audiofreeverb.Freeverb", lambda: audiofreeverb.Freeverb(**PCM)),
-    ("audioladder.Ladder", lambda: audioladder.Ladder(
+    ("audiotone.Ladder", lambda: audiotone.Ladder(
         cutoff_hz=1000.0, **PCM)),
-    ("audiomath.Multiply", lambda: audiomath.Multiply(**PCM)),
-    ("audiomath.SubOctave", lambda: audiomath.SubOctave(**PCM)),
+    ("audioutility.Multiply", lambda: audioutility.Multiply(**PCM)),
+    ("audioutility.SubOctave", lambda: audioutility.SubOctave(**PCM)),
     ("audiomixer.Mixer", lambda: audiomixer.Mixer(voice_count=2, **PCM)),
-    ("audiomodal.Bank", lambda: audiomodal.Bank(modes=4, **PCM)),
-    ("audiofm.Synth", lambda: audiofm.Synth(voices=2, sample_rate=8000)),
-    ("audiooscillator.Oscillator", lambda: audiooscillator.Oscillator(
+    ("audiovoices.Bank", lambda: audiovoices.Bank(modes=4, **PCM)),
+    ("audiovoices.Synth", lambda: audiovoices.Synth(voices=2, sample_rate=8000)),
+    ("audiovoices.Oscillator", lambda: audiovoices.Oscillator(
         frequency=440.0, **PCM)),
-    ("audiosampler.Sampler", lambda: audiosampler.Sampler(voice_count=2, **PCM)),
-    ("audioroute.MidSide", lambda: audioroute.MidSide(**PCM)),
-    ("audioroute.Port", lambda: audioroute.Port(source())),
-    ("audioroute.SplitterTap", lambda: audioroute.Splitter(
+    ("audiovoices.Sampler", lambda: audiovoices.Sampler(voice_count=2, **PCM)),
+    ("audioutility.MidSide", lambda: audioutility.MidSide(**PCM)),
+    ("audioutility.Port", lambda: audioutility.Port(source())),
+    ("audioutility.SplitterTap", lambda: audioutility.Splitter(
         source(), taps=2).tap(0)),
-    ("audioshaper.SampleHold", lambda: audioshaper.SampleHold(
+    ("audiotone.SampleHold", lambda: audiotone.SampleHold(
         source(), num=400, den=217)),
-    ("audioshaper.Waveshaper", lambda: audioshaper.Waveshaper(
+    ("audiotone.Waveshaper", lambda: audiotone.Waveshaper(
         curve=_CURVE, **PCM)),
     ("audiospeed.Resampler", lambda: audiospeed.Resampler(source())),
     ("audiospeed.SpeedChanger", lambda: audiospeed.SpeedChanger(source())),
-    ("audioverb.Tank", lambda: audioverb.Tank(**PCM)),
+    ("audiospace.Tank", lambda: audiospace.Tank(**PCM)),
     ("synthio.Synthesizer", lambda: synthio.Synthesizer(
         sample_rate=RATE, channel_count=CHANNELS)),
 )
@@ -223,15 +214,15 @@ def check_node(name, build, deinit):
 
 
 def check_splitter(deinit):
-    """`audioroute.Splitter` is not a sample: it hands out taps, keeps its own
+    """`audioutility.Splitter` is not a sample: it hands out taps, keeps its own
     released flag, and releasing it must release the taps that read its ring."""
     failures = []
-    splitter = audioroute.Splitter(source(), taps=2)
+    splitter = audioutility.Splitter(source(), taps=2)
     tap = splitter.tap(0)
 
     if not hasattr(splitter, "deinit"):
-        return ("%-26s no deinit" % "audioroute.Splitter",
-                ["audioroute.Splitter has no deinit()"])
+        return ("%-26s no deinit" % "audioutility.Splitter",
+                ["audioutility.Splitter has no deinit()"])
 
     if deinit:
         splitter.deinit()
@@ -245,19 +236,19 @@ def check_splitter(deinit):
         failures.append("a tap of a released Splitter can still be pulled")
 
     return ("%-26s deinit  %-9s %-7s"
-            % ("audioroute.Splitter", "refuses" if refused else "TAPS",
+            % ("audioutility.Splitter", "refuses" if refused else "TAPS",
                "raises" if stale else "PULLS"), failures)
 
 
 #: The node types audiodsp wrote rather than ported from CircuitPython. These
 #: are held to every method, not just the audio path.
 OWN = (
-    "audiobiquad.AllPass", "audiobiquad.Biquad", "audioconvolve.Convolver",
-    "audiodynamics.Dynamics", "audioecho.FeedbackDelay", "audioladder.Ladder",
-    "audiomath.Multiply", "audiomath.SubOctave", "audiomodal.Bank", "audiofm.Synth",
-    "audiooscillator.Oscillator",
-    "audioroute.MidSide", "audiosampler.Sampler", "audioroute.Port", "audioshaper.SampleHold",
-    "audioshaper.Waveshaper", "audioverb.Tank",
+    "audiotone.AllPass", "audiotone.Biquad", "audiospace.Convolver",
+    "audiotone.Dynamics", "audiospace.FeedbackDelay", "audiotone.Ladder",
+    "audioutility.Multiply", "audioutility.SubOctave", "audiovoices.Bank", "audiovoices.Synth",
+    "audiovoices.Oscillator",
+    "audioutility.MidSide", "audiovoices.Sampler", "audioutility.Port", "audiotone.SampleHold",
+    "audiotone.Waveshaper", "audiospace.Tank",
 )
 
 #: How to call each method with arguments a live node accepts. Keyed by name,
@@ -280,14 +271,14 @@ CALLS = {
 
 #: Methods whose live call needs the node's own arguments.
 NODE_CALLS = {
-    ("audioshaper.SampleHold", "set"): lambda n: n.set(num=400, den=217),
-    ("audiooscillator.Oscillator", "modulate"):
+    ("audiotone.SampleHold", "set"): lambda n: n.set(num=400, den=217),
+    ("audiovoices.Oscillator", "modulate"):
         lambda n: n.modulate(sync=source()),
-    ("audioladder.Ladder", "modulate"):
+    ("audiotone.Ladder", "modulate"):
         lambda n: n.modulate(cutoff=source()),
-    ("audiofm.Synth", "press"): lambda n: n.press(60),
-    ("audiofm.Synth", "release"): lambda n: n.release(60),
-    ("audiofm.Synth", "release_all"): lambda n: n.release_all(),
+    ("audiovoices.Synth", "press"): lambda n: n.press(60),
+    ("audiovoices.Synth", "release"): lambda n: n.release(60),
+    ("audiovoices.Synth", "release_all"): lambda n: n.release_all(),
 }
 
 #: Not checked: releasing is the one call a released node must still take.
@@ -356,10 +347,10 @@ def check_methods(name, build, deinit):
 #: at `deinit()`, not when the last reference to the object goes, so a class
 #: that keeps a released node around does not keep its storage (audiodsp#181).
 HEAVY = (
-    ("audioverb.Tank", lambda: audioverb.Tank(**PCM)),
-    ("audioconvolve.Convolver", lambda: audioconvolve.Convolver(
+    ("audiospace.Tank", lambda: audiospace.Tank(**PCM)),
+    ("audiospace.Convolver", lambda: audiospace.Convolver(
         impulse=_IMPULSE, **PCM)),
-    ("audioecho.FeedbackDelay", lambda: audioecho.FeedbackDelay(
+    ("audiospace.FeedbackDelay", lambda: audiospace.FeedbackDelay(
         max_delay_ms=500, **PCM)),
 )
 
@@ -497,7 +488,7 @@ def main(argv):
         print(row)
         failures.extend(bad)
         checked += 1
-    if "audioroute" not in MISSING:
+    if "audioutility" not in MISSING:
         row, bad = check_splitter(deinit)
         print(row)
         failures.extend(bad)

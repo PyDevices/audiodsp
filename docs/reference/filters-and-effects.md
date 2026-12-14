@@ -7,14 +7,14 @@ The reasons these exist beside CircuitPython's own modules are in
 
 A level moved on a playing node walks to its new value in a straight line
 over 20 ms instead of stepping, so turning it in one call doesn't click: the
-`mix` of `Biquad`, `AllPass`, `Waveshaper`, `FeedbackDelay`, `audioverb.Tank`
-and `audiomath.Multiply`, the Waveshaper's `post_gain` and the Dynamics node's
+`mix` of `Biquad`, `AllPass`, `Waveshaper`, `FeedbackDelay`, `audiospace.Tank`
+and `audioutility.Multiply`, the Waveshaper's `post_gain` and the Dynamics node's
 `makeup_db`. A node that
 hasn't played yet, or has just been reset, takes its levels at once.
 `audiodelays.Flanger` walks its `mix` the same way once you set its
 `mix_ramp` to a number of frames; it is 0 by default, as in CircuitPython.
 
-## `audiobiquad`
+## `audiotone`
 
 What the two kinds of node take, side by side:
 
@@ -27,59 +27,21 @@ What the two kinds of node take, side by side:
 | read-only | `playing`, `coefficients` | `playing`, `stages`, `coefficient` |
 | latency | 0 samples | 0 samples |
 
-Generated from [`audiobiquad.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiobiquad/audiobiquad.pyi); the file reads on its own.
+Generated from [`audiotone.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiotone/audiotone.pyi); the file reads on its own.
 
 ```{eval-rst}
-.. automodule:: audiobiquad
+.. automodule:: audiotone
 ```
 
-## `audiodynamics`
+## `audiospace`
 
-Generated from [`audiodynamics.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiodynamics/audiodynamics.pyi); the file reads on its own.
+Generated from [`audiospace.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiospace/audiospace.pyi); the file reads on its own.
 
 ```{eval-rst}
-.. automodule:: audiodynamics
+.. automodule:: audiospace
 ```
 
-## `audioecho`
-
-Generated from [`audioecho.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioecho/audioecho.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audioecho
-```
-
-## `audioshaper`
-
-Generated from [`audioshaper.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioshaper/audioshaper.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audioshaper
-```
-
-## `audioladder`
-
-Generated from [`audioladder.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioladder/audioladder.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audioladder
-```
-
-## `audioverb`
-
-Generated from [`audioverb.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioverb/audioverb.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audioverb
-```
-
-## `audioroute.MidSide`
-
-Generated from [`audioroute.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioroute/audioroute.pyi); the file reads on its own.
-
-```{eval-rst}
-.. autoclass:: audioroute.MidSide
-```
+For stereo width, see [`audioutility.MidSide`](analysis-and-utilities.md#audioutility).
 
 ## `audiofilters`
 
@@ -111,12 +73,4 @@ Generated from [`audiospeed.pyi`](https://github.com/PyDevices/audiodsp/blob/mai
 
 ```{eval-rst}
 .. automodule:: audiospeed
-```
-
-## `audioconvolve`
-
-Generated from [`audioconvolve.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audioconvolve/audioconvolve.pyi); the file reads on its own.
-
-```{eval-rst}
-.. automodule:: audioconvolve
 ```

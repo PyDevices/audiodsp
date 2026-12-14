@@ -1,4 +1,4 @@
-// audioshaper.SampleHold for CircuitPython: the buffer plumbing around
+// audiotone.SampleHold for CircuitPython: the buffer plumbing around
 // shared/audiodsp_samplehold.c. See SampleHold.h.
 //
 // SPDX-License-Identifier: MIT

@@ -1,4 +1,4 @@
-// audioroute.Splitter -- MicroPython bindings over the runtime-neutral ring in
+// audioutility.Splitter -- MicroPython bindings over the runtime-neutral ring in
 // shared/audiodsp_splitter.c.
 //
 // Not a CircuitPython port: this module comes from micropython-vst3's

@@ -5,7 +5,7 @@ N log-spaced bands between two frequencies, plus peak and RMS, one byte each
 in half-dB steps (0 is -100 dB or quieter, 200 a full-scale sine).
 
 ```python
-meter = audiometer.Meter(32, low_hz=35, high_hz=20000)
+meter = audioanalysis.Meter(32, low_hz=35, high_hz=20000)
 meter.feed(pcm, 48000, 2)            # interleaved s16, from Python
 seq, levels, peak, rms = meter.levels()
 ```
@@ -36,13 +36,13 @@ CircuitPython has no pump: its outputs pull a sample themselves. There the
 and the meter reads it in C as it would the pump's:
 
 ```python
-import audiobusio, audiometer, audiopump, board
+import audiobusio, audioanalysis, audiopump, board
 
 tap = audiopump.Tap(channel_count=1)
 tap.play(synth)
 i2s = audiobusio.I2SOut(board.I2S_BCLK, board.I2S_WCLK, board.I2S_DOUT)
 i2s.play(tap)
-meter = audiometer.Meter(16)
+meter = audioanalysis.Meter(16)
 meter.attach(tap, synth.sample_rate)
 seq, levels, peak, rms = meter.levels()
 ```

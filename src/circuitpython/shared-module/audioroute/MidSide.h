@@ -1,4 +1,4 @@
-// audioroute.MidSide for CircuitPython. See audiodsp's src/audioroute/MidSide.h
+// audioutility.MidSide for CircuitPython. See audiodsp's src/audioroute/MidSide.h
 // for the MicroPython twin; the DSP is the same shared/audiodsp_midside.c in
 // both, built into CircuitPython by audiodsp's circuitpython.mk.
 //

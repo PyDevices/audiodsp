@@ -1,4 +1,4 @@
-// audiobiquad.AllPass for CircuitPython. See audiodsp's
+// audiotone.AllPass for CircuitPython. See audiodsp's
 // src/audiobiquad/AllPass.h for the MicroPython twin; the DSP is the same
 // shared/audiodsp_filter_f32.c in both, built into CircuitPython by
 // audiodsp's circuitpython.mk.

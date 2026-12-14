@@ -31,9 +31,9 @@ from array import array
 
 import audiocore
 import audiomixer
-import audiomodal
+import audiovoices
 import audiopump
-import audioroute
+import audioutility
 import synthio
 
 RATE = 48000
@@ -356,7 +356,7 @@ def port(fault):
     """
     blocks = 120
     bare = mixer_on(sample())
-    plain = audioroute.Port(mixer_on(sample()))
+    plain = audioutility.Port(mixer_on(sample()))
     bare_words = pull(bare, blocks)
     plain_words = pull(plain, blocks)
     transparent = bare_words[2] == plain_words[2]
@@ -375,8 +375,8 @@ def port(fault):
     # A ring of ports and nothing else: the first pull walks straight into
     # it, before a block of audio exists.
     audiopump.lock_reset()
-    first = audioroute.Port(sample())
-    second = audioroute.Port(sample())
+    first = audioutility.Port(sample())
+    second = audioutility.Port(sample())
     first.play(second)
     second.play(first)
     got = pull(first, LOOP_BLOCKS)
@@ -388,7 +388,7 @@ def port(fault):
     # for it, which is reset_buffer, not get_buffer. That is the one a guard
     # on the pull alone leaves in place.
     audiopump.lock_reset()
-    looped = audioroute.Port(sample())
+    looped = audioutility.Port(sample())
     mixer = audiomixer.Mixer(voice_count=1, sample_rate=RATE,
                              channel_count=CHANNELS, bits_per_sample=16,
                              samples_signed=True,
@@ -425,7 +425,7 @@ def port(fault):
 def deep_loop(fault):
     """audiodsp#110. A ring entered at a node that is NOT the Port.
 
-    `audioroute.Port` has carried its own re-entrancy flag since it was
+    `audioutility.Port` has carried its own re-entrancy flag since it was
     written, so the `port` case above -- which pulls the Port -- always
     faulted. Pulling the **Mixer** of a Mixer -> Port -> Mixer ring did not:
     it recursed until the C stack ran out, a core dump on a desktop and a
@@ -448,7 +448,7 @@ def deep_loop(fault):
     audiopump.lock_reset()
 
     # The ring, entered at the Mixer. mixer -> port -> mixer.
-    port = audioroute.Port(sample())
+    port = audioutility.Port(sample())
     mixer = mixer_on(port)
     port.play(mixer)
     got = pull(mixer, LOOP_BLOCKS)
@@ -470,7 +470,7 @@ def deep_loop(fault):
     stages = 40 if fault == "deeper" else 20
     chain = sample()
     for _stage in range(stages):
-        chain = audioroute.Port(chain)
+        chain = audioutility.Port(chain)
     got = pull(chain, 4)
     # No LOOP fault and at least one block out. Not "four blocks and err 0":
     # a RawSample hands back its whole buffer in one call, so a chain over one
@@ -550,7 +550,7 @@ def strike(fault):
     at = 0 if fault == "early" else click_at
 
     def fresh():
-        node = audiomodal.Bank(modes=modes, sample_rate=RATE,
+        node = audiovoices.Bank(modes=modes, sample_rate=RATE,
                                channel_count=CHANNELS, mix=1.0, gain=1.0)
         node.set_modes([(220.0 * (p + 1), 0.45, 0.0) for p in range(modes)])
         node.play(excitation(click_at))
@@ -598,7 +598,7 @@ def strike(fault):
 
     # The choke. Strike at once, let it ring out with nothing more feeding
     # it, then empty it.
-    bank = audiomodal.Bank(modes=modes, sample_rate=RATE,
+    bank = audiovoices.Bank(modes=modes, sample_rate=RATE,
                            channel_count=CHANNELS, mix=1.0, gain=1.0)
     bank.set_modes([(220.0 * (p + 1), 2.0, 0.35) for p in range(modes)])
     bank.play(excitation(0))

@@ -1,4 +1,4 @@
-// audiosampler.SampleBuffer -- bytes for a sampler's voices to read, kept
+// audiovoices.SampleBuffer -- bytes for a sampler's voices to read, kept
 // outside the collected heap.
 //
 // SPDX-License-Identifier: MIT

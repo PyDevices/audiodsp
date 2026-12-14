@@ -61,15 +61,19 @@ def circuitpython_sources(repo=REPO):
     mk = (repo / "circuitpython.mk").read_text()
     joined = mk.replace("\\\n", " ")
     modules = re.search(r"^AUDIODSP_CP_MODULES\s*:=\s*(.*)$", joined, re.M).group(1).split()
-    one_binding = re.search(r"^AUDIODSP_CP_SHARED_MODULES\s*:=\s*(.*)$", joined, re.M).group(1).split()
+    shared_dirs = re.findall(r"^AUDIODSP_CP_SHARED_\w+ := (.*)$", joined, re.M)
+    folded_dirs = dict(re.findall(r"^MPAUDIO_FOLDERS_(\w+) := (.*)$",
+                                 (repo / "micropython.mk").read_text(), re.M))
+    binding_dirs = modules + [folder for module in modules
+                              for folder in folded_dirs.get(module, "").split()]
     shared = re.search(r"addprefix \$\(AUDIODSP_CP_SRC\)/shared/,(.*?)\)\s*$",
                        joined, re.M | re.S).group(1).split()
     spike = repo / "src" / "circuitpython"
     files = []
-    for module in modules:
+    for module in binding_dirs:
         for kind in ("shared-bindings", "shared-module"):
             files += sorted((spike / kind / module).glob("*.c"))
-    for module in one_binding:
+    for module in (name for line in shared_dirs for name in line.split()):
         files += sorted((repo / "src" / module).glob("*.c"))
     files += [repo / "src" / "audiopump" / "audiopump_tap.c"]
     files += [repo / "src" / "shared" / name for name in shared]
@@ -81,7 +85,7 @@ def circuitpython_sources(repo=REPO):
         seen.append(path)
         for inc in INCLUDE_RE.findall(path.read_text()):
             queue.append(repo / "src" / inc)
-    return seen, modules + one_binding, shared
+    return seen, modules, shared
 
 
 def forbidden_calls(paths):
@@ -119,13 +123,13 @@ class CircuitPythonSources(unittest.TestCase):
     def test_the_source_list_is_read(self):
         # An empty list would pass the next test without looking at anything.
         paths, modules, shared = circuitpython_sources()
-        self.assertGreaterEqual(len(modules), 10)
+        self.assertGreaterEqual(len(modules), 8)
         self.assertIn("audiodsp_trig.c", shared)
         self.assertIn(SRC / "shared" / "audiodsp_trig.c", paths)
         self.assertIn(SRC / "shared" / "audiodsp_trig.h", paths)
         # The modules with one binding for both interpreters are read too.
-        self.assertIn("audiometer", modules)
-        self.assertIn(SRC / "audiometer" / "module.c", paths)
+        self.assertIn("audioanalysis", modules)
+        self.assertIn(SRC / "audioanalysis" / "module.c", paths)
         self.assertIn(SRC / "shared" / "audiodsp_meter.c", paths)
         for name in shared:
             self.assertTrue((SRC / "shared" / name).exists(), name)

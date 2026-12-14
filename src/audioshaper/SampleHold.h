@@ -1,7 +1,7 @@
-// audioshaper.SampleHold -- MicroPython bindings over the runtime-neutral
+// audiotone.SampleHold -- MicroPython bindings over the runtime-neutral
 // sample-and-hold in shared/audiodsp_samplehold.c.
 //
-// In `audioshaper` rather than `audiospeed`, and that is the whole decision.
+// In `audiotone` rather than `audiospeed`, and that is the whole decision.
 // `audiospeed` is a CircuitPython port: its `SpeedChanger` rate is 16.16 fixed
 // point on a stock board, an exact-rational rate added here would not exist
 // there, and a class written against it would silently be a different effect.
@@ -10,7 +10,7 @@
 // ours) installs whole, or is absent and says so on import. `audiospeed` is
 // byte-identical to what it was before this node existed.
 //
-// This module is where it belongs for a second reason: `audioshaper/module.c`
+// This module is where it belongs for a second reason: `audiotone/module.c`
 // already carries the argument for a lo-fi primitive that is audiodsp's own,
 // and a zero-order hold is the other half of what a bitcrusher is. The
 // waveshaper quantises the value; this quantises the time.

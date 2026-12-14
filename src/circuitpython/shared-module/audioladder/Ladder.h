@@ -1,4 +1,4 @@
-// audioladder.Ladder for CircuitPython. See audiodsp's
+// audiotone.Ladder for CircuitPython. See audiodsp's
 // src/audioladder/Ladder.h for the MicroPython twin; the DSP is the same
 // shared/audiodsp_ladder.c in both, built into CircuitPython by
 // audiodsp's circuitpython.mk.

@@ -1,4 +1,4 @@
-// audioroute.SplitterTap. See SplitterTap.h for provenance.
+// audioutility.SplitterTap. See SplitterTap.h for provenance.
 // SPDX-License-Identifier: MIT
 
 #include "audioroute/SplitterTap.h"

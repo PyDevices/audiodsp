@@ -1,4 +1,4 @@
-// audiomath.SubOctave for CircuitPython: the buffer plumbing around
+// audioutility.SubOctave for CircuitPython: the buffer plumbing around
 // shared/audiodsp_suboctave.c. See SubOctave.h.
 //
 // SPDX-License-Identifier: MIT

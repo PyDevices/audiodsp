@@ -1,4 +1,4 @@
-// audiofm.Patch and audiofm.Operator: one voice of the classic six-operator
+// audiovoices.Patch and audiovoices.Operator: one voice of the classic six-operator
 // format, held as its unpacked bytes, with every parameter readable and
 // writable by name. The packing itself is the kernel's
 // (shared/audiodsp_fm.c), so this binding and the CPython one agree on every

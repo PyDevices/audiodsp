@@ -1,4 +1,4 @@
-// audiomath.Multiply -- MicroPython bindings over the runtime-neutral
+// audioutility.Multiply -- MicroPython bindings over the runtime-neutral
 // multiply in shared/audiodsp_multiply.c.
 //
 // Not a CircuitPython port and not from vstaudio: audiodsp adds this one. See

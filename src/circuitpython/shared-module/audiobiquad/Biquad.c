@@ -1,4 +1,4 @@
-// audiobiquad.Biquad for CircuitPython: the buffer plumbing around
+// audiotone.Biquad for CircuitPython: the buffer plumbing around
 // shared/audiodsp_filter_f32.c. See Biquad.h.
 //
 // SPDX-License-Identifier: MIT

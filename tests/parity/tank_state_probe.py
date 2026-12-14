@@ -4,7 +4,7 @@
 
 """Deterministic Tank PCM across the node's own state changes.
 
-    tank_state_probe.py audioverb
+    tank_state_probe.py audiospace
 
 `tank_probe.py` builds every network before anything plays and never moves
 Tone through 0. This one does both, which is where the two 2026-09-28 fixes
@@ -26,7 +26,7 @@ from array import array
 import audiocore
 import audiofilters
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioverb"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 verb = __import__(MODULE)
 
 SAMPLE_RATE = 8000

@@ -4,7 +4,7 @@
 
 """Deterministic FeedbackDelay PCM for the four options the node grew later.
 
-    feedback_delay_options_probe.py audioecho
+    feedback_delay_options_probe.py audiospace
 
 `feedback_delay_probe.py` covers the node as it was: a sine on the delay, a
 `delay_ms` that lands in one jump, no level modulation and a line read at
@@ -14,7 +14,7 @@ same split `dynamics_extras_probe.py` makes, and for the same reason. That
 file's hash is one hash over its whole output, so a case appended to it would
 move the number that says the addition changed nothing.
 
-Neither has an oracle: `audioecho` is audiodsp's own, with no ancestor in
+Neither has an oracle: `audiospace` is audiodsp's own, with no ancestor in
 CircuitPython or in micropython-vst3's engine. What the golden pins is that
 every interpreter renders these identically, which matters more here than
 almost anywhere else in the suite -- the loop is recursive and runs in
@@ -34,7 +34,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioecho"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 echo = __import__(MODULE)

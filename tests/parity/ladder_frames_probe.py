@@ -4,7 +4,7 @@
 
 """Ladder at the caller's block size.
 
-    ladder_frames_probe.py audioladder
+    ladder_frames_probe.py audiotone
 
 `buffer_size` changes how many frames a pull hands out and nothing about the
 filter, so a render at 64 frames, or at one, is the default render cut into
@@ -18,7 +18,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioladder"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiotone"
 ladder = __import__(MODULE)
 
 RATE = 48000

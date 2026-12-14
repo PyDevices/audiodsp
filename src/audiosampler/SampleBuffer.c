@@ -1,4 +1,4 @@
-// audiosampler.SampleBuffer. See SampleBuffer.h.
+// audiovoices.SampleBuffer. See SampleBuffer.h.
 //
 // A bytearray's bytes live in the collected heap, and every collection reads
 // all of them looking for pointers: a 13 MB SoundFont arena made of

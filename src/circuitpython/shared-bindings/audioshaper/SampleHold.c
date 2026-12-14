@@ -1,4 +1,4 @@
-// audioshaper.SampleHold bindings for CircuitPython.
+// audiotone.SampleHold bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

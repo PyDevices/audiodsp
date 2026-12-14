@@ -2,14 +2,14 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioroute: the traits and the surface the renders cannot check.
+"""audioutility: the traits and the surface the renders cannot check.
 
 `tests/parity/route_probe.py`, `route_dry_probe.py` and `midside_probe.py` pin
 what this module renders across the three targets. What is left for here is
 what a render cannot say: the argument forms, the errors, the source behaviours
 only a Python-defined audiosample can produce, and the numeric traits.
 
-`docs/how-it-works/correctness-standard.md` is what this file implements for `audioroute`:
+`docs/how-it-works/correctness-standard.md` is what this file implements for `audioutility`:
 the module is ours - upstream CircuitPython has no counterpart - so it is held
 to three-target agreement plus the traits below, never to a previous version of
 its own output.
@@ -54,8 +54,8 @@ import unittest
 from array import array
 
 import audiocore
-import audiodynamics
-import audioroute
+import audiotone
+import audioutility
 
 SAMPLE_RATE = 48000
 
@@ -128,23 +128,23 @@ class SplitterTest(unittest.TestCase):
     def test_taps_may_be_named(self):
         # The original took the count positionally only; a keyword reads far
         # better at the call sites in the effects library.
-        splitter = audioroute.Splitter(source(), taps=3)
+        splitter = audioutility.Splitter(source(), taps=3)
         self.assertIsNot(splitter.tap(0), splitter.tap(2))
         self.assertIs(splitter.tap(1), splitter.tap(1))
 
     def test_the_tap_count_is_bounded(self):
         for count in (0, -1, 5):
             with self.assertRaises(ValueError):
-                audioroute.Splitter(source(), count)
+                audioutility.Splitter(source(), count)
 
     def test_tap_indices_are_bounded(self):
-        splitter = audioroute.Splitter(source(), 2)
+        splitter = audioutility.Splitter(source(), 2)
         for index in (-1, 2, 99):
             with self.assertRaises(ValueError):
                 splitter.tap(index)
 
     def test_every_tap_reads_the_same_stream(self):
-        splitter = audioroute.Splitter(source(), 4)
+        splitter = audioutility.Splitter(source(), 4)
         blocks = []
         for index in range(4):
             blocks.append(bytes(audiocore.get_buffer(splitter.tap(index))[1]))
@@ -156,19 +156,19 @@ class SplitterTest(unittest.TestCase):
         # Splitter is the ordinary case, not an unusual one: the tap has to
         # own the ring it reads from.
         import gc
-        tap = audioroute.Splitter(source(), 2).tap(0)
+        tap = audioutility.Splitter(source(), 2).tap(0)
         gc.collect()
         self.assertNotEqual(bytes(audiocore.get_buffer(tap)[1]), b"")
 
     def test_a_dry_source_yields_silence_not_an_end(self):
-        splitter = audioroute.Splitter(Dry(blocks=1), 2)
+        splitter = audioutility.Splitter(Dry(blocks=1), 2)
         first = splitter.tap(0)
         self.assertNotEqual(bytes(audiocore.get_buffer(first)[1]),
-                            bytes(audioroute.CHUNK_FRAMES * 4))
+                            bytes(audioutility.CHUNK_FRAMES * 4))
         for _ in range(2):
             result, data = audiocore.get_buffer(first)
             self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
-            self.assertEqual(bytes(data), bytes(audioroute.CHUNK_FRAMES * 4))
+            self.assertEqual(bytes(data), bytes(audioutility.CHUNK_FRAMES * 4))
 
     def test_a_block_bigger_than_the_ring_survives_whole(self):
         """R12, audiodsp#87. 9600 frames into an 8192-frame ring.
@@ -178,12 +178,12 @@ class SplitterTest(unittest.TestCase):
         Before the fix the tap's first frame was source frame 1408.
         """
         frames = 9600
-        self.assertGreater(frames, audioroute.RING_FRAMES)
+        self.assertGreater(frames, audioutility.RING_FRAMES)
         table = array("h")
         for frame in range(frames):
             value = frame - 15000
             table.extend((value, value))
-        splitter = audioroute.Splitter(
+        splitter = audioutility.Splitter(
             audiocore.RawSample(table, sample_rate=SAMPLE_RATE,
                                 channel_count=2), 2)
         tap = splitter.tap(0)
@@ -214,10 +214,10 @@ class SplitterTest(unittest.TestCase):
         Anything up to one ring is written in a single pass and leaves no
         remainder, so the source is pulled exactly when it was before.
         """
-        splitter = audioroute.Splitter(source(frames=800), 2)
+        splitter = audioutility.Splitter(source(frames=800), 2)
         tap = splitter.tap(0)
         first = bytes(audiocore.get_buffer(tap)[1])
-        self.assertEqual(len(first), audioroute.CHUNK_FRAMES * 4)
+        self.assertEqual(len(first), audioutility.CHUNK_FRAMES * 4)
         self.assertNotEqual(first, bytes(len(first)))
 
     def test_clear_drops_what_nobody_read(self):
@@ -232,7 +232,7 @@ class SplitterTest(unittest.TestCase):
         for channels in (1, 2):
             with self.subTest(channels=channels):
                 feed = Counting(1000, channels)
-                splitter = audioroute.Splitter(feed, taps=2)
+                splitter = audioutility.Splitter(feed, taps=2)
                 for index in (0, 1):
                     self.assertEqual(first_frame(splitter.tap(index)), 0)
                 self.assertEqual(feed.pulls, 1)
@@ -245,67 +245,67 @@ class SplitterTest(unittest.TestCase):
     def test_clear_drops_a_remainder_bigger_than_the_ring(self):
         # A source buffer the ring could not take whole: the rest is held
         # outside the ring (audiodsp#87), and clear() lets that go too.
-        feed = Counting(audioroute.RING_FRAMES + 1000)
-        splitter = audioroute.Splitter(feed, taps=1)
+        feed = Counting(audioutility.RING_FRAMES + 1000)
+        splitter = audioutility.Splitter(feed, taps=1)
         self.assertEqual(first_frame(splitter.tap(0)), 0)
         splitter.clear()
         self.assertEqual(first_frame(splitter.tap(0)),
-                         (audioroute.RING_FRAMES + 1000) % 30000)
+                         (audioutility.RING_FRAMES + 1000) % 30000)
         self.assertEqual(feed.pulls, 2)
 
     def test_clear_without_a_pull_changes_nothing(self):
         # Nothing taken yet: the taps start on frame 0 as a fresh one does.
         feed = Counting(1000)
-        splitter = audioroute.Splitter(feed, taps=2)
+        splitter = audioutility.Splitter(feed, taps=2)
         splitter.clear()
         self.assertEqual(feed.pulls, 0)
         self.assertEqual(first_frame(splitter.tap(1)), 0)
 
     def test_clear_on_a_released_splitter_raises(self):
-        splitter = audioroute.Splitter(source(), taps=2)
+        splitter = audioutility.Splitter(source(), taps=2)
         splitter.deinit()
         with self.assertRaises(ValueError):
             splitter.clear()
 
     def test_a_tap_can_feed_a_dynamics(self):
-        splitter = audioroute.Splitter(source(), 2)
-        node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        splitter = audioutility.Splitter(source(), 2)
+        node = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                       sample_rate=SAMPLE_RATE,
                                       threshold_db=-30.0)
         node.play(splitter.tap(1))
         data = bytes(audiocore.get_buffer(node)[1])
-        self.assertEqual(len(data), audiodynamics.FRAMES * 4)
+        self.assertEqual(len(data), audiotone.FRAMES * 4)
         self.assertNotEqual(data, bytes(len(data)))
 
 
 class MidSideTest(unittest.TestCase):
     def test_it_presents_itself_as_a_stereo_sample(self):
-        node = audioroute.MidSide(sample_rate=SAMPLE_RATE)
+        node = audioutility.MidSide(sample_rate=SAMPLE_RATE)
         self.assertEqual(node.sample_rate, SAMPLE_RATE)
         self.assertEqual(node.channel_count, 2)
         self.assertEqual(node.bits_per_sample, 16)
         self.assertTrue(node.samples_signed)
 
     def test_an_unknown_option_is_refused(self):
-        node = audioroute.MidSide(source())
+        node = audioutility.MidSide(source())
         with self.assertRaises(TypeError):
             node.set(depth=0.5)
 
     def test_a_bad_channel_count_is_refused(self):
         with self.assertRaises(ValueError):
-            audioroute.MidSide(channel_count=3)
+            audioutility.MidSide(channel_count=3)
 
     def test_width_one_is_the_identity(self):
         values = array("h", (((index * 37) % 65536) - 32768
                              for index in range(1024)))
-        node = audioroute.MidSide(
+        node = audioutility.MidSide(
             audiocore.RawSample(values, sample_rate=SAMPLE_RATE,
                                 channel_count=2), width=1.0)
         data = bytes(audiocore.get_buffer(node)[1])
         self.assertEqual(data, values.tobytes()[:len(data)])
 
     def test_width_zero_collapses_to_mono(self):
-        node = audioroute.MidSide(source(), width=0.0)
+        node = audioutility.MidSide(source(), width=0.0)
         block = array("h")
         block.frombytes(bytes(audiocore.get_buffer(node)[1]))
         for index in range(0, len(block), 2):
@@ -313,13 +313,13 @@ class MidSideTest(unittest.TestCase):
 
     def test_the_width_clamps_to_its_rails(self):
         def render(width):
-            node = audioroute.MidSide(source(), width=width)
+            node = audioutility.MidSide(source(), width=width)
             return bytes(audiocore.get_buffer(node)[1])
         self.assertEqual(render(-4.0), render(0.0))
         self.assertEqual(render(9.0), render(2.0))
 
     def test_set_moves_the_width_mid_stream(self):
-        node = audioroute.MidSide(source(), width=1.0)
+        node = audioutility.MidSide(source(), width=1.0)
         audiocore.get_buffer(node)
         node.set(width=0.0)
         block = array("h")
@@ -330,45 +330,45 @@ class MidSideTest(unittest.TestCase):
     def test_a_mono_source_passes_through(self):
         values = array("h", (((index * 53) % 2001) - 1000
                              for index in range(600)))
-        node = audioroute.MidSide(
+        node = audioutility.MidSide(
             audiocore.RawSample(values, sample_rate=SAMPLE_RATE,
                                 channel_count=1), width=2.0, channel_count=1)
         data = bytes(audiocore.get_buffer(node)[1])
         self.assertEqual(data, values.tobytes()[:len(data)])
 
     def test_a_dry_source_yields_silence_not_an_end(self):
-        node = audioroute.MidSide(Dry(blocks=1), width=1.5)
+        node = audioutility.MidSide(Dry(blocks=1), width=1.5)
         self.assertNotEqual(bytes(audiocore.get_buffer(node)[1]), b"")
         for _ in range(2):
             result, data = audiocore.get_buffer(node)
             self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
             self.assertEqual(bytes(data),
-                             bytes(audioroute.MIDSIDE_FRAMES * 4))
+                             bytes(audioutility.MIDSIDE_FRAMES * 4))
 
     def test_a_tap_can_feed_a_midside(self):
-        splitter = audioroute.Splitter(source(), 2)
-        node = audioroute.MidSide(width=0.0)
+        splitter = audioutility.Splitter(source(), 2)
+        node = audioutility.MidSide(width=0.0)
         node.play(splitter.tap(1))
         data = bytes(audiocore.get_buffer(node)[1])
-        self.assertEqual(len(data), audioroute.MIDSIDE_FRAMES * 4)
+        self.assertEqual(len(data), audioutility.MIDSIDE_FRAMES * 4)
         self.assertNotEqual(data, bytes(len(data)))
 
     def test_surface_is_the_native_one(self):
         # The native MidSide has no stop() and no `playing`; the twin had
         # both (audiodsp#178). A source is changed with play().
-        node = audioroute.MidSide(source(), width=0.5)
+        node = audioutility.MidSide(source(), width=0.5)
         self.assertFalse(hasattr(node, "stop"))
         self.assertFalse(hasattr(node, "playing"))
         node.play(source())
         self.assertNotEqual(bytes(audiocore.get_buffer(node)[1]),
-                            bytes(audioroute.MIDSIDE_FRAMES * 4))
+                            bytes(audioutility.MIDSIDE_FRAMES * 4))
 
 
 class PortTest(unittest.TestCase):
     def test_a_port_is_its_source(self):
         """R13: the bytes and the result are the source's, pull for pull."""
         direct = source()
-        port = audioroute.Port(source())
+        port = audioutility.Port(source())
         for _ in range(3):
             want = audiocore.get_buffer(direct)
             got = audiocore.get_buffer(port)
@@ -381,7 +381,7 @@ class PortTest(unittest.TestCase):
         """R14: play() swaps the source, keeps the object, and refuses a
         source of another rate or width; a reset reaches the source."""
         first, second = source(400), source(400, level=3000)
-        port = audioroute.Port(first)
+        port = audioutility.Port(first)
         audiocore.get_buffer(port)
         port.play(second)
         self.assertIs(port.source, second)
@@ -398,7 +398,7 @@ class PortTest(unittest.TestCase):
             port.play(audiocore.RawSample(array("h", [0] * 64),
                                           sample_rate=22050, channel_count=2))
         with self.assertRaises(ValueError):
-            audioroute.Port(None)
+            audioutility.Port(None)
         self.assertIs(port.source, second)
 
     def test_play_after_waits_for_the_frames(self):
@@ -416,22 +416,22 @@ class PortTest(unittest.TestCase):
                     for _ in range(pulls)]
 
         a, b, c = constant(1000), constant(2000), constant(3000)
-        port = audioroute.Port(a)
+        port = audioutility.Port(a)
         port.play(b, after=300)
         self.assertIs(port.source, b)
-        port = audioroute.Port(a)
+        port = audioutility.Port(a)
         firsts(port, 1)
         port.play(b, after=256)
         self.assertEqual(firsts(port, 1), [1000])
         self.assertIs(port.source, a)
         self.assertEqual(firsts(port, 2), [2000, 2000])
-        port = audioroute.Port(a)
+        port = audioutility.Port(a)
         firsts(port, 1)
         port.play(b, after=300)
         firsts(port, 1)
         port.play(c, after=300)
         self.assertEqual(firsts(port, 3), [1000, 1000, 3000])
-        port = audioroute.Port(a)
+        port = audioutility.Port(a)
         firsts(port, 1)
         port.play(a)
         port.play(b, after=256)
@@ -441,7 +441,7 @@ class PortTest(unittest.TestCase):
             port.play(a, after=-1)
 
     def test_deinit_lets_the_source_go(self):
-        port = audioroute.Port(source())
+        port = audioutility.Port(source())
         port.deinit()
         with self.assertRaises(ValueError):
             audiocore.get_buffer(port)
@@ -455,7 +455,7 @@ class MonoTapTest(unittest.TestCase):
         own, so a buffer taken from it reads the NEXT pull's frames once the
         tap is pulled again. This target used to hand out a fresh copy."""
         values = array("h", [frame for frame in range(1024)])
-        split = audioroute.Splitter(audiocore.RawSample(
+        split = audioutility.Splitter(audiocore.RawSample(
             values, sample_rate=SAMPLE_RATE), taps=1)
         tap = split.tap(0)
         # `_borrow` is how one node takes another's buffer inside a graph

@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Deterministic audiofeatures slices.
+"""Deterministic audioanalysis slices.
 
-    features_probe.py audiofeatures
+    features_probe.py audioanalysis
 
-`audiofeatures` is audiodsp's own, with no oracle: what this pins is that every
+`audioanalysis` is audiodsp's own, with no oracle: what this pins is that every
 interpreter makes the same bytes for the same samples. The frontend and the
 resampler are shared/audiodsp_features.c and the microfrontend it includes,
 the same C everywhere, so a disagreement is the finding.
@@ -22,7 +22,7 @@ import sys
 from array import array
 
 ARGV = getattr(sys, "argv", [])     # a board has none
-MODULE = ARGV[1] if len(ARGV) > 1 else "audiofeatures"
+MODULE = ARGV[1] if len(ARGV) > 1 else "audioanalysis"
 features_module = __import__(MODULE)
 
 SIZE = 40

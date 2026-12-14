@@ -32,14 +32,11 @@ import math
 import unittest
 from array import array
 
-import audiobiquad
+import audiotone
 import audiocore
 import audiodelays
-import audiodynamics
-import audioecho
-import audiomath
-import audioshaper
-import audioverb
+import audiospace
+import audioutility
 
 MOVE_AT = 4
 PULLS = 16
@@ -72,30 +69,30 @@ def tone(rate, channels):
 
 
 def shaper(rate, channels, **options):
-    return audioshaper.Waveshaper(sample_rate=rate, curve=CLIP, oversample=1,
+    return audiotone.Waveshaper(sample_rate=rate, curve=CLIP, oversample=1,
                                   channel_count=channels, **options)
 
 
 def biquad(rate, channels, mix):
-    return audiobiquad.Biquad(mode=audiobiquad.HIGH_PASS, frequency=400.0,
+    return audiotone.Biquad(mode=audiotone.HIGH_PASS, frequency=400.0,
                               mix=mix, sample_rate=rate,
                               channel_count=channels)
 
 
 def allpass(rate, channels, mix):
-    return audiobiquad.AllPass(stages=4, frequency=300.0, mix=mix,
+    return audiotone.AllPass(stages=4, frequency=300.0, mix=mix,
                                sample_rate=rate, channel_count=channels)
 
 
 def dynamics(rate, channels, makeup_db):
-    return audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+    return audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                   sample_rate=rate, channel_count=channels,
                                   threshold_db=-24, ratio=4,
                                   makeup_db=makeup_db)
 
 
 def delay(rate, channels, mix):
-    return audioecho.FeedbackDelay(sample_rate=rate, max_delay_ms=20,
+    return audiospace.FeedbackDelay(sample_rate=rate, max_delay_ms=20,
                                    channel_count=channels, delay_ms=3.0,
                                    feedback=0.3, mix=mix)
 
@@ -108,7 +105,7 @@ def multiply(rate, channels, mix):
     for i in range(period):
         v = int(32767 * (0.5 + 0.5 * math.sin(2 * math.pi * i / period)))
         values.extend([v] * channels)
-    node = audiomath.Multiply(mix=mix, sample_rate=rate,
+    node = audioutility.Multiply(mix=mix, sample_rate=rate,
                               channel_count=channels)
     node.modulate(audiocore.RawSample(values, sample_rate=rate,
                                       channel_count=channels))
@@ -116,7 +113,7 @@ def multiply(rate, channels, mix):
 
 
 def tank(rate, channels, mix):
-    return audioverb.Tank(sample_rate=rate, channel_count=channels,
+    return audiospace.Tank(sample_rate=rate, channel_count=channels,
                           max_predelay_ms=10.0, decay=0.5, mix=mix)
 
 

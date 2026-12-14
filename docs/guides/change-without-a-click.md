@@ -4,7 +4,7 @@ Swapping one graph for another mid-waveform is a seam you can hear, and a
 change that holds the pump for longer than its ring lets the speaker run dry,
 which cuts the sound off and clicks again when it comes back. You can swap the
 whole graph the pump plays, with a fade, or swap one part of it through an
-`audioroute.Port` without touching the rest.
+`audioutility.Port` without touching the rest.
 
 ## Swap the whole graph with a fade
 
@@ -44,16 +44,16 @@ behave exactly as before.
 
 ## Swap one part of the graph through a port
 
-`audioroute.Port` is a zero-copy pass-through you can re-point while it is
+`audioutility.Port` is a zero-copy pass-through you can re-point while it is
 playing. Its `get_buffer` hands back its source's own pointer, length and result; its
 `play(source)` swaps that source atomically against a pull in flight. Hold a
 port, wire it into a mixer voice or a rack, and change what is behind it as
 often as you like — the object the consumer took never changes.
 
 ```python
-import audioroute
+import audioutility
 
-port = audioroute.Port(overdrive)
+port = audioutility.Port(overdrive)
 mixer.voice[0].play(port)       # take it once
 
 port.play(bitcrusher)           # heard on the next block; nothing rewires
@@ -78,4 +78,4 @@ pulled while it is already inside itself, which is what a component wrapping
 its own output builds, publishes a loop fault and hands back an error
 instead of recursing until the stack is gone.
 
-Why it exists, and what its pull costs: [Additions beyond CircuitPython](../how-it-works/additions.md#why-audiorouteport-exists).
+Why it exists, and what its pull costs: [Additions beyond CircuitPython](../how-it-works/additions.md#why-audioutilityport-exists).

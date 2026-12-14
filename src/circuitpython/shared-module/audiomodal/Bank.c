@@ -1,4 +1,4 @@
-// audiomodal.Bank for CircuitPython: the buffer plumbing around
+// audiovoices.Bank for CircuitPython: the buffer plumbing around
 // shared/audiodsp_modal.c. See Bank.h.
 //
 // SPDX-License-Identifier: MIT

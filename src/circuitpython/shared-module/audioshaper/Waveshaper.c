@@ -1,4 +1,4 @@
-// audioshaper.Waveshaper for CircuitPython: the buffer plumbing around
+// audiotone.Waveshaper for CircuitPython: the buffer plumbing around
 // shared/audiodsp_shaper.c. See Waveshaper.h.
 //
 // SPDX-License-Identifier: MIT

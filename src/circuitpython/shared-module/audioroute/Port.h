@@ -1,4 +1,4 @@
-// audioroute.Port for CircuitPython. See audiodsp's src/audioroute/Port.h for
+// audioutility.Port for CircuitPython. See audiodsp's src/audioroute/Port.h for
 // what the node is for and why it exists; this is the same node, split the
 // way CircuitPython splits every node -- the struct and the pull here, the
 // Python-facing type in shared-bindings.

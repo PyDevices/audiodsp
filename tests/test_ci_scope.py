@@ -42,7 +42,7 @@ class Rules(unittest.TestCase):
 
     def test_a_stub_reaches_the_tests_the_wheel_and_the_interpreter_build(self):
         # The comparison with the MicroPython module runs only in the build.
-        self.assertEqual(self.jobs("src/audiometer/audiometer.pyi"), {"unit", "wheels", "build"})
+        self.assertEqual(self.jobs("src/audioanalysis/audioanalysis.pyi"), {"unit", "wheels", "build"})
         self.assertEqual(self.jobs("tests/test_stubs_match_modules.py"), {"lint", "unit", "build"})
         self.assertEqual(self.jobs(".github/workflows/stubs.yml"), set())
 

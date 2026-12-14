@@ -9,35 +9,26 @@ came from and why they exist.
 
 ## Where they came from
 
-`audiodynamics` (compression, limiting, expansion, gating, transient shaping)
-and `audioroute.Splitter` come from [mpvst](https://github.com/PyDevices/mpvst)'s
-audio engine, which had them and CircuitPython doesn't.
+`audiotone.Dynamics` and `audioutility.Splitter` come from the
+[mpvst](https://github.com/PyDevices/mpvst) audio engine. The six-operator synth
+in `audiovoices` is adapted from
+[Music Synthesizer for Android](https://github.com/google/music-synthesizer-for-android)
+under its Apache-2.0 licence. It plays the classic six-operator voice format.
 
-`audiofm` (six-operator FM voices) is adapted from
-[Music Synthesizer for Android](https://github.com/google/music-synthesizer-for-android),
-under its Apache-2.0 licence. It plays the classic six-operator voice format,
-which nothing in CircuitPython reads.
+The other DSP classes include a delay with a configurable feedback loop,
+waveshaping from a supplied curve, a reverb whose network you choose, a bank
+of resonators and a sample player. You can build them into CircuitPython 11
+as user C modules. [Install](../get-started/install.md#circuitpython-11) has the
+build instructions.
 
-The rest have no ancestor anywhere: `audiomath`, `audioecho`, `audioshaper`,
-`audioladder`, `audiooscillator`, `audioconvolve`, `audioverb`, `audiomodal`,
-`audiosampler`, `audioroute.MidSide` and `Port`, `audiobiquad` and
-`audiograph`. Each one does something no arrangement of CircuitPython's
-modules can: a filter or a shaper inside a delay's feedback loop, a curve that
-is data, a resonant loop that sustains, a reverb whose network you choose, a
-bank of resonators, a sample played at any pitch. Every one of them builds into
-CircuitPython 11 too, as a user C module; see
-[Install](../get-started/install.md#circuitpython-11).
+`audioanalysis.Meter` and `audioanalysis.Frontend` can read what a board plays
+through an `audiopump.Tap` to measure spectrum levels or extract features for
+a wake word model. `audiovorbis` plays Ogg Vorbis files. Use `audiopump.Ring`
+to play audio you compute in Python, or `audiopump.DriftResampler` to play
+audio produced on another device's clock. See
+[the drift resampler](drift-resampler.md).
 
-Four more are for cases CircuitPython doesn't cover. `audiometer` (band levels
-for a spectrum meter) and `audiofeatures` (speech features for a wake word
-model) read what a board is playing through an `audiopump.Tap`, in C.
-`audiovorbis` plays
-Ogg Vorbis files, which CircuitPython has no module for. And `audiopump.Ring`
-lets CircuitPython play audio your own code computes, with
-`audiopump.DriftResampler` to play one filled on another device's clock
-([the drift resampler](drift-resampler.md)).
-
-## Why `audioroute.Port` exists
+## Why `audioutility.Port` exists
 
 Many effect classes rebuild part of their graph when a knob crosses a
 threshold and hand out a new node afterwards. A consumer holding the old one
@@ -51,7 +42,7 @@ new one and nothing in between. It moves no bytes: it hands back its source's
 own buffer. How to use it:
 [Change what plays without a click](../guides/change-without-a-click.md#swap-one-part-of-the-graph-through-a-port).
 
-The measurements behind each module (why `audiobiquad` exists beside
-`audiofilters.Filter`, what the dynamics options cost, why `audioshaper`
-oversamples, the memory the reverb tank needs) are in
+The measurements behind each module (why `audiotone.Biquad` exists
+beside `audiofilters.Filter`, what the dynamics options cost, why
+`audiotone.Waveshaper` oversamples, the memory the reverb tank needs) are in
 [the upstream record](https://github.com/PyDevices/audiodsp/blob/main/docs/dev/upstream-record.md).

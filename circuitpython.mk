@@ -30,34 +30,41 @@ AUDIODSP_CP_GLUE := $(AUDIODSP_CP_SRC)/circuitpython
 # so its audiocore and synthio headers are the ones these resolve to.
 CFLAGS_USERMOD += -I$(AUDIODSP_CP_GLUE) -I$(AUDIODSP_CP_SRC)
 
-AUDIODSP_CP_MODULES := audiodynamics audioroute audiomath audioecho audioshaper \
-	audioladder audiooscillator audioconvolve audiobiquad audioverb audiomodal \
-	audiosampler audiovorbis audiopump audiograph
+# Only these import names need CircuitPython glue. The other selected names
+# are supplied by CircuitPython itself.
+AUDIODSP_CP_MODULES := audioanalysis audiograph audiopump audiospace audiotone \
+    audioutility audiovoices audiovorbis
 
+AUDIODSP_CP_SELECTED := $(filter $(AUDIODSP_CP_MODULES),$(MPAUDIO_MODULES))
+AUDIODSP_CP_DIRS := $(AUDIODSP_CP_SELECTED) \
+    $(foreach m,$(AUDIODSP_CP_SELECTED),$(MPAUDIO_FOLDERS_$(m)))
 AUDIODSP_CP_SOURCES := \
-	$(foreach m,$(AUDIODSP_CP_MODULES),$(sort $(wildcard $(AUDIODSP_CP_GLUE)/shared-bindings/$(m)/*.c))) \
-	$(foreach m,$(AUDIODSP_CP_MODULES),$(sort $(wildcard $(AUDIODSP_CP_GLUE)/shared-module/$(m)/*.c)))
+    $(foreach m,$(AUDIODSP_CP_DIRS),$(sort $(wildcard $(AUDIODSP_CP_GLUE)/shared-bindings/$(m)/*.c))) \
+    $(foreach m,$(AUDIODSP_CP_DIRS),$(sort $(wildcard $(AUDIODSP_CP_GLUE)/shared-module/$(m)/*.c)))
 
-# These modules have one binding, src/<module>/*.c, that both interpreters
-# compile. audiometer and audiofeatures only read memory and an
-# audiopump.Tap, and audiofm.Synth speaks the audiosample protocol, which
-# CircuitPython's audiocore has in the same shape as audiodsp's. The few
-# lines that differ are under AUDIODSP_CIRCUITPYTHON.
-AUDIODSP_CP_SHARED_MODULES := audiometer audiofeatures audiofm
-
+# The analysis bindings only read memory or an audiopump.Tap, and the FM
+# source uses the same audiosample protocol on both interpreters.
+AUDIODSP_CP_SHARED_audioanalysis := audioanalysis audiofeatures audiometer
+AUDIODSP_CP_SHARED_audiovoices := audiofm
+AUDIODSP_CP_SHARED_DIRS := $(foreach m,$(AUDIODSP_CP_SELECTED),$(AUDIODSP_CP_SHARED_$(m)))
 AUDIODSP_CP_SOURCES += \
-	$(foreach m,$(AUDIODSP_CP_SHARED_MODULES),$(sort $(wildcard $(AUDIODSP_CP_SRC)/$(m)/*.c))) \
-	$(AUDIODSP_CP_SRC)/audiopump/audiopump_tap.c \
-	$(AUDIODSP_CP_SRC)/cp_compat/audiodsp_build.c \
-	$(AUDIODSP_CP_SRC)/cp_compat/objproperty.c
+    $(foreach m,$(AUDIODSP_CP_SHARED_DIRS),$(sort $(wildcard $(AUDIODSP_CP_SRC)/$(m)/*.c))) \
+    $(AUDIODSP_CP_SRC)/cp_compat/audiodsp_build.c \
+    $(AUDIODSP_CP_SRC)/cp_compat/objproperty.c
+ifneq ($(filter audiopump,$(AUDIODSP_CP_SELECTED)),)
+AUDIODSP_CP_SOURCES += $(AUDIODSP_CP_SRC)/audiopump/audiopump_tap.c
+endif
 CFLAGS_USERMOD += -DAUDIODSP_CIRCUITPYTHON=1
+ifneq ($(MPAUDIO_LEFT_OUT),)
+CFLAGS_USERMOD += $(addprefix -DAUDIODSP_WITHOUT_,$(addsuffix =1,$(shell echo $(MPAUDIO_LEFT_OUT) | tr a-z A-Z)))
+endif
 
 # __version__ and __revision__ on those modules, as on MicroPython.
 AUDIODSP_CP_VERSION := $(shell cat $(AUDIODSP_CP_DIR)/VERSION 2>/dev/null || echo 0.0.0+unknown)
 AUDIODSP_CP_REVISION := $(shell git -C $(AUDIODSP_CP_DIR) describe --tags --match 'v[0-9]*' --always --dirty --abbrev=7 2>/dev/null || echo unknown)
 CFLAGS_USERMOD += -DAUDIODSP_VERSION='"$(AUDIODSP_CP_VERSION)"' -DAUDIODSP_REVISION='"$(AUDIODSP_CP_REVISION)"'
 
-# audiofeatures' speech frontend and the FFT under it, vendored, which name
+# audioanalysis's speech frontend and the FFT under it, vendored, which name
 # their headers by their full paths.
 CFLAGS_USERMOD += -I$(AUDIODSP_CP_DIR)/third_party/microfrontend -I$(AUDIODSP_CP_DIR)/third_party/kissfft
 

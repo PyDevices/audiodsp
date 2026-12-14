@@ -1,4 +1,4 @@
-// audiodynamics.Dynamics for CircuitPython: the buffer plumbing around
+// audiotone.Dynamics for CircuitPython: the buffer plumbing around
 // shared/audiodsp_dynamics.c. See Dynamics.h.
 //
 // SPDX-License-Identifier: MIT

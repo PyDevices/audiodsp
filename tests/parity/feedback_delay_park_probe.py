@@ -4,7 +4,7 @@
 
 """Deterministic FeedbackDelay PCM for two controls taken to their stop.
 
-    feedback_delay_park_probe.py audioecho
+    feedback_delay_park_probe.py audiospace
 
 From audiodsp#177, each asserted here as well as printed:
 
@@ -23,7 +23,7 @@ from array import array
 
 import audiocore
 
-echo = __import__(sys.argv[1] if len(sys.argv) > 1 else "audioecho")
+echo = __import__(sys.argv[1] if len(sys.argv) > 1 else "audiospace")
 
 RATE = 8000
 

@@ -1,4 +1,4 @@
-// audiomodal.Bank for CircuitPython. See audiodsp's src/audiomodal/Bank.h for
+// audiovoices.Bank for CircuitPython. See audiodsp's src/audiomodal/Bank.h for
 // the MicroPython twin; the DSP is the same shared/audiodsp_modal.c in both,
 // built into CircuitPython by audiodsp's circuitpython.mk.
 //

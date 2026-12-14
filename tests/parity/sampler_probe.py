@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Deterministic audiosampler PCM, and the invariants the module exists for.
+"""Deterministic audiovoices PCM, and the invariants the module exists for.
 
-    sampler_probe.py audiosampler
+    sampler_probe.py audiovoices
 
-Like modal_probe.py, this has no oracle: `audiosampler` is audiodsp's own
+Like modal_probe.py, this has no oracle: `audiovoices` is audiodsp's own
 module, with no ancestor in CircuitPython. What the gate pins is that every
 interpreter renders it identically, and that nothing moves it by accident.
 
@@ -38,7 +38,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiosampler"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiovoices"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 sampler_module = __import__(MODULE)

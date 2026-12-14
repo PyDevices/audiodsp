@@ -1,4 +1,4 @@
-// audioroute.SplitterTap for CircuitPython: one branch's view of a Splitter's
+// audioutility.SplitterTap for CircuitPython: one branch's view of a Splitter's
 // ring. Taps are built by the Splitter and handed out by `tap(index)`.
 //
 // SPDX-License-Identifier: MIT

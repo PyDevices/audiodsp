@@ -1,4 +1,4 @@
-// audioroute.Splitter for CircuitPython. See audiodsp's src/audioroute/ for
+// audioutility.Splitter for CircuitPython. See audiodsp's src/audioroute/ for
 // the MicroPython twin; the ring is the same shared/audiodsp_splitter.c in
 // both, built into CircuitPython by audiodsp's circuitpython.mk.
 //

@@ -4,7 +4,7 @@
 
 """What a Splitter does once its source runs out.
 
-    route_dry_probe.py audioroute        the port
+    route_dry_probe.py audioutility        the port
 
 Separate from route_probe.py because it needs a source that finishes, and the
 only one available to all of these interpreters is `audiospeed.SpeedChanger`
@@ -22,7 +22,7 @@ from array import array
 import audiocore
 import audiospeed
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioroute"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioutility"
 route = __import__(MODULE)
 
 SAMPLE_RATE = 48000

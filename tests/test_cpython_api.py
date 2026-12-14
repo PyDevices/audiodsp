@@ -13,7 +13,7 @@ import audiodelays
 import audiofilters
 import audiofreeverb
 import audiomixer
-import audioroute
+import audioutility
 import audiospeed
 import synthio
 
@@ -96,14 +96,14 @@ class AudiodspApiTests(unittest.TestCase):
             _ = synth.pressed
 
     def test_a_released_splitter_releases_its_taps(self):
-        """`audioroute.Splitter` is not a sample - it hands out taps - so it
+        """`audioutility.Splitter` is not a sample - it hands out taps - so it
         keeps its own released flag rather than audiocore's channel-count-zero
         convention. Releasing it must release the taps too: the ring they read
         belongs to the Splitter, so a tap outliving it would be reading a ring
         nothing refills (audiodsp#58)."""
         sample = audiocore.RawSample(
             array("h", [0] * 256), sample_rate=48000, channel_count=2)
-        splitter = audioroute.Splitter(sample, taps=2)
+        splitter = audioutility.Splitter(sample, taps=2)
         first, second = splitter.tap(0), splitter.tap(1)
         self.assertEqual(audiocore.get_buffer(first)[0],
                          audiocore.GET_BUFFER_MORE_DATA)
@@ -124,7 +124,7 @@ class AudiodspApiTests(unittest.TestCase):
     def test_the_splitter_is_a_context_manager(self):
         sample = audiocore.RawSample(
             array("h", [0] * 256), sample_rate=48000, channel_count=2)
-        with audioroute.Splitter(sample, taps=2) as splitter:
+        with audioutility.Splitter(sample, taps=2) as splitter:
             tap = splitter.tap(0)
         with self.assertRaises(ValueError):
             audiocore.get_buffer(tap)

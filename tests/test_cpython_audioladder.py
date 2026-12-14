@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audioladder: the three things the parity gate cannot see.
+"""audiotone: the three things the parity gate cannot see.
 
 `verify_dsp.py` pins what this node *renders*, byte for byte, on every
 interpreter. What it cannot say is whether those bytes are a ladder. The
@@ -22,7 +22,7 @@ import unittest
 from array import array
 
 import audiocore
-import audioladder
+import audiotone
 
 RATE = 12000
 BLOCK = 256
@@ -85,7 +85,7 @@ def crossing_rate(samples, seconds):
 def envelope(resonance, cutoff=600.0):
     """Peak over the second half-second after an impulse, and over the
     fourth: decaying, holding, or gone."""
-    node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=cutoff,
+    node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=cutoff,
                               resonance=resonance)
     samples = render(node, impulse(RATE * 2), RATE * 2)
     return (peak(samples[RATE // 2:RATE]),
@@ -123,7 +123,7 @@ class SelfOscillationTest(unittest.TestCase):
 
     def test_the_tone_it_sustains_sits_at_the_cutoff(self):
         for cutoff in (300.0, 600.0, 1500.0):
-            node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=cutoff,
+            node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=cutoff,
                                       resonance=4.2)
             tail = render(node, impulse(RATE * 2), RATE * 2)[RATE:]
             measured = crossing_rate(tail, len(tail) / RATE)
@@ -132,7 +132,7 @@ class SelfOscillationTest(unittest.TestCase):
                                        % (cutoff, measured))
 
     def test_the_nonlinearity_bounds_it(self):
-        node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=600.0,
+        node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=600.0,
                                   resonance=4.2)
         samples = render(node, impulse(RATE * 3), RATE * 3)
         windows = [peak(samples[start:start + RATE // 4])
@@ -141,7 +141,7 @@ class SelfOscillationTest(unittest.TestCase):
         self.assertLess(abs(decibels(max(windows), min(windows))), 1.0)
 
     def test_clear_stops_it(self):
-        node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=600.0,
+        node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=600.0,
                                   resonance=4.2)
         render(node, impulse(RATE), RATE)
         node.clear()
@@ -161,7 +161,7 @@ class NonlinearityTest(unittest.TestCase):
                 values = array("h", [-value for value in values])
             source = audiocore.RawSample(values, sample_rate=RATE,
                                          channel_count=2)
-            node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=700.0,
+            node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=700.0,
                                       resonance=3.9, drive=2.0)
             rendered.append(render(node, source, 4096))
         self.assertLess(peak(rendered[0]), 0.9)
@@ -172,7 +172,7 @@ class NonlinearityTest(unittest.TestCase):
         for drive_db in (0.0, 8.0, 16.0, 24.0):
             source = audiocore.RawSample(tone(RATE, 150.0, 0.5),
                                          sample_rate=RATE, channel_count=2)
-            node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=600.0,
+            node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=600.0,
                                       resonance=3.9,
                                       drive=10 ** (drive_db / 20))
             body = render(node, source, RATE)[RATE // 4:]
@@ -188,7 +188,7 @@ class SurfaceTest(unittest.TestCase):
         values = tone(2048, 350.0, 0.7)
         source = audiocore.RawSample(values, sample_rate=RATE,
                                      channel_count=2)
-        node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=200.0,
+        node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=200.0,
                                   resonance=4.0, drive=8.0, mix=0.0)
         node.play(source)
         rendered = b"".join(bytes(audiocore.get_buffer(node)[1])
@@ -196,7 +196,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(rendered, bytes(memoryview(values).cast("B")))
 
     def test_it_presents_itself_as_a_stereo_sample(self):
-        node = audioladder.Ladder(sample_rate=RATE)
+        node = audiotone.Ladder(sample_rate=RATE)
         self.assertEqual(node.sample_rate, RATE)
         self.assertEqual(node.channel_count, 2)
         self.assertEqual(node.bits_per_sample, 16)
@@ -207,37 +207,37 @@ class SurfaceTest(unittest.TestCase):
                              for index in range(1024)])
         source = audiocore.RawSample(values, sample_rate=RATE,
                                      channel_count=1)
-        node = audioladder.Ladder(sample_rate=RATE, channel_count=1,
+        node = audiotone.Ladder(sample_rate=RATE, channel_count=1,
                                   cutoff_hz=800.0, resonance=3.0)
         node.play(source)
         data = bytes(audiocore.get_buffer(node)[1])
-        self.assertEqual(len(data), audioladder.FRAMES * 2)
+        self.assertEqual(len(data), audiotone.FRAMES * 2)
         self.assertNotEqual(data, bytes(len(data)))
 
     def test_a_starved_chain_gets_silence_not_a_short_block(self):
-        node = audioladder.Ladder(sample_rate=RATE, resonance=4.2)
+        node = audiotone.Ladder(sample_rate=RATE, resonance=4.2)
         for _ in range(2):
             data = bytes(audiocore.get_buffer(node)[1])
-            self.assertEqual(len(data), audioladder.FRAMES * 4)
+            self.assertEqual(len(data), audiotone.FRAMES * 4)
             self.assertEqual(data, bytes(len(data)))
 
     def test_it_refuses_what_it_cannot_do(self):
         with self.assertRaises(ValueError):
-            audioladder.Ladder(sample_rate=RATE, channel_count=3)
+            audiotone.Ladder(sample_rate=RATE, channel_count=3)
         with self.assertRaises(TypeError):
-            audioladder.Ladder(sample_rate=RATE, cutoff=600.0)
-        node = audioladder.Ladder(sample_rate=RATE)
+            audiotone.Ladder(sample_rate=RATE, cutoff=600.0)
+        node = audiotone.Ladder(sample_rate=RATE)
         with self.assertRaises(TypeError):
             node.set(resonanc=4.0)
 
     def test_options_clamp_rather_than_raise(self):
-        node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=1e6,
+        node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=1e6,
                                   resonance=99.0, drive=1e6, poles=9,
                                   passband_comp=4.0, oversample=5, mix=5.0)
         node.play(audiocore.RawSample(tone(1024, 300.0, 0.5),
                                       sample_rate=RATE, channel_count=2))
         data = bytes(audiocore.get_buffer(node)[1])
-        self.assertEqual(len(data), audioladder.FRAMES * 4)
+        self.assertEqual(len(data), audiotone.FRAMES * 4)
 
 
 class LiveSettingTest(unittest.TestCase):
@@ -302,7 +302,7 @@ class LiveSettingTest(unittest.TestCase):
 
     def _live(self, **changed):
         """A node that has already rendered four blocks, then changed."""
-        node = audioladder.Ladder(sample_rate=self.RATE,
+        node = audiotone.Ladder(sample_rate=self.RATE,
                                   channel_count=self.CHANNELS,
                                   **self.BASELINE)
         node.play(self._noise(BLOCK * self.BLOCKS))
@@ -315,13 +315,13 @@ class LiveSettingTest(unittest.TestCase):
         """L15, the cutoff. A 4 kHz tone passes a node open to 8 kHz; the same
         node closed to 200 Hz on the fly must stop passing it, and must land
         where a node *built* at 200 Hz lands."""
-        loud = audioladder.Ladder(sample_rate=self.RATE,
+        loud = audiotone.Ladder(sample_rate=self.RATE,
                                   channel_count=self.CHANNELS, mix=1.0,
                                   resonance=0.0, cutoff_hz=8000.0)
         loud.play(self._tone(4000, BLOCK * self.BLOCKS))
         passed = self._rms(self._render(loud, 24))
 
-        moved = audioladder.Ladder(sample_rate=self.RATE,
+        moved = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    resonance=0.0, cutoff_hz=8000.0)
         moved.play(self._tone(4000, BLOCK * self.BLOCKS))
@@ -338,7 +338,7 @@ class LiveSettingTest(unittest.TestCase):
         must sustain, and the same node set back below it must not."""
         energy = []
         for resonance in (0.5, 4.1):
-            node = audioladder.Ladder(sample_rate=self.RATE,
+            node = audiotone.Ladder(sample_rate=self.RATE,
                                       channel_count=self.CHANNELS, mix=1.0,
                                       cutoff_hz=800.0, resonance=0.5)
             node.play(self._noise(BLOCK * 8))
@@ -414,7 +414,7 @@ class UniversalTraitTest(unittest.TestCase):
         covered elsewhere in this file on ordinary material; what is new here is
         **at +/-32767**, which is where an arithmetic width error shows and a
         range check does not. Measured 0 LSB."""
-        node = audioladder.Ladder(sample_rate=self.RATE,
+        node = audiotone.Ladder(sample_rate=self.RATE,
                                     channel_count=self.CHANNELS, mix=0.0)
         node.play(self._alternating())
         rendered = self._words(node, 6)
@@ -422,7 +422,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_the_identity_trait_discriminates(self):
         """Its control: the same node wet must not satisfy it."""
-        node = audioladder.Ladder(sample_rate=self.RATE,
+        node = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    cutoff_hz=800.0, resonance=3.0)
         node.play(self._alternating())
@@ -431,7 +431,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_silence_in_is_exactly_zero_out(self):
         """L12. Measured exact."""
-        node = audioladder.Ladder(sample_rate=self.RATE,
+        node = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    cutoff_hz=800.0, resonance=3.0)
         node.play(self._silence())
@@ -442,7 +442,7 @@ class UniversalTraitTest(unittest.TestCase):
     def test_clear_leaves_the_node_as_a_freshly_built_one(self):
         """L13. Not the same claim as "clear() stops it": this is that a
         cleared node and a node that never played render the same bytes."""
-        used = audioladder.Ladder(sample_rate=self.RATE,
+        used = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    cutoff_hz=800.0, resonance=3.0)
         used.play(self._alternating())
@@ -451,7 +451,7 @@ class UniversalTraitTest(unittest.TestCase):
         used.clear()
         used.play(self._silence())
 
-        fresh = audioladder.Ladder(sample_rate=self.RATE,
+        fresh = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    cutoff_hz=800.0, resonance=3.0)
         fresh.play(self._silence())
@@ -461,7 +461,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_the_clear_trait_discriminates(self):
         """Its control: without the clear the two must differ."""
-        used = audioladder.Ladder(sample_rate=self.RATE,
+        used = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    cutoff_hz=800.0, resonance=3.0)
         used.play(self._alternating())
@@ -469,7 +469,7 @@ class UniversalTraitTest(unittest.TestCase):
             audiocore.get_buffer(used)
         used.play(self._silence())               # deliberately not cleared
 
-        fresh = audioladder.Ladder(sample_rate=self.RATE,
+        fresh = audiotone.Ladder(sample_rate=self.RATE,
                                    channel_count=self.CHANNELS, mix=1.0,
                                    cutoff_hz=800.0, resonance=3.0)
         fresh.play(self._silence())
@@ -488,7 +488,7 @@ class BlockSizeTest(unittest.TestCase):
         frames = 1024
         material = tone(frames, 700.0, 0.6)
         options = {} if block is None else {"buffer_size": block * 4}
-        node = audioladder.Ladder(sample_rate=RATE, cutoff_hz=500.0,
+        node = audiotone.Ladder(sample_rate=RATE, cutoff_hz=500.0,
                                   resonance=3.8, drive=2.0, **options)
         size = BLOCK if block is None else block
         # One looping block refilled before each pull, as a host feeds a node.
@@ -516,8 +516,8 @@ class BlockSizeTest(unittest.TestCase):
     def test_it_refuses_a_block_it_cannot_hand_out(self):
         for size in (3, 2, 257 * 4):
             with self.assertRaises(ValueError):
-                audioladder.Ladder(buffer_size=size)
-        self.assertEqual(audioladder.Ladder(
+                audiotone.Ladder(buffer_size=size)
+        self.assertEqual(audiotone.Ladder(
             channel_count=1, buffer_size=128).max_buffer_length, 128)
 
 
@@ -551,7 +551,7 @@ class RampTest(unittest.TestCase):
         return values
 
     def _render(self, ramp_ms, start, end):
-        node = audioladder.Ladder(sample_rate=self.RATE, ramp_ms=ramp_ms,
+        node = audiotone.Ladder(sample_rate=self.RATE, ramp_ms=ramp_ms,
                                   **start)
         node.play(audiocore.RawSample(self._triangle(), sample_rate=self.RATE,
                                       channel_count=2))
@@ -612,7 +612,7 @@ class RampTest(unittest.TestCase):
         """A second move 5 ms into a walk back to where it started: the
         output never steps, where a walk restarted from the old target
         would jump back."""
-        node = audioladder.Ladder(sample_rate=self.RATE, ramp_ms=20.0,
+        node = audiotone.Ladder(sample_rate=self.RATE, ramp_ms=20.0,
                                   cutoff_hz=200.0)
         node.play(audiocore.RawSample(self._triangle(), sample_rate=self.RATE,
                                       channel_count=2))
@@ -634,7 +634,7 @@ class RampTest(unittest.TestCase):
         start, end = dict(cutoff_hz=200.0), dict(cutoff_hz=8000.0)
         self.assertEqual(self._render(0.0, start, end),
                          self._render(-5.0, start, end))
-        node = audioladder.Ladder(sample_rate=self.RATE, ramp_ms=1e9)
+        node = audiotone.Ladder(sample_rate=self.RATE, ramp_ms=1e9)
         node.play(audiocore.RawSample(self._triangle(), sample_rate=self.RATE,
                                       channel_count=2))
         self.assertEqual(len(bytes(audiocore.get_buffer(node)[1])),

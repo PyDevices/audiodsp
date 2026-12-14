@@ -1,4 +1,4 @@
-// audioecho.FeedbackDelay bindings for CircuitPython.
+// audiospace.FeedbackDelay bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 

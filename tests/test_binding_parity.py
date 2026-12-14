@@ -4,11 +4,10 @@
 
 """Our two hand-written bindings per module must expose the same surface.
 
-audiodsp carries each of its nine own modules twice: `src/<module>/*.c` binds it
-for MicroPython, and `src/circuitpython/shared-bindings/<module>/*.c`
-binds it for the patched CircuitPython build. They are separate files with
-separate locals dicts, and until this file existed nothing held them to each
-other.
+MicroPython and CircuitPython use separate type bindings for many of
+audiodsp's sound sources and effects. The type sources live under `src/` and
+`src/circuitpython/shared-bindings/`. This check compares the locals dicts
+of every type with two bindings.
 
 **Three changes drifted in one day.** On 2026-09-09 `gain_smooth_ms`
 (audiodsp#61), `feedback_gain_corrected` (audiodsp#62) and `Convolver.latency`
@@ -48,12 +47,15 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-#: The fourteen modules that are ours. Upstream CircuitPython has no counterpart to
-#: any of them, which is why we carry two bindings rather than one.
-MODULES = ("audiobiquad", "audioconvolve", "audiodynamics", "audioecho",
-           "audioladder", "audiomath", "audiomodal", "audiooscillator",
-           "audioroute", "audiosampler", "audioshaper", "audioverb",
-           "audiovorbis", "audiograph")
+# Source directories whose types have separate MicroPython and CircuitPython
+# bindings. The import names are registered by each group's module.c.
+BINDING_DIRS = (
+    "audiobiquad", "audioconvolve", "audiodynamics", "audioecho", "audiograph",
+    "audioladder", "audiomath", "audiomodal", "audiooscillator", "audioroute",
+    "audiosampler", "audioshaper", "audioverb", "audiovorbis",
+)
+MODULES = ("audioanalysis", "audiograph", "audiospace", "audiotone",
+           "audioutility", "audiovoices", "audiovorbis")
 
 #: Types that are not audio nodes, so the deinit rule below is not theirs.
 #: `audiograph.Graph` is never played and never pulled: it renders into a
@@ -108,25 +110,25 @@ class TheTwoBindingsExposeTheSameSurface(unittest.TestCase):
         sides against each other: a node added to one binding and not the other
         would make both sides agree on thirteen and this test is what says how
         many there are meant to be. It went from fourteen to fifteen when
-        `audioshaper.SampleHold` landed (audiodsp#97), and to sixteen with
-        `audioroute.Port` -- which is the first node the live-audio-path
+        `audiotone.SampleHold` landed (audiodsp#97), and to sixteen with
+        `audioutility.Port` -- which is the first node the live-audio-path
         spike added, and the first one whose two bindings differ on
         purpose: the MicroPython copy takes the pump lock around `play()`
         and `deinit()` and the CircuitPython copy has no lock to take.
         The surface is the same, which is all this file compares. Seventeen
         with `audiovorbis.VorbisDecoder`, whose two bindings differ the same
-        way. Twenty with `audiosampler.SampleBuffer`, twenty-one with
-        `audiooscillator.Oscillator`, twenty-two with `audiograph.Graph`."""
+        way. Twenty with `audiovoices.SampleBuffer`, twenty-one with
+        `audiovoices.Oscillator`, twenty-two with `audiograph.Graph`."""
         micropython = {}
         circuitpython = {}
-        for module in MODULES:
+        for module in BINDING_DIRS:
             micropython.update(micropython_surfaces(module))
             circuitpython.update(circuitpython_surfaces(module))
         self.assertEqual(len(micropython), 22, sorted(micropython))
         self.assertEqual(len(circuitpython), 22, sorted(circuitpython))
 
     def test_every_type_exists_on_both_sides(self):
-        for module in MODULES:
+        for module in BINDING_DIRS:
             with self.subTest(module=module):
                 micropython = set(micropython_surfaces(module))
                 circuitpython = set(circuitpython_surfaces(module))
@@ -144,7 +146,7 @@ class TheTwoBindingsExposeTheSameSurface(unittest.TestCase):
 
     def test_every_type_exposes_the_same_names(self):
         """The one that would have caught all four of the day's instances."""
-        for module in MODULES:
+        for module in BINDING_DIRS:
             micropython = micropython_surfaces(module)
             circuitpython = circuitpython_surfaces(module)
             for name in sorted(set(micropython) & set(circuitpython)):
@@ -163,7 +165,7 @@ class TheTwoBindingsExposeTheSameSurface(unittest.TestCase):
     def test_every_node_type_has_deinit_on_both_sides(self):
         """Named rather than implied, because it is the instance that let three
         closed issues be closed on two targets of three."""
-        for module in MODULES:
+        for module in BINDING_DIRS:
             for label, surface in (("MicroPython", micropython_surfaces(module)),
                                    ("CircuitPython",
                                     circuitpython_surfaces(module))):
@@ -230,7 +232,7 @@ class EveryModuleSaysWhichAudiodspItIs(unittest.TestCase):
     """audiodsp#55: a firmware has to be able to name the audiodsp it was built
     from, and `os.uname().version` answers for MicroPython only.
 
-    The point of testing it here rather than trusting nine edits: a module added
+    The point of testing it here for all our modules: a module added
     later, or one whose globals table is rewritten, fails this instead of
     shipping unmarked. That was the actual failure mode -- on 2026-09-09 a
     firmware built from a throwaway source tree during a pin move could not be
@@ -241,15 +243,6 @@ class EveryModuleSaysWhichAudiodspItIs(unittest.TestCase):
     those can still be attributed; the other upstream modules stay as
     CircuitPython has them.
 
-    **The CircuitPython spike bindings are also excluded, on purpose.** They
-    have the same globals-table shape and could carry the marker, but the CP
-    build has no `-DAUDIODSP_*` plumbing and does not need any: that binary is a
-    local comparison artifact, not shipped firmware, and its exact bytes are
-    already pinned with written provenance in
-    `tests/test_voice_ceiling_consistency.py`. This is a scope decision and not
-    an instance of the drift audiodsp#75 is about -- that issue is about
-    functional surface (a method or an option present on one binding and not the
-    other), and build metadata is not that.
     """
 
     #: The one line each module.c carries; see src/cp_compat/audiodsp_build.h.

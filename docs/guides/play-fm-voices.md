@@ -1,20 +1,20 @@
 # Play FM voices
 
 
-![A bell voice from audiofm: two struck notes ringing out, their inharmonic partials in the spectrogram, and 40 ms of the waveform](../images/audiofm-bell.png)
+![A bell voice from audiovoices: two struck notes ringing out, their inharmonic partials in the spectrogram, and 40 ms of the waveform](../images/fm-bell.png)
 
 Six sine operators per voice, each with its own envelope, wired into one of
 32 algorithms where some operators modulate the frequency of others: that is
-the FM synthesis of the classic six-operator instruments, and `audiofm` plays
+the FM synthesis of the classic six-operator instruments, and `audiovoices` plays
 their voice format. Bring a bank of 32 voices, a `.syx` file of 4104 bytes,
 and play any voice in it.
 
 ```python
-import audiofm
+import audiovoices
 
 with open("bank.syx", "rb") as f:
-    bank = audiofm.Patch.bank(f.read())
-synth = audiofm.Synth(voices=16, sample_rate=48000, patch=bank[0])
+    bank = audiovoices.Patch.bank(f.read())
+synth = audiovoices.Synth(voices=16, sample_rate=48000, patch=bank[0])
 audio_out.play(synth)
 synth.press(60, 100)        # note, velocity
 ...
@@ -34,7 +34,7 @@ Every parameter is an attribute, in the format's own whole numbers, so a value
 read off a voice chart goes straight in. `operators[0]` is operator 1.
 
 ```python
-patch = audiofm.Patch()          # the initial voice: operator 1, a sine
+patch = audiovoices.Patch()          # the initial voice: operator 1, a sine
 patch.algorithm = 5              # three modulator and carrier pairs
 patch.feedback = 6
 op = patch.operators[1]          # operator 2 modulates operator 1
@@ -60,7 +60,7 @@ editor still loads.
 
 ```python
 with open("mine.syx", "wb") as f:
-    f.write(audiofm.Patch.pack_bank(bank))
+    f.write(audiovoices.Patch.pack_bank(bank))
 ```
 
 ## How loud it is

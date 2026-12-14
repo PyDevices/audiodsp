@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiodynamics: the traits and the surface the renders cannot check.
+"""audiotone: the traits and the surface the renders cannot check.
 
 `tests/parity/dynamics_probe.py`, `dynamics_options_probe.py` and
 `dynamics_extras_probe.py` pin what this module renders across the three
@@ -11,7 +11,7 @@ the errors, the source behaviours only a Python-defined audiosample can
 produce, and the numeric traits with their bars.
 
 `docs/how-it-works/correctness-standard.md` is what this file implements for
-`audiodynamics`: the module is ours - upstream CircuitPython has no
+`audiotone`: the module is ours - upstream CircuitPython has no
 counterpart - so it is held to three-target agreement plus the traits below,
 never to a previous version of its own output.
 
@@ -49,7 +49,7 @@ import unittest
 from array import array
 
 import audiocore
-import audiodynamics
+import audiotone
 
 SAMPLE_RATE = 48000
 #: What the traits folded in from audiodsp#61 and #62 call it.
@@ -91,7 +91,7 @@ class Dry:
 
 class DynamicsTest(unittest.TestCase):
     def test_it_presents_itself_as_a_stereo_sample(self):
-        node = audiodynamics.Dynamics(audiodynamics.DYN_LIMIT,
+        node = audiotone.Dynamics(audiotone.DYN_LIMIT,
                                       sample_rate=SAMPLE_RATE)
         self.assertEqual(node.sample_rate, SAMPLE_RATE)
         self.assertEqual(node.channel_count, 2)
@@ -102,17 +102,17 @@ class DynamicsTest(unittest.TestCase):
     def test_an_unknown_option_is_refused(self):
         # A silently ignored typo would be a patch that quietly does nothing.
         with self.assertRaises(TypeError):
-            audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS, thresh_db=-12)
-        node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS)
+            audiotone.Dynamics(audiotone.DYN_COMPRESS, thresh_db=-12)
+        node = audiotone.Dynamics(audiotone.DYN_COMPRESS)
         with self.assertRaises(TypeError):
             node.set(squash=1.0)
 
     def test_keyword_order_does_not_change_the_coefficients(self):
         # attack_ms is converted against the sample rate, so a sample_rate
         # written after it still has to win.
-        first = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        first = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                        sample_rate=8000, attack_ms=25.0)
-        second = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        second = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                         attack_ms=25.0, sample_rate=8000)
         first.play(source())
         second.play(source())
@@ -120,7 +120,7 @@ class DynamicsTest(unittest.TestCase):
                          bytes(audiocore.get_buffer(second)[1]))
 
     def test_a_source_that_finishes_leaves_silence_behind(self):
-        node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        node = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                       sample_rate=SAMPLE_RATE)
         node.play(Dry(blocks=1))
         result, data = audiocore.get_buffer(node)
@@ -130,10 +130,10 @@ class DynamicsTest(unittest.TestCase):
         for _ in range(2):
             result, data = audiocore.get_buffer(node)
             self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
-            self.assertEqual(bytes(data), bytes(audiodynamics.FRAMES * 4))
+            self.assertEqual(bytes(data), bytes(audiotone.FRAMES * 4))
 
     def test_gain_reduction_follows_the_signal(self):
-        node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        node = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                       sample_rate=SAMPLE_RATE,
                                       threshold_db=-40.0, ratio=8.0)
         self.assertEqual(node.gain_reduction_db(), 0.0)
@@ -142,7 +142,7 @@ class DynamicsTest(unittest.TestCase):
         self.assertLess(node.gain_reduction_db(), -1.0)
 
     def test_stop_and_play_are_symmetric(self):
-        node = audiodynamics.Dynamics(audiodynamics.DYN_GATE)
+        node = audiotone.Dynamics(audiotone.DYN_GATE)
         self.assertFalse(node.playing)
         node.play(source())
         self.assertTrue(node.playing)
@@ -150,16 +150,16 @@ class DynamicsTest(unittest.TestCase):
         self.assertFalse(node.playing)
 
     def test_a_dynamics_can_feed_another(self):
-        first = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        first = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                        sample_rate=SAMPLE_RATE,
                                        threshold_db=-30.0)
         first.play(source())
-        second = audiodynamics.Dynamics(audiodynamics.DYN_LIMIT,
+        second = audiotone.Dynamics(audiotone.DYN_LIMIT,
                                         sample_rate=SAMPLE_RATE,
                                         threshold_db=-12.0)
         second.play(first)
         data = bytes(audiocore.get_buffer(second)[1])
-        self.assertEqual(len(data), audiodynamics.FRAMES * 4)
+        self.assertEqual(len(data), audiotone.FRAMES * 4)
         self.assertNotEqual(data, bytes(len(data)))
 
 
@@ -183,7 +183,7 @@ def tone(hz=TONE_HZ, dbfs=-6.0, cycles=25):
 
 
 def render(blocks=40, hz=TONE_HZ, **extra):
-    node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS, sample_rate=RATE,
+    node = audiotone.Dynamics(audiotone.DYN_COMPRESS, sample_rate=RATE,
                                   channel_count=CHANNELS)
     node.set(**SETTINGS)
     if extra:
@@ -298,7 +298,7 @@ def steady(dbfs=INPUT_DBFS, frames=4096):
 
 
 def settled_reduction(ratio, blocks=40, **extra):
-    node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS, sample_rate=RATE,
+    node = audiotone.Dynamics(audiotone.DYN_COMPRESS, sample_rate=RATE,
                                   channel_count=CHANNELS)
     node.set(ratio=ratio, **BASE)
     if extra:
@@ -330,7 +330,7 @@ def step_trace(ratio=8.0, blocks=24, loud_frames=3000, loud_dbfs=-20.0,
         for _ in range(count):
             values.append(sample)
             values.append(sample)
-    node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS, sample_rate=RATE,
+    node = audiotone.Dynamics(audiotone.DYN_COMPRESS, sample_rate=RATE,
                                   channel_count=CHANNELS)
     node.set(ratio=ratio, **BASE)
     if extra:
@@ -399,7 +399,7 @@ class ItsScopeIsNarrow(unittest.TestCase):
     """Three claims the fixtures capture but cannot compare, asserted here."""
 
     def _render(self, mode, blocks=4, **options):
-        node = audiodynamics.Dynamics(mode, sample_rate=RATE,
+        node = audiotone.Dynamics(mode, sample_rate=RATE,
                                       channel_count=CHANNELS)
         node.set(**options)
         node.play(steady(dbfs=-12.0))
@@ -408,17 +408,17 @@ class ItsScopeIsNarrow(unittest.TestCase):
 
     def test_it_is_inert_without_the_feedback_detector(self):
         self.assertEqual(
-            self._render(audiodynamics.DYN_COMPRESS, ratio=8.0, **BASE),
-            self._render(audiodynamics.DYN_COMPRESS, ratio=8.0,
+            self._render(audiotone.DYN_COMPRESS, ratio=8.0, **BASE),
+            self._render(audiotone.DYN_COMPRESS, ratio=8.0,
                          feedback_gain_corrected=1, **BASE))
 
     def test_it_changes_nothing_outside_compress(self):
         for name, mode, extra in (
-                ("limit", audiodynamics.DYN_LIMIT, {"threshold_db": -26.0}),
-                ("expand", audiodynamics.DYN_EXPAND,
+                ("limit", audiotone.DYN_LIMIT, {"threshold_db": -26.0}),
+                ("expand", audiotone.DYN_EXPAND,
                  {"threshold_db": -20.0, "ratio": 3.0}),
-                ("gate", audiodynamics.DYN_GATE, {"threshold_db": -22.0}),
-                ("transient", audiodynamics.DYN_TRANSIENT,
+                ("gate", audiotone.DYN_GATE, {"threshold_db": -22.0}),
+                ("transient", audiotone.DYN_TRANSIENT,
                  {"attack_gain_db": 9.0, "sustain_gain_db": -7.0})):
             with self.subTest(mode=name):
                 self.assertEqual(
@@ -430,9 +430,9 @@ class ItsScopeIsNarrow(unittest.TestCase):
         """The control for the two above: they would all pass if the option
         did nothing at all."""
         self.assertNotEqual(
-            self._render(audiodynamics.DYN_COMPRESS, ratio=8.0,
+            self._render(audiotone.DYN_COMPRESS, ratio=8.0,
                          feedback_detector=1, **BASE),
-            self._render(audiodynamics.DYN_COMPRESS, ratio=8.0,
+            self._render(audiotone.DYN_COMPRESS, ratio=8.0,
                          feedback_detector=1, feedback_gain_corrected=1,
                          **BASE))
 
@@ -449,7 +449,7 @@ class ResetTest(unittest.TestCase):
     QUIET_DBFS = -60.0
 
     def _gate(self):
-        node = audiodynamics.Dynamics(audiodynamics.DYN_GATE,
+        node = audiotone.Dynamics(audiotone.DYN_GATE,
                                       sample_rate=SAMPLE_RATE,
                                       channel_count=CHANNELS)
         node.set(threshold_db=self.THRESHOLD_DB, attack_ms=0.01,
@@ -505,7 +505,7 @@ class ResetTest(unittest.TestCase):
     def test_the_reported_gain_reduction_resets_too(self):
         """D13's other half: a fresh node reports no reduction, so a reset one
         must not still be reporting the last one it made."""
-        node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        node = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                       sample_rate=SAMPLE_RATE,
                                       channel_count=CHANNELS)
         node.set(threshold_db=-40.0, ratio=8.0, knee_db=0.0, attack_ms=1.0,
@@ -550,9 +550,9 @@ class UniversalTraitTest(unittest.TestCase):
         the envelope and the multiply, at +/-32767, which is where an
         arithmetic width error shows and a range check does not.
         """
-        for mode in (audiodynamics.DYN_COMPRESS, audiodynamics.DYN_LIMIT):
+        for mode in (audiotone.DYN_COMPRESS, audiotone.DYN_LIMIT):
             with self.subTest(mode=mode):
-                node = audiodynamics.Dynamics(mode, sample_rate=SAMPLE_RATE,
+                node = audiotone.Dynamics(mode, sample_rate=SAMPLE_RATE,
                                               channel_count=CHANNELS)
                 node.set(threshold_db=0.0, ratio=4.0, knee_db=0.0,
                          attack_ms=0.01, release_ms=1.0)
@@ -563,7 +563,7 @@ class UniversalTraitTest(unittest.TestCase):
 
     def test_D14_discriminates(self):
         """D14's control: a threshold *under* the signal must not satisfy it."""
-        node = audiodynamics.Dynamics(audiodynamics.DYN_COMPRESS,
+        node = audiotone.Dynamics(audiotone.DYN_COMPRESS,
                                       sample_rate=SAMPLE_RATE,
                                       channel_count=CHANNELS)
         node.set(threshold_db=-40.0, ratio=8.0, knee_db=0.0, attack_ms=0.01,
@@ -575,11 +575,11 @@ class UniversalTraitTest(unittest.TestCase):
     def test_silence_in_is_exactly_zero_out_in_every_mode(self):
         """D15. A gate at its floor still outputs zero on zero, and a
         transient shaper has no transient to find in silence."""
-        for mode in (audiodynamics.DYN_COMPRESS, audiodynamics.DYN_LIMIT,
-                     audiodynamics.DYN_EXPAND, audiodynamics.DYN_GATE,
-                     audiodynamics.DYN_TRANSIENT):
+        for mode in (audiotone.DYN_COMPRESS, audiotone.DYN_LIMIT,
+                     audiotone.DYN_EXPAND, audiotone.DYN_GATE,
+                     audiotone.DYN_TRANSIENT):
             with self.subTest(mode=mode):
-                node = audiodynamics.Dynamics(mode, sample_rate=SAMPLE_RATE,
+                node = audiotone.Dynamics(mode, sample_rate=SAMPLE_RATE,
                                               channel_count=CHANNELS)
                 node.play(audiocore.RawSample(
                     array("h", bytes(4096 * CHANNELS * 2)),

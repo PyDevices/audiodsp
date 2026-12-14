@@ -9,29 +9,48 @@ matching CircuitPython, so source runs unchanged; the few behaviours that
 differ are in
 [Where audiodsp differs from CircuitPython](../how-it-works/upstream-diff.md).
 
-It adds modules CircuitPython doesn't have ([why each exists](../how-it-works/additions.md)). Each has a page here or a guide:
+You can import the five grouped modules alongside the standalone modules below.
+[Additions beyond CircuitPython](../how-it-works/additions.md) explains where the
+classes came from.
 
 | Module | What it does | Where |
 |---|---|---|
-| `audiobiquad` | Biquad and all-pass filters whose tails reach exact zero | [guide](../guides/filter-a-sound.md), [reference](filters-and-effects.md#audiobiquad) |
-| `audiodynamics` | Compression, limiting, expansion, gating, transient shaping | [reference](filters-and-effects.md#audiodynamics) |
-| `audioecho` | A delay with a filter, a soft-clip and a cross-feed in its feedback loop | [reference](filters-and-effects.md#audioecho) |
-| `audioroute` | `Splitter` fans a stream out; `MidSide` scales stereo width; `Port` is a re-pointable wire | [MidSide](filters-and-effects.md#audioroutemidside), [Port guide](../guides/change-without-a-click.md#swap-one-part-of-the-graph-through-a-port) |
-| `audioshaper` | A waveshaper whose curve is data, and an exact-ratio sample-and-hold | [reference](filters-and-effects.md#audioshaper) |
-| `audioladder` | A transistor ladder filter | [reference](filters-and-effects.md#audioladder) |
-| `audioverb` | A reverberation tank whose line lengths and taps come from Python | [reference](filters-and-effects.md#audioverb) |
-| `audiomath` | Multiply one stream by another, divide one down in frequency, and `cast_into` | [reasons](../how-it-works/additions.md) |
-| `audioconvolve` | Apply an impulse response by partitioned FFT | [reasons](../how-it-works/additions.md) |
-| `audiooscillator` | A band-limited oscillator read sample by sample | [reference](sources-and-synthesis.md#audiooscillator) |
-| `audiomodal` | A bank of resonators | [reference](sources-and-synthesis.md#audiomodal) |
-| `audiofm` | Six-operator FM voices that play the classic voice format | [guide](../guides/play-fm-voices.md), [reference](sources-and-synthesis.md#audiofm) |
+| `audioutility` | Route, combine and convert streams with `Port`, `Splitter`, `MidSide`, `Multiply`, `SubOctave` and buffer functions | [reference](analysis-and-utilities.md#audioutility) |
+| `audiotone` | Biquad, all-pass and ladder filters, waveshaping, sample-and-hold and dynamics | [reference](filters-and-effects.md#audiotone) |
+| `audiospace` | Feedback delay, a configurable reverb tank and impulse-response convolution | [reference](filters-and-effects.md#audiospace) |
+| `audiovoices` | Samples, a band-limited oscillator, resonator banks and six-operator FM | [reference](sources-and-synthesis.md#audiovoices) |
+| `audioanalysis` | Spectrum levels, speech features and voice activity | [reference](analysis-and-utilities.md#audioanalysis) |
 | `audiograph` | A whole patch rendered by one C call per block | [reference](sources-and-synthesis.md#audiograph), [how it works](../how-it-works/audiograph.md) |
-| `audiosampler` | Recorded notes played at any pitch, looped, under an envelope | [guide](../guides/play-recorded-notes.md) |
-| `audiometer` | Band levels for a spectrum meter | [guide](../guides/meter-levels.md) |
-| `audiofeatures` | Speech features and voice activity for a wake word model | [guide](../guides/speech-features.md) |
 | `picotts` | Text to speech with the SVOX Pico engine and its en-US voice, on CPython | [guide](../guides/speak-text.md) |
 | `audiovorbis` | Ogg Vorbis files | [guide](../guides/decode-vorbis.md), [C interface](vorbis.md) |
 | `audiopump` | The audio pull, off the interpreter thread | [guide](../guides/run-the-audio-pump.md), [reference](audiopump.md) |
+
+## Update imports from earlier releases
+
+Use the new name in your imports and in `AUDIODSP_MODULES`. The old imports
+raise `ImportError`.
+
+| Old import | New import |
+|---|---|
+| `audioroute` | `audioutility` |
+| `audiomath` | `audioutility` |
+| `audiobiquad` | `audiotone` |
+| `audioshaper` | `audiotone` |
+| `audioladder` | `audiotone` |
+| `audiodynamics` | `audiotone` |
+| `audioecho` | `audiospace` |
+| `audioverb` | `audiospace` |
+| `audioconvolve` | `audiospace` |
+| `audiosampler` | `audiovoices` |
+| `audiooscillator` | `audiovoices` |
+| `audiomodal` | `audiovoices` |
+| `audiofm` | `audiovoices` |
+| `audiofeatures` | `audioanalysis` |
+| `audiometer` | `audioanalysis` |
+
+In `audiovoices`, the FM synth's former `MAX_VOICES` is `FM_MAX_VOICES` (64).
+The sampler's former `MAX_VOICES` is `SAMPLER_MAX_VOICES` (128). The shared
+`FRAMES` constant is still 256.
 
 ## Beside the core
 

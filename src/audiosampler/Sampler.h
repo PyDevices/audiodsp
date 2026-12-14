@@ -1,7 +1,7 @@
-// audiosampler.Sampler -- MicroPython bindings over the runtime-neutral
+// audiovoices.Sampler -- MicroPython bindings over the runtime-neutral
 // sample player in shared/audiodsp_sampler.c.
 //
-// A module of its own rather than a mode on `audiomixer.Mixer`, because a
+// A class of its own rather than a mode on `audiomixer.Mixer`, because a
 // Mixer's voice plays a *source* at the source's own rate -- it pulls blocks
 // through the audiosample protocol and adds them up -- and a sampler's voice
 // reads a *buffer* at a pitch, through an interpolator, under an envelope.

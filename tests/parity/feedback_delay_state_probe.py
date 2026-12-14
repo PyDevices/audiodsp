@@ -6,13 +6,13 @@
 low-pass near the floor, the loop filters taken out and put back, a wow
 depth moved while playing, and a cross-fed stereo line near the floor.
 
-    feedback_delay_state_probe.py audioecho
+    feedback_delay_state_probe.py audiospace
 
 Its own fixture, like `feedback_delay_options_probe.py`, so the two older
 probes keep rendering exactly what they rendered: none of their cases reaches
 the floor, switches a filter out and back, or moves the wow depth, and their
 output is byte-identical across these fixes. What this one pins is that every
-interpreter renders the new arithmetic identically. No oracle: `audioecho` is
+interpreter renders the new arithmetic identically. No oracle: `audiospace` is
 audiodsp's own.
 """
 
@@ -21,7 +21,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioecho"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 echo = __import__(MODULE)

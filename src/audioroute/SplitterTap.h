@@ -1,4 +1,4 @@
-// audioroute.SplitterTap -- one branch's view of a Splitter's ring. Taps are
+// audioutility.SplitterTap -- one branch's view of a Splitter's ring. Taps are
 // built by the Splitter and handed out by `tap(index)`; there is no
 // constructor.
 //

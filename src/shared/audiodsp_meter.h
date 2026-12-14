@@ -1,5 +1,5 @@
 // Band levels for a spectrum meter: N log-spaced bands between two
-// frequencies, plus peak and RMS, from interleaved s16 PCM. audiometer's
+// frequencies, plus peak and RMS, from interleaved s16 PCM. audioanalysis.Meter's
 // engine, shared by the MicroPython module and the CPython extension.
 //
 // It came from usbif's sound-card pump (the audio meter spike, 2026-09-25),

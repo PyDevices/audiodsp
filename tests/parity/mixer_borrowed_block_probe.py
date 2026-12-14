@@ -41,7 +41,7 @@ carrying the constant that says which block it is.
 
 from array import array
 
-import audiobiquad
+import audiotone
 import audiocore
 import audiomixer
 
@@ -83,7 +83,7 @@ def case(name, intervening):
     keep = []
     source = audiocore.RawSample(material(), sample_rate=SAMPLE_RATE,
                                  channel_count=CHANNELS)
-    wire = audiobiquad.Biquad(mode=audiobiquad.PEAKING_EQ, frequency=1000.0,
+    wire = audiotone.Biquad(mode=audiotone.PEAKING_EQ, frequency=1000.0,
                               Q=0.7071067811865475, gain_db=0.0,
                               sample_rate=SAMPLE_RATE,
                               channel_count=CHANNELS)

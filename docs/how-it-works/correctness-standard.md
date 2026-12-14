@@ -33,7 +33,7 @@ all of them observed in this repository rather than imagined:
   tried. Every stored fixture in `flanger_probe.py` matched to the byte
   throughout. Only comparing the two targets against each other found it.
 * **A reference can outlive the thing it referenced.** The vstaudio oracle
-  pinned `audiodynamics` and `audioroute` to mpvst's
+  pinned `audiotone.Dynamics` and `audioutility.Splitter` to mpvst's
   `vstaudio_dsp.c` at revision `ac87f13`. That file was deleted from
   mpvst in `6ea60d3` — "Drop the effects library and the DSP that
   moved to audiodsp" — and the plug-in links audiodsp now. The relationship
@@ -46,25 +46,13 @@ CircuitPython** ships the module. Both kinds are present in the oracle
 binary: CircuitPython's from its own tree, ours from this repository as a user
 C module (`circuitpython.mk` lists exactly which).
 
-| CircuitPython's own — held to CP's bytes | Ours alone — no external reference |
+| CircuitPython's own | audiodsp's own |
 |---|---|
-| `audiocore` | `audiobiquad` |
-| `audiodelays` | `audioconvolve` |
-| `audiofilters` | `audiodynamics` |
-| `audiofreeverb` | `audioecho` |
-| `audiomixer` | `audioladder` |
-| `audiomp3` | `audiomath` |
-| `audiospeed` | `audioroute` |
-| `synthio` | `audioshaper` |
-| | `audioverb` |
+| `audiocore`, `audiodelays`, `audiofilters`, `audiofreeverb`, `audiomixer`, `audiomp3`, `audiospeed`, `synthio` | `audioanalysis`, `audiograph`, `audiopump`, `audiospace`, `audiotone`, `audioutility`, `audiovoices`, `audiovorbis` |
 
-Nine of the seventeen are ours, and they are most of the effects palette — which
-is why "match CircuitPython" cannot be the only rule, and why the second half of
-this page is not an afterthought.
-
-Two of ours came from mpvst's engine (`audiodynamics`, `audioroute`)
-and the rest have no ancestor anywhere. Neither fact changes anything: what
-matters is that no independent implementation exists to compare against today.
+CircuitPython's implementation gives the first group a reference. The classes
+in the second group are held to agreement across the targets and to the
+properties each class promises.
 
 ## What holds our own nodes up
 
@@ -119,7 +107,7 @@ bug. There is one such thing and it is dealt with: **fused multiply-add**.
 `a * b + c` may round twice or once, both are legal, and which one you get
 depends on the target -- the two ESP toolchains do not even fuse at the same
 number of sites in the same file. That was the whole of the P4-vs-S3 split on
-`audiodynamics` (audiodsp#66), and since audiodsp#79 every `src/shared/` file that
+`audiotone.Dynamics` (audiodsp#66), and since audiodsp#79 every `src/shared/` file that
 computes in float includes `shared/audiodsp_fp_contract.h` and forbids it.
 
 The header is where the reasoning lives: the two spellings that silently do
@@ -254,7 +242,7 @@ can recover it. Six issues, one mechanism:
 | [#101](https://github.com/PyDevices/audiodsp/issues/101) | `synthio/Biquad.c` derives `W0 = frequency * synthio_global_W_scale` | the biquad's centre frequency |
 | [#102](https://github.com/PyDevices/audiodsp/issues/102) | `audiodelays/Echo.c` computes `echo * decay + sample` | a filtered echo's feedback sum |
 | [#103](https://github.com/PyDevices/audiodsp/issues/103) | `audiofilters/Distortion.c`'s `db_to_linear` | a dB setting's linear gain, and on a board a different libm |
-| [#105](https://github.com/PyDevices/audiodsp/issues/105) | `audiodynamics.Dynamics` on an ESP32 | the compressor's detector, from settings that are bit-identical |
+| [#105](https://github.com/PyDevices/audiodsp/issues/105) | `audiotone.Dynamics` on an ESP32 | the compressor's detector, from settings that are bit-identical |
 | [#115](https://github.com/PyDevices/audiodsp/issues/115) | `Compressor` and `TransientShaper`, Windows against unix | single-precision libm, same C |
 | [#55](https://github.com/PyDevices/audiodsp/issues/55) | `Dynamics` and `Filter`, board against desktop | a second cause beside FMA, never identified |
 

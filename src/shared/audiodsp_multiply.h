@@ -21,7 +21,7 @@
 
 #include "shared/audiodsp_level_ramp.h"
 
-//: Frames one output block carries. The same 256 audiodynamics uses, so a
+//: Frames one output block carries. The same 256 audiotone.Dynamics uses, so a
 //: chain built out of both moves in one block size.
 #define AUDIODSP_MULTIPLY_FRAMES 256u
 

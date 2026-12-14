@@ -1,4 +1,4 @@
-// audiomath.SubOctave for CircuitPython. See audiodsp's
+// audioutility.SubOctave for CircuitPython. See audiodsp's
 // src/audiomath/SubOctave.h for the MicroPython twin; the DSP is the same
 // shared/audiodsp_suboctave.c in both, built into CircuitPython by
 // audiodsp's circuitpython.mk.
@@ -20,7 +20,7 @@ typedef struct {
     // The signal to divide. When it runs dry the node hands out silence, the
     // way every other effect in the palette does. There is no second input:
     // a divider's clock comes from the signal itself, which is the whole
-    // difference between it and audiomath.Multiply.
+    // difference between it and audioutility.Multiply.
     mp_obj_t source;
     audiodsp_suboctave_config_t config;
     audiodsp_suboctave_state_t state;

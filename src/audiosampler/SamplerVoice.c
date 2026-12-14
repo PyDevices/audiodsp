@@ -1,4 +1,4 @@
-// audiosampler.SamplerVoice. See SamplerVoice.h.
+// audiovoices.SamplerVoice. See SamplerVoice.h.
 // SPDX-License-Identifier: MIT
 
 #include "audiosampler/SamplerVoice.h"

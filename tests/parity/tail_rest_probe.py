@@ -7,7 +7,7 @@
     tail_rest_probe.py
 
 The lifecycle audiodsp#180 asks for, on the three nodes it names:
-`audioecho.FeedbackDelay`, `audioverb.Tank` and `audioconvolve.Convolver`.
+`audiospace.FeedbackDelay`, `audiospace.Tank` and `audiospace.Convolver`.
 
 1. **A burst.** A short `RawSample` that is not a whole number of blocks, so
    it ends part-way through one. Every block the node hands on is full.
@@ -31,10 +31,8 @@ its oscillators where they are, and a new node starts them from the top.
 import sys
 from array import array
 
-import audioconvolve
+import audiospace
 import audiocore
-import audioecho
-import audioverb
 
 RATE = 48000
 FRAMES = 256
@@ -79,13 +77,13 @@ _IMPULSE = array("h", [24000] + [0] * 99 + [-12000] + [0] * 299 + [6000] +
 
 
 NODES = (
-    ("audioecho.FeedbackDelay", lambda ch: audioecho.FeedbackDelay(
+    ("audiospace.FeedbackDelay", lambda ch: audiospace.FeedbackDelay(
         sample_rate=RATE, max_delay_ms=40.0, delay_ms=23.0, feedback=0.7,
         mix=0.6, damping_hz=5000.0, cut_hz=120.0, channel_count=ch)),
-    ("audioverb.Tank", lambda ch: audioverb.Tank(
+    ("audiospace.Tank", lambda ch: audiospace.Tank(
         sample_rate=RATE, decay=0.45, damping_hz=6000.0, mod_depth_ms=0.0,
         channel_count=ch)),
-    ("audioconvolve.Convolver", lambda ch: audioconvolve.Convolver(
+    ("audiospace.Convolver", lambda ch: audiospace.Convolver(
         impulse=_IMPULSE, sample_rate=RATE, channel_count=ch)),
 )
 

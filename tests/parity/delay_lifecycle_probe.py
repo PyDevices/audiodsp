@@ -4,7 +4,7 @@
 
 """The delay nodes' lifecycle matrix: the same events on every delay node.
 
-    delay_lifecycle_probe.py audioecho
+    delay_lifecycle_probe.py audiospace
     delay_lifecycle_probe.py audiodelays
 
 Every node in NODES for the module named goes through the same four events
@@ -43,7 +43,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioecho"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiospace"
 module = __import__(MODULE)
 
 RATE = 8000
@@ -215,7 +215,7 @@ class Flanger:
 
 
 NODES = {
-    "audioecho": (FeedbackDelay(),),
+    "audiospace": (FeedbackDelay(),),
     "audiodelays": (MultiTapDelay(), Echo(), Flanger()),
 }
 

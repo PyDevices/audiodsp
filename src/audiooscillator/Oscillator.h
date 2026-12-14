@@ -1,4 +1,4 @@
-// audiooscillator.Oscillator -- MicroPython bindings over the runtime-neutral
+// audiovoices.Oscillator -- MicroPython bindings over the runtime-neutral
 // oscillator in shared/audiodsp_oscillator.c.
 //
 // Not a CircuitPython port: audiodsp adds this one. See

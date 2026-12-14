@@ -5,7 +5,7 @@
 """A delay's Time shortened and lengthened again: the line comes back empty.
 
     delay_time_probe.py audiodelays
-    delay_time_probe.py audioecho
+    delay_time_probe.py audiospace
 
 The line a shorter Time leaves unused has to be silent when the Time comes
 back, or the longer line replays audio from before it. Each node is taken two
@@ -103,7 +103,7 @@ def set_time(node, name, delay_ms):
 
 NODES = {
     "audiodelays": ("MultiTapDelay", "Echo"),
-    "audioecho": ("FeedbackDelay",),
+    "audiospace": ("FeedbackDelay",),
 }
 
 # 100 ms is 800 frames, and 5 ms is raised to the 256-frame block floor on the

@@ -21,7 +21,7 @@
 // the port's rule is extend, never modify: an argument or an arithmetic
 // change on audiodsp's copy of a CircuitPython module would not exist on a
 // stock board, so a class written against it would silently be a different
-// effect there. This is a new module instead, which either installs whole or
+// effect there. This is a module of ours instead, which either installs whole or
 // is absent and says so on import.
 //
 // What float buys, precisely: with `float` state and a flush of any state
@@ -48,8 +48,8 @@
 
 #include "shared/audiodsp_level_ramp.h"
 
-//: Frames one output block carries. The same 256 audiodynamics, audiomath and
-//: audioecho use, so a chain built out of several of them moves in one block
+//: Frames one output block carries. The same 256 audiotone.Dynamics, audioutility.Multiply and
+//: audiospace.FeedbackDelay use, so a chain built out of several of them moves in one block
 //: size.
 #define AUDIODSP_FILTER_F32_FRAMES 256u
 

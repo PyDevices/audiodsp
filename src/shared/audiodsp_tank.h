@@ -23,7 +23,7 @@
 //     fraction of a millisecond. Nothing outside the loop can reach it.
 //
 // `audiofreeverb` is untouched by this module: it is CircuitPython's, and a
-// new module either installs whole or is absent and says so on import.
+// module of ours either installs whole or is absent and says so on import.
 //
 // The pulling loop is not here, for the same reason it is not in
 // audiodsp_feedback_delay.c: each runtime reaches its audio graph differently.
@@ -116,7 +116,7 @@ typedef struct {
     float drive;
     float width;
     // 0..2, the dry at unity until 1: `audiodelays.Echo`'s convention, and
-    // `audioecho.FeedbackDelay` follows it too. See the process loop.
+    // `audiospace.FeedbackDelay` follows it too. See the process loop.
     float mix;
     uint8_t tap_channel[AUDIODSP_TANK_MAX_TAPS];
     uint8_t tap_line[AUDIODSP_TANK_MAX_TAPS];
@@ -223,7 +223,7 @@ void audiodsp_tank_state_init(audiodsp_tank_state_t *state,
 void audiodsp_tank_state_recut(audiodsp_tank_state_t *state,
     const audiodsp_tank_config_t *config, int16_t *buffer);
 
-// Clears every line and every filter. Like audioecho and unlike audiodynamics
+// Clears every line and every filter. Like audiospace.FeedbackDelay and unlike audiotone.Dynamics
 // this really does drop everything: a reverberation tail is entirely state,
 // and a chain restarted with the old tail still in the lines plays the
 // previous take underneath the new one.

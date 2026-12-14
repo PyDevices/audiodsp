@@ -1,4 +1,4 @@
-// audiofm.Synth. See Synth.h.
+// audiovoices.Synth. See Synth.h.
 // SPDX-License-Identifier: MIT
 
 #include "audiofm/Synth.h"
@@ -20,7 +20,7 @@
 
 static audiofm_patch_obj_t *audiofm_check_patch(mp_obj_t value) {
     if (!mp_obj_is_type(value, &audiofm_patch_type)) {
-        mp_raise_TypeError(MP_ERROR_TEXT("patch must be an audiofm.Patch"));
+        mp_raise_TypeError(MP_ERROR_TEXT("patch must be an audiovoices.Patch"));
     }
     return MP_OBJ_TO_PTR(value);
 }

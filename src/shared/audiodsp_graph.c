@@ -126,13 +126,13 @@ typedef struct {
     bool high;
     float held;
     float out;
-    // The free-running hold when the clock is open: audioshaper's kernel.
+    // The free-running hold when the clock is open: audiotone.SampleHold's kernel.
     audiodsp_samplehold_config_t config;
     audiodsp_samplehold_state_t state;
     uint32_t rate;
 } graph_sh_t;
 
-// audiobiquad.AllPass's default, for a PHASER built with `arg` 0.
+// audiotone.AllPass's default, for a PHASER built with `arg` 0.
 #define PHASER_DEFAULT_STAGES 4u
 
 static uint32_t phaser_stages(float arg) {
@@ -164,7 +164,7 @@ typedef struct {
 } graph_lpg_t;
 
 typedef struct {
-    // audiomodal.Bank's kernel, one channel, with its tables inline.
+    // audiovoices.Bank's kernel, one channel, with its tables inline.
     audiodsp_modal_config_t config;
     audiodsp_modal_state_t state;
     audiodsp_modal_mode_t modes[AUDIODSP_GRAPH_MODAL_MODES];
@@ -2818,8 +2818,8 @@ static void run_lpg(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
 //
 // vrack's dsp/modal.py: an Exciter adds a strike's burst to the excitation,
 // the sum is scaled and rounded to int16 as the rack's bridge rounds it, and
-// audiomodal.Bank's kernel rings it. The bank is the kernel itself, called on
-// the whole block, so the modes match audiomodal.Bank sample for sample; the
+// audiovoices.Bank's kernel rings it. The bank is the kernel itself, called on
+// the whole block, so the modes match audiovoices.Bank sample for sample; the
 // rack hears them 256 frames later, through its ChunkedBridge.
 
 #define MODAL_STRIKE_DECAY 0.85
@@ -2934,7 +2934,7 @@ static void run_modal(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
 // ------------------------------------------------------------- STRUCK --
 //
 // vrack's dsp/keys.py: HammerExciter and StruckBarCore fused around one
-// 24-mode audiomodal.Bank kernel (mix = 1.0, gain = 1/16). A rising edge on
+// 24-mode audiovoices.Bank kernel (mix = 1.0, gain = 1/16). A rising edge on
 // `strike` resets the bank and starts a half-sine hammer or ramp pluck pulse;
 // a falling edge with `release > 0` starts a release pluck without resetting
 // the bank.

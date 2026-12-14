@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""audiomath.cast_into on every target: the same int16 from the same floats.
+"""audioutility.cast_into on every target: the same int16 from the same floats.
 
-    cast_probe.py audiomath
+    cast_probe.py audioutility
 
 The arithmetic is shared/audiodsp_cast.c on all three, so a line that differs
 between two interpreters is a width or a compiler's choice, never intent. The
@@ -21,7 +21,7 @@ heap counter to ask and skips that half.
 import sys
 from array import array
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audiomath"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioutility"
 math_module = __import__(MODULE)
 
 INF = float("inf")

@@ -1,4 +1,4 @@
-// audioconvolve.Convolver for CircuitPython: the buffer plumbing around
+// audiospace.Convolver for CircuitPython: the buffer plumbing around
 // shared/audiodsp_convolve.c. See Convolver.h.
 //
 // SPDX-License-Identifier: MIT

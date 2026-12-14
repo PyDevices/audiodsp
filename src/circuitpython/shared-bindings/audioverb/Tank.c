@@ -1,4 +1,4 @@
-// audioverb.Tank bindings for CircuitPython.
+// audiospace.Tank bindings for CircuitPython.
 //
 // SPDX-License-Identifier: MIT
 
@@ -21,7 +21,7 @@
 //|     itself finished. When its source ends (or has nothing to hand over) the
 //|     tail rings out on silence until it is exactly zero, and then the node
 //|     rests, the way `audiodelays.MultiTapDelay` and
-//|     `audioecho.FeedbackDelay` behave."""
+//|     `audiospace.FeedbackDelay` behave."""
 //|
 //|     def __init__(
 //|         self,

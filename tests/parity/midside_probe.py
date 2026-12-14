@@ -4,9 +4,9 @@
 
 """Deterministic MidSide PCM.
 
-    midside_probe.py audioroute
+    midside_probe.py audioutility
 
-Like multiply_probe.py, this has no oracle. `audioroute.Splitter` came from
+Like multiply_probe.py, this has no oracle. `audioutility.Splitter` came from
 micropython-vst3's engine, but `MidSide` did not: it is audiodsp's own, with no
 ancestor in CircuitPython or in that engine either. What the golden pins is
 that every interpreter renders it identically -- the arithmetic is entirely
@@ -32,7 +32,7 @@ from array import array
 
 import audiocore
 
-MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioroute"
+MODULE = sys.argv[1] if len(sys.argv) > 1 else "audioutility"
 # A built-in module under MicroPython, which does not record those in
 # sys.modules - take what __import__ hands back.
 route = __import__(MODULE)

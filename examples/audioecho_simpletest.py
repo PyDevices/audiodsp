@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Send a pluck round a darkening feedback delay and save it as a WAV.
 
-An audioecho FeedbackDelay repeats a synthio pluck every 250 ms. A
+An audiospace FeedbackDelay repeats a synthio pluck every 250 ms. A
 low-pass inside its loop takes a little more treble off each pass, so
 the repeats sound duller as they fade, as a tape echo's do. The program
 writes the result to a WAV file you can open in any audio player.
@@ -22,7 +22,7 @@ Tested on: the unix ports of MicroPython 1.30 preview and CircuitPython
 import struct
 
 import audiocore
-import audioecho
+import audiospace
 import synthio
 
 # Change these to match your setup.
@@ -39,7 +39,7 @@ envelope = synthio.Envelope(attack_time=0.005, decay_time=0.3, sustain_level=0.0
 synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, envelope=envelope)
 
 # A mono feedback delay that takes the synthesizer as its input.
-effect = audioecho.FeedbackDelay(sample_rate=SAMPLE_RATE, channel_count=1,
+effect = audiospace.FeedbackDelay(sample_rate=SAMPLE_RATE, channel_count=1,
                                  max_delay_ms=500, delay_ms=DELAY_MS,
                                  feedback=FEEDBACK, mix=0.8, damping_hz=DAMPING_HZ)
 effect.play(synth)

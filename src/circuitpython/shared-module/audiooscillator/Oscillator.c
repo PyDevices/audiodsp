@@ -1,4 +1,4 @@
-// audiooscillator.Oscillator for CircuitPython: the buffer plumbing around
+// audiovoices.Oscillator for CircuitPython: the buffer plumbing around
 // shared/audiodsp_oscillator.c. See Oscillator.h.
 //
 // SPDX-License-Identifier: MIT

@@ -73,9 +73,9 @@ STOP: int
 LEVEL: int
 """`Events.at` operation: set an `audiomixer.MixerVoice`'s level."""
 STRIKE: int
-"""`Events.at` operation: strike an `audiomodal.Bank` with a table of modes."""
+"""`Events.at` operation: strike an `audiovoices.Bank` with a table of modes."""
 CHOKE: int
-"""`Events.at` operation: stop an `audiomodal.Bank` ringing."""
+"""`Events.at` operation: stop an `audiovoices.Bank` ringing."""
 
 def spawn(
     sample: _AudioSample,
@@ -569,9 +569,9 @@ class Events:
                 - `STOP`: ``target`` is an `audiomixer.MixerVoice`.
                 - `LEVEL`: ``target`` is an `audiomixer.MixerVoice`, ``arg``
                   the level.
-                - `STRIKE`: ``target`` is an `audiomodal.Bank`, ``arg`` an
+                - `STRIKE`: ``target`` is an `audiovoices.Bank`, ``arg`` an
                   ``array('f')`` of ``frequency, decay, gain`` for each mode.
-                - `CHOKE`: ``target`` is an `audiomodal.Bank`.
+                - `CHOKE`: ``target`` is an `audiovoices.Bank`.
             target: What the operation acts on.
             arg: The operation's argument.
             loop: Whether `PLAY` loops.
