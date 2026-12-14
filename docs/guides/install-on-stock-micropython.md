@@ -28,9 +28,8 @@ python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-nat
 | ESP32-C3, ESP32-C6 | `rv32imc` | `riscv64-unknown-elf-gcc` with picolibc |
 | Linux on x86-64 | `x64` | `gcc` |
 
-These have run on an ESP32-S3 with stock MicroPython v1.29.0, on an ESP32-P4 with
-OmniPython's firmware, and on Linux. The others build, and haven't been tried on
-a board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
+These have run on an ESP32-S3 with stock MicroPython v1.29.0, and on Linux. The
+others build, and haven't been tried on a board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
 for it.
 
 On Debian and Ubuntu the RISC-V compiler is
@@ -66,8 +65,8 @@ print(len(audiocore.get_buffer(synth)[1]))  # 512
   goes into PSRAM, where there is plenty.
 - **Speed.** On an ESP32-S3, three `synthio` notes through a delay and a reverb
   take 23% of the time available at 22,050 Hz mono, and 71% at 44,100 Hz stereo.
-  An ESP32-P4 takes 12% and 32%. An `rv32imc` build does its float maths in
-  software, about ten times slower, so don't use it on a P4.
+  An `rv32imc` build does its float maths in software, so don't use it on an
+  ESP32-P4, which has a floating-point unit.
 - **What isn't there.** `audiomp3`, `audiovorbis`, `audiofeatures`,
   `audiometer`, `audiograph` and `audiopump` aren't built this way. Without the
   pump, your program feeds the sound out itself, with `audiocore.get_buffer()`

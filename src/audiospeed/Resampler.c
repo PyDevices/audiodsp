@@ -91,12 +91,12 @@ static const mp_rom_map_elem_t audiospeed_resampler_locals_dict_table[] = {
 static MP_DEFINE_CONST_DICT(audiospeed_resampler_locals_dict,
     audiospeed_resampler_locals_dict_table);
 
-// The same two functions SpeedChanger uses, reached through the embedded
-// SpeedChanger. Nothing about the audio path differs.
 static void resampler_set_destination_rate(mp_obj_t self_in, uint32_t sample_rate) {
     audiospeed_resampler_set_sample_rate(MP_OBJ_TO_PTR(self_in), sample_rate);
 }
 
+// The same two functions SpeedChanger uses, reached through the embedded
+// SpeedChanger. Nothing about the audio path differs.
 static const audiosample_p_t audiospeed_resampler_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
     .reset_buffer = (audiosample_reset_buffer_fun)
