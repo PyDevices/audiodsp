@@ -98,6 +98,10 @@ static mp_obj_t audiocore_reset_buffer(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiocore_reset_buffer_obj, 1, 3, audiocore_reset_buffer);
 
+static void core_block_slot_get(synthio_block_slot_t *slot, mp_float_t *value) {
+    *value = synthio_block_slot_get(slot);
+}
+
 static const audiodsp_core_api_t audiocore_api = {
     .head = MODULE_API_HEAD(audiodsp_core_api_t, AUDIODSP_CORE_API_VERSION),
     .pump_lock_acquire = audiodsp_pump_lock_acquire,
@@ -108,7 +112,7 @@ static const audiodsp_core_api_t audiocore_api = {
     .reset_buffer = audiosample_reset_buffer,
     .get_buffer = audiosample_get_buffer,
     .lfo_tick = shared_bindings_synthio_lfo_tick,
-    .block_slot_get = synthio_block_slot_get,
+    .block_slot_get = core_block_slot_get,
     .block_clock = synthio_block_clock,
 };
 MODULE_API_DEFINE_OBJ(audiocore_api_obj, audiocore_api);

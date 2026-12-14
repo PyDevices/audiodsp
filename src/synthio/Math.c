@@ -277,9 +277,13 @@ static const mp_rom_map_elem_t synthio_math_locals_dict_table[] = {
 };
 static MP_DEFINE_CONST_DICT(synthio_math_locals_dict, synthio_math_locals_dict_table);
 
+static void math_block_tick(mp_obj_t self_in, mp_float_t *value) {
+    *value = common_hal_synthio_math_tick(self_in);
+}
+
 static const synthio_block_proto_t math_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_synthio_block)
-    .tick = common_hal_synthio_math_tick,
+    .tick = math_block_tick,
 };
 
 MP_DEFINE_CONST_OBJ_TYPE(

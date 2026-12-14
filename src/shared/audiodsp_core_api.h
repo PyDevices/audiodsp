@@ -10,6 +10,10 @@
 // pump lock, the loop counter in the pull funnel, the fault register, the
 // port's driver and the block clock. A function with no such state isn't: the
 // module that needs it compiles its own copy.
+//
+// No function here takes or returns a float, only a pointer to one. Firmware
+// for a RISC-V chip with an FPU passes floats in its float registers, and a
+// native module, built for every RISC-V chip, passes them in the others.
 #ifndef AUDIODSP_CORE_API_H
 #define AUDIODSP_CORE_API_H
 
@@ -41,7 +45,7 @@ typedef struct {
         uint8_t channel, uint8_t **buffer, uint32_t *buffer_length);
     // audiocore's block clock, and reading a block input against it
     void (*lfo_tick)(uint32_t sample_rate, uint16_t num_samples);
-    mp_float_t (*block_slot_get)(synthio_block_slot_t *slot);
+    void (*block_slot_get)(synthio_block_slot_t *slot, mp_float_t *value);
     synthio_block_clock_t *(*block_clock)(void);
 } audiodsp_core_api_t;
 

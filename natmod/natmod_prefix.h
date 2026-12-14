@@ -65,6 +65,15 @@ extern const void *natmod_objs[];
 #undef MP_REGISTER_MODULE
 #define MP_REGISTER_MODULE(name, module)
 
+// On RISC-V, firmware for a chip with an FPU passes a float in a float register
+// and this module doesn't. Both pass a double in the same place.
+#ifdef __riscv
+#undef mp_obj_new_float
+#undef mp_obj_get_float
+#define mp_obj_new_float(f) (mp_obj_new_float_from_d((double)(f)))
+#define mp_obj_get_float(o) ((mp_float_t)mp_obj_get_float_to_d((o)))
+#endif
+
 #define mp_call_function_0(fun) (mp_call_function_n_kw((fun), 0, 0, NULL))
 #define mp_call_function_1(fun, arg) natmod_call_1((fun), (arg))
 #define mp_call_function_2(fun, a, b) natmod_call_2((fun), (a), (b))

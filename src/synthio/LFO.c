@@ -324,9 +324,13 @@ static const mp_rom_map_elem_t synthio_lfo_locals_dict_table[] = {
 };
 static MP_DEFINE_CONST_DICT(synthio_lfo_locals_dict, synthio_lfo_locals_dict_table);
 
+static void lfo_block_tick(mp_obj_t self_in, mp_float_t *value) {
+    *value = common_hal_synthio_lfo_tick(self_in);
+}
+
 static const synthio_block_proto_t lfo_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_synthio_block)
-    .tick = common_hal_synthio_lfo_tick,
+    .tick = lfo_block_tick,
 };
 
 MP_DEFINE_CONST_OBJ_TYPE(

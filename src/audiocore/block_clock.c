@@ -38,7 +38,8 @@ mp_float_t synthio_block_slot_get(synthio_block_slot_t *slot) {
 
     block->last_tick = block_clock.tick;
     const synthio_block_proto_t *p = MP_OBJ_TYPE_GET_SLOT(mp_obj_get_type(slot->obj), protocol);
-    mp_float_t value = p->tick(slot->obj);
+    mp_float_t value;
+    p->tick(slot->obj, &value);
     block->value = value;
     return value;
 }

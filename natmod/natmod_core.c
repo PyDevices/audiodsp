@@ -51,7 +51,9 @@ void shared_bindings_synthio_lfo_tick(uint32_t sample_rate, uint16_t num_samples
 }
 
 mp_float_t synthio_block_slot_get(synthio_block_slot_t *slot) {
-    return core->block_slot_get(slot);
+    mp_float_t value;
+    core->block_slot_get(slot, &value);
+    return value;
 }
 
 synthio_block_clock_t *synthio_block_clock(void) {

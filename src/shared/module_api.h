@@ -13,6 +13,8 @@
 // - Within a version, functions are only added at the end. A consumer asks for
 //   the size it was compiled with, so an older provider is refused, not
 //   misread. Any other change raises the version.
+// - A native .mpy names MP_QSTR__api and MP_QSTR_ImportError in one of its own
+//   .c files, because its build collects qstrs from sources and not headers.
 // - Look it up on the interpreter's thread, when an object is created or a
 //   native module is imported, and keep the pointer in that object. Never look
 //   it up from an interrupt or another task, and never keep it in a C static

@@ -42,9 +42,11 @@ typedef struct synthio_block_slot {
     mp_obj_t obj;
 } synthio_block_slot_t;
 
+// `tick` writes its value through a pointer because the block may be in a
+// native module, which can pass floats in other registers than the firmware.
 typedef struct {
     MP_PROTOCOL_HEAD;
-    mp_float_t (*tick)(mp_obj_t obj);
+    void (*tick)(mp_obj_t obj, mp_float_t *value);
 } synthio_block_proto_t;
 
 // Update the value inside the lfo slot if the value is an LFO, returning the new value
