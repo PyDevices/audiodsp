@@ -190,6 +190,17 @@ int memcmp(const void *a, const void *b, size_t n) {
     return 0;
 }
 
+void *memchr(const void *s, int c, size_t n) {
+    const unsigned char *p = s;
+    unsigned char want = (unsigned char)c;
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] == want) {
+            return (void *)(p + i);
+        }
+    }
+    return NULL;
+}
+
 // Where the xtensa maths library reports an error. Nothing reads it.
 int natmod_errno;
 int *__errno(void) {

@@ -229,7 +229,7 @@ int floor1_memosize(vorbis_info_floor *i){
   return info->posts;
 }
 
-static int quant_look[4]={256,128,86,64};
+static const int quant_look[4]={256,128,86,64};
 
 ogg_int32_t *floor1_inverse1(vorbis_dsp_state *vd,vorbis_info_floor *in,
 			     ogg_int32_t *fit_value){

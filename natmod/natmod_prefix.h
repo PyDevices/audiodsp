@@ -13,15 +13,41 @@
 // What build.py fills in when the module is imported.
 extern const void *natmod_objs[];
 
+#include <errno.h>
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>
 
 #include "py/builtin.h"
 #include "py/dynruntime.h"
+#include "py/nlr.h"
 #include "py/objnamedtuple.h"
 #include "py/objtuple.h"
 #include "py/stream.h"
+
+#undef errno
+extern int natmod_errno;
+#define errno natmod_errno
+
+typedef struct {
+    union {
+        nlr_buf_t nlr;
+        struct {
+            nlr_buf_t *prev;
+            void *ret_val;
+        };
+    };
+    void *pystack;
+} natmod_nlr_buf_t;
+#undef nlr_push
+#undef nlr_pop
+#define nlr_buf_t natmod_nlr_buf_t
+#if MICROPY_NLR_SETJMP
+#define nlr_push(b) (mp_fun_table.nlr_push(&(b)->nlr), ((int (*)(void *))mp_fun_table.setjmp_)((b)->nlr.jmpbuf))
+#else
+#define nlr_push(b) (mp_fun_table.nlr_push(&(b)->nlr))
+#endif
+#define nlr_pop() (mp_fun_table.nlr_pop())
 
 // dynruntime.h asks the interpreter for these. They are the same numbers in
 // every build with MicroPython's usual object layout, which is every port with

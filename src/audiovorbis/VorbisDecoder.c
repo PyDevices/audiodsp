@@ -232,12 +232,12 @@ void common_hal_audiovorbis_vorbisdecoder_set_file(audiovorbis_vorbisdecoder_obj
 }
 
 void common_hal_audiovorbis_vorbisdecoder_deinit(audiovorbis_vorbisdecoder_obj_t *self) {
-    // The whole body under the lock, as for MP3Decoder: a pull let in by the
-    // funnel's guard must not find the decoder half torn down. Closing frees
-    // with the C library's allocator, never the GC, so it may run here.
+    // Detach under the lock so a pull let in by the funnel's guard never sees
+    // the decoder half torn down, then free outside: in a native module the
+    // decoder's blocks come from the collected heap.
     audiodsp_pump_lock_acquire();
     audiosample_mark_deinit(&self->base);
-    audiodsp_vorbis_close(self->decoder);
+    audiodsp_vorbis_t *old = self->decoder;
     self->decoder = NULL;
     self->pcm_buffer[0] = NULL;
     self->pcm_buffer[1] = NULL;
@@ -245,6 +245,7 @@ void common_hal_audiovorbis_vorbisdecoder_deinit(audiovorbis_vorbisdecoder_obj_t
     self->stream_error = MP_OBJ_NULL;
     self->samples_decoded = 0;
     audiodsp_pump_lock_release();
+    audiodsp_vorbis_close(old);
 }
 
 // --- the audiosample protocol ------------------------------------------------

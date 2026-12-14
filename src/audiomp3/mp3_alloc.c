@@ -45,6 +45,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "audiomp3/mp3_alloc.h"
 #include "py/misc.h"
@@ -72,7 +73,11 @@ void *mp3_alloc(size_t sz) {
     if (p != NULL) {
         return p->mem_alloc_hot(sz);
     }
-    return m_malloc_maybe(sz);
+    void *ptr = m_malloc_maybe(sz);
+    if (ptr != NULL) {
+        memset(ptr, 0, sz);
+    }
+    return ptr;
 }
 
 void mp3_free(void *ptr) {
@@ -81,7 +86,9 @@ void mp3_free(void *ptr) {
         p->mem_free_hot(ptr);
         return;
     }
-    #if MICROPY_ENABLE_GC
+    #if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
+    m_free(ptr);
+    #elif MICROPY_ENABLE_GC
     gc_free(ptr);
     #else
     free(ptr);

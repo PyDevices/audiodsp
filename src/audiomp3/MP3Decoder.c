@@ -456,15 +456,13 @@ void common_hal_audiomp3_mp3file_set_file(audiomp3_mp3file_obj_t *self, mp_obj_t
 }
 
 void common_hal_audiomp3_mp3file_deinit(audiomp3_mp3file_obj_t *self) {
-    // The whole body. mark_deinit is not the damage; the pointer
-    // nulling AFTER it is -- the funnel's guard has already let a
-    // pull in by then, and the pull writes into a buffer that has
-    // just become NULL. Detach under the lock, free afterwards.
+    // The whole detach under the lock: mark_deinit is not the damage; the
+    // pointer nulling AFTER it is -- the funnel's guard has already let a
+    // pull in by then, and the pull writes into a buffer that has just become
+    // NULL. Detach under the lock, free afterwards.
     audiodsp_pump_lock_acquire();
     audiosample_mark_deinit(&self->base);
-    if (self->decoder) {
-        MP3FreeDecoder(self->decoder);
-    }
+    struct _MP3DecInfo *old = self->decoder;
     self->decoder = NULL;
     self->inbuf.buf = NULL;
     self->pcm_buffer[0] = NULL;
@@ -473,6 +471,9 @@ void common_hal_audiomp3_mp3file_deinit(audiomp3_mp3file_obj_t *self) {
     self->settimeout_args[0] = MP_OBJ_NULL;
     self->samples_decoded = 0;
     audiodsp_pump_lock_release();
+    if (old) {
+        MP3FreeDecoder(old);
+    }
 }
 
 // audiomp3 is the one module in the palette that cannot be made pump-safe,

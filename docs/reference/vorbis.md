@@ -2,9 +2,10 @@
 
 `audiovorbis.VorbisDecoder` plays an Ogg Vorbis file the way
 `audiomp3.MP3Decoder` plays an MP3. CircuitPython has no Vorbis module, so this
-one is PyDevices' own; it builds on MicroPython (unix, Windows, ESP32 and the
-other ports audiodsp builds for), into the CPython wheel, and into
-CircuitPython as a user C module.
+one is PyDevices' own; it builds on MicroPython (compiled in, or as a
+[native `.mpy` module](../guides/install-on-stock-micropython.md) for stock
+MicroPython 1.29), into the CPython wheel, and into CircuitPython as a user C
+module.
 
 ```python
 import audiocore, audiomixer, audiovorbis
@@ -83,14 +84,16 @@ audiodsp_vorbis_close(v);
 
 ## Memory
 
-Nothing comes from the MicroPython or CPython heap. Tremor allocates through
-the bound driver's memory hooks (`mem_alloc`, `mem_realloc` and `mem_free` in
-[audiodsp_port.h](../../src/shared/audiodsp_port.h)), and through the C
-library's `malloc` when there are none. A driver for a board with PSRAM puts
-the decoder there: it is tens of kilobytes in many small blocks that no DMA
-touches, and internal RAM is what Wi-Fi and DMA can't do without. Because it
-isn't on the MicroPython heap, `gc.mem_free()` doesn't see it; `deinit()`, or
-the finaliser at a soft reset, frees it.
+Tremor allocates through the bound driver's memory hooks (`mem_alloc`,
+`mem_realloc` and `mem_free` in
+[audiodsp_port.h](../../src/shared/audiodsp_port.h)). A driver for a board with
+PSRAM puts the decoder there: it is tens of kilobytes in many small blocks that
+no DMA touches, and internal RAM is what Wi-Fi and DMA can't do without. With no
+driver hooks, a firmware or CPython build uses the C library's `malloc` (or
+MicroPython's tracked heap on RP2, which has no C heap). `gc.mem_free()` doesn't
+see that memory; `deinit()`, or the finaliser at a soft reset, frees it. A native
+`.mpy` module on stock MicroPython allocates from the collected heap instead, so
+the collector frees a decoder you drop, and `deinit()` frees it at once.
 
 What a stream needs, measured on a 64-bit desktop with the decoder's own
 counter (`AUDIODSP_VORBIS_HEAP_STATS`); a 32-bit board needs somewhat less,

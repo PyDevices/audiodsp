@@ -28,8 +28,9 @@
 //
 // Memory: the decoder allocates through the bound driver's memory hooks
 // (shared/audiodsp_port.h), which put it in PSRAM on a board that has it,
-// and through the C library's malloc everywhere else. Nothing comes from a
-// MicroPython or CPython heap. Header parsing and decoding also take stack: see
+// through MicroPython's heap on a port or native .mpy with no C heap
+// (shared/audiodsp_c_heap.h), and through the C library's malloc everywhere
+// else. Header parsing and decoding also take stack: see
 // docs/reference/vorbis.md for what a stream needs of both.
 
 #pragma once

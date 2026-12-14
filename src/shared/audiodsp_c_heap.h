@@ -44,11 +44,31 @@
 #endif
 
 // A native module can't reach the C library's heap. Its buffers come from the
-// collected one, where the object that points to a buffer keeps it.
+// collected one, where the object that points to a buffer keeps it. Zeroing
+// every fresh block clears any leftover heap addresses from earlier sweeps, and
+// matches what Tremor's error teardown expects when a header fails halfway.
 #if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
+#include <string.h>
+
+static inline void *audiodsp_dyn_calloc(size_t count, size_t size) {
+    if (size != 0 && count > (size_t)-1 / size) {
+        return NULL;
+    }
+    size_t n = count * size;
+    void *p = m_malloc_maybe(n);
+    if (p != NULL) {
+        memset(p, 0, n);
+    }
+    return p;
+}
+
 #undef malloc
+#undef calloc
+#undef realloc
 #undef free
-#define malloc(n) m_malloc_maybe(n)
+#define malloc(n) audiodsp_dyn_calloc(1, (n))
+#define calloc(n, size) audiodsp_dyn_calloc((n), (size))
+#define realloc(p, n) m_realloc_maybe((p), (n), true)
 #define free(p) m_free(p)
 #endif
 

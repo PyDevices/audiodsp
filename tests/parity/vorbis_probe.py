@@ -313,7 +313,7 @@ check("released pull is refused", pulled in ("ValueError", "ERROR"), pulled)
 
 print("pump")
 try:
-    import audiopump
+    audiopump = None if "--no-pump" in sys.argv else __import__("audiopump")
 except ImportError:
     audiopump = None
 if audiopump is None:

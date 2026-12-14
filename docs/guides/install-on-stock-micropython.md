@@ -28,9 +28,11 @@ python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-nat
 | ESP32-C3, ESP32-C6 | `rv32imc` | `riscv64-unknown-elf-gcc` with picolibc |
 | Linux on x86-64 | `x64` | `gcc` |
 
-These have run on an ESP32-S3 with stock MicroPython v1.29.0, and on Linux. The
-others build, and haven't been tried on a board. An ESP32-S2 has no floating-point unit, so the `xtensawin` files aren't
-for it.
+The synthesis and effects modules have run on an ESP32-S3 with stock MicroPython
+v1.29.0, and on Linux; `audiomp3` and `audiovorbis` have run on Linux and build
+for the boards, and haven't been tried on a board yet. The other board builds
+haven't been tried on a board either. An ESP32-S2 has no floating-point unit,
+so the `xtensawin` files aren't for it.
 
 On Debian and Ubuntu the RISC-V compiler is
 `apt install gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf`.
@@ -61,15 +63,16 @@ print(len(audiocore.get_buffer(synth)[1]))  # 512
 
 - **Memory.** On an ESP32 or an ESP32-S3 the code goes into the chip's executable
   RAM. An S3 has about 200 KB of it free: `audiocore`, `synthio`, `audiomixer`
-  and several effects fit, but not every module at once. On an ESP32-P4 the code
-  goes into PSRAM, where there is plenty.
+  and several effects fit, but not every module at once (`audiovorbis` adds
+  30 KB of code and 45 KB of tables; `audiomp3` adds 23 KB of code and 14 KB of
+  tables, and both allocate their working state from MicroPython's heap). On an
+  ESP32-P4 the code goes into PSRAM, where there is plenty.
 - **Speed.** On an ESP32-S3, three `synthio` notes through a delay and a reverb
   take 23% of the time available at 22,050 Hz mono, and 71% at 44,100 Hz stereo.
   An `rv32imc` build does its float maths in software, so don't use it on an
   ESP32-P4, which has a floating-point unit.
-- **What isn't there.** `audiomp3`, `audiovorbis`, `audiofeatures`,
-  `audiometer`, `audiograph` and `audiopump` aren't built this way. Without the
-  pump, your program feeds the sound out itself, with `audiocore.get_buffer()`
-  and `machine.I2S`.
+- **What isn't there.** `audiofeatures`, `audiometer`, `audiograph` and
+  `audiopump` aren't built this way. Without the pump, your program feeds
+  the sound out itself, with `audiocore.get_buffer()` and `machine.I2S`.
 
 [Install](../get-started/install.md) has the other ways to get audiodsp.
