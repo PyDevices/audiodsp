@@ -10,6 +10,9 @@ Each argument is one `.mpy`: a module by its own name, or `name=a+b+c` for one
 file that holds the classes of several. MicroPython's `tools/mpy_ld.py` does the
 last step, so it needs `pyelftools`, and `ar` for the libraries.
 
+For an ESP32-P4 use rv32imafc: rv32imc files also load there, but do their
+float maths in software, about ten times slower.
+
 The modules' sources are the ones the firmware compiles. Two things in them
 can't go into a native module as they stand, and this script deals with both:
 
@@ -53,6 +56,12 @@ ARCHS = {
         "-march=rv32imc", "-mabi=ilp32", "-mno-relax", "-msmall-data-limit=0",
         "-specs=picolibc.specs"], "FLOAT"),
 }
+# For a chip with an FPU, such as the ESP32-P4. Stock MicroPython's native code
+# passes floats in integer registers, so that stays; the maths inside a module
+# uses the FPU.
+ARCHS["rv32imafc"] = (ARCHS["rv32imc"][0], ["-march=rv32imafc", *ARCHS["rv32imc"][1][1:]], "FLOAT")
+# The name MicroPython's own tools and loader know an architecture by.
+LOADS_AS = {"rv32imafc": "rv32imc"}
 
 # The files that own what must exist once in a program. Only audiocore has them.
 CORE_ONLY = {
@@ -175,7 +184,7 @@ class Toolchain:
 
     def __init__(self, arch, mpy_dir, cross, work):
         prefix, flags, float_impl = ARCHS[arch]
-        self.arch, self.mpy_dir, self.work = arch, mpy_dir, work
+        self.arch, self.mpy_dir, self.work = LOADS_AS.get(arch, arch), mpy_dir, work
         self.cross = cross if cross is not None else prefix
         self.flags = COMMON + flags
         self.includes = [
@@ -367,6 +376,14 @@ static void natmod_publish(const mp_obj_module_t *module) {
 
 mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *args) {
     MP_DYNRUNTIME_INIT_ENTRY
+#if __riscv_flen
+    // Nothing in the file tells the loader it needs an FPU, so ask the chip.
+    uint32_t misa;
+    __asm__ volatile ("csrr %%0, misa" : "=r" (misa));
+    if (!(misa & 1 << ('F' - 'A'))) {
+        mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("needs a chip with an FPU"));
+    }
+#endif
 %(lookups)s
     natmod_fix(natmod_relro, natmod_fix(natmod_rodata, natmod_fixups));
 %(body)s
