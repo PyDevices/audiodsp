@@ -1,0 +1,22 @@
+name: Install native toolchains
+description: Install the MicroPython native module compiler for the selected architecture.
+inputs:
+  arch:
+    description: Native architecture, or all for every cross compiler
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        if [[ "$ARCH" == all || "$ARCH" == rv32imc || "$ARCH" == rv32imafc ]]; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf > /dev/null
+        fi
+        if [[ "$ARCH" == all || "$ARCH" == xtensawin ]]; then
+          curl -fsSL https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20251107/xtensa-esp-elf-14.2.0_20251107-x86_64-linux-gnu.tar.xz \
+            | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xtensa-esp-elf/bin" >> "$GITHUB_PATH"
+        fi

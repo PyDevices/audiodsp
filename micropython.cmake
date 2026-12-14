@@ -22,6 +22,10 @@ add_library(usermod_mpaudio INTERFACE)
 # followed all the way down), audiocore always comes, and the rest aren't
 # compiled: importing one raises ImportError, as for any module a firmware
 # doesn't have. micropython.mk reads the same variable for the Make ports.
+#
+# AUDIODSP_LEAVE_OUT is the other way round: every module but the ones it names
+# and that no other module needs. It can come from the environment too, and
+# AUDIODSP_MODULES wins when both are set.
 set(MPAUDIO_ALL_MODULES
     audioanalysis audiocore audiodelays audiofilters audiofreeverb audiograph
     audiomixer audiomp3 audiopump audiospace audiospeed audiotone audioutility
@@ -49,6 +53,23 @@ set(MPAUDIO_LEFT_OUT)
 string(REPLACE "," ";" _mpaudio_named "${AUDIODSP_MODULES}")
 string(REPLACE " " ";" _mpaudio_named "${_mpaudio_named}")
 list(REMOVE_ITEM _mpaudio_named "")
+if("${_mpaudio_named}" STREQUAL "")
+    set(_mpaudio_omit "${AUDIODSP_LEAVE_OUT}")
+    if("${_mpaudio_omit}" STREQUAL "")
+        set(_mpaudio_omit "$ENV{AUDIODSP_LEAVE_OUT}")
+    endif()
+    string(REGEX REPLACE "[, ]+" ";" _mpaudio_omit "${_mpaudio_omit}")
+    list(REMOVE_ITEM _mpaudio_omit "")
+    foreach(_mod ${_mpaudio_omit})
+        if(NOT _mod IN_LIST MPAUDIO_ALL_MODULES)
+            message(FATAL_ERROR "audiodsp: invalid AUDIODSP_LEAVE_OUT: ${_mod}. Valid names: ${MPAUDIO_ALL_MODULES}")
+        endif()
+    endforeach()
+    if(_mpaudio_omit)
+        set(_mpaudio_named ${MPAUDIO_ALL_MODULES})
+        list(REMOVE_ITEM _mpaudio_named ${_mpaudio_omit})
+    endif()
+endif()
 if(NOT "${_mpaudio_named}" STREQUAL "")
     set(MPAUDIO_MODULES audiocore)
     foreach(_mod ${_mpaudio_named})

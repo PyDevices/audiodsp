@@ -66,12 +66,8 @@ jobs:
     with:
       build-kind: native-and-wasm
       distribution-name: omnipython-audiodsp
-      # No mip-profile: nothing here is MIP-published any more. The native
-      # modules are firmware -- MicroPython and CircuitPython build them from
-      # src/ as a usermod, so there is nothing for MIP to carry -- and
-      # audiorender needs numpy and renders a whole composition in memory,
-      # which is a desktop's job. The instrument and effect libraries this
-      # profile used to carry publish from PyDevices/audiocomponents now.
+      # The native Vorbis assets for the OmniPython index are published by
+      # native-vorbis.yml. This workflow publishes the Python distribution.
       # 18: twelve desktop wheels (cp311-cp314 on manylinux x86_64, win_amd64
       # and macosx_arm64), four Android (cp313, cp314 on arm64_v8a and x86_64)
       # and two wasm (cp313, cp314). It was 21 until Python 3.10 was dropped
