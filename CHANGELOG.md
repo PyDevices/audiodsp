@@ -1,3 +1,8 @@
+## v0.6.21rc3 (2026-12-14)
+
+- AUDIODSP_LEAVE_OUT: naming every module builds audiocore alone (#503)
+- audiovorbis: ready-made .mpy files on each release, and a build without it (#502)
+
 ## v0.6.21rc2 (2026-12-14)
 
 - audiodsp: fifteen modules become five, and the old names are gone (#500)
