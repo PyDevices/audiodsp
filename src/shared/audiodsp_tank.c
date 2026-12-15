@@ -436,13 +436,8 @@ static float tank_mod_allpass(int16_t *line, uint32_t length, uint32_t write,
     float gain, float x, float depth, float lfo) {
     float offset = (float)length - 1.0f - depth + depth * lfo;
     offset = space_clampf(offset, 1.0f, (float)length - 1.0f);
-    const uint32_t whole = (uint32_t)offset;
-    const float fraction = offset - (float)whole;
-    const uint32_t near_frame = (write + length - whole) % length;
-    const uint32_t far_frame = (near_frame + length - 1u) % length;
-    const float near_sample = (float)line[near_frame];
-    const float delayed = near_sample +
-        fraction * ((float)line[far_frame] - near_sample);
+    const space_tap_t tap = space_tap_position(write, length, offset);
+    const float delayed = space_read_tap(line, &tap);
     const float v = x + gain * delayed;
     line[write] = tank_quantize(v);
     return delayed - gain * v;
