@@ -121,6 +121,8 @@ jobs:
         # USER_C_MODULES += and leave audiodsp out. It names no ulab; nothing
         # here uses one.
         run: |
+          gcc --version | head -1
+          gcc -Q --help=target | grep -E '^\s+-march=|^\s+-mfma '
           make -C micropython/mpy-cross -j2
           make -C micropython/ports/unix submodules
           USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j2 \
