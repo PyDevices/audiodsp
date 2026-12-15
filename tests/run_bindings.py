@@ -18,6 +18,7 @@ audiofilter_filter_stereo, miditrack and issue9705 into agreement.
 """
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -115,7 +116,11 @@ def check_results(cases: list[Path], results: Path) -> int:
             continue
         if actual.get(name) == "fail":
             output, = results.glob(f"*_{name}.py.out")
-            print(output.read_text(errors="replace")[:500])
+            exp = next((p.with_name(p.name + ".exp") for p in cases if p.stem == name), None)
+            got = output.read_text(errors="replace").splitlines()
+            want = exp.read_text(errors="replace").splitlines() if exp and exp.exists() else []
+            diff = difflib.unified_diff(want, got, "expected", "got", n=1, lineterm="")
+            print("\n".join(list(diff)[:24]))
         errors += 1
     if errors:
         return 1
