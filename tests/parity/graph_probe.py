@@ -43,9 +43,6 @@ except ImportError:
     print("GRAPH SKIPPED: no audiograph here")
     sys.exit(0)
 
-import audiocore
-import audiotone
-
 FAULT = None
 if "--fault" in sys.argv:
     FAULT = sys.argv[sys.argv.index("--fault") + 1]
@@ -190,6 +187,13 @@ def check_filter():
 
 def check_biquad():
     """Compare the graph with audiotone through a live change in each mode."""
+    try:
+        import audiocore
+        import audiotone
+    except ImportError:
+        print("GRAPH BIQUAD SKIPPED: needs audiocore and audiotone")
+        return
+
     levels = (12000, -8000, 0, 6000)
     samples = array("h", [level for level in levels for _ in range(FRAMES)])
     for mode in range(7):
