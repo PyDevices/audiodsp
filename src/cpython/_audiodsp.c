@@ -11,7 +11,7 @@
 #include "shared/audiodsp_envelope.h"
 #include "shared/audiodsp_distortion.h"
 #include "shared/audiodsp_biquad.h"
-#include "shared/audiodsp_rbj.h"
+#include "shared/audiodsp_biquad_fixed.h"
 #include "shared/audiodsp_echo.h"
 #include "shared/audiodsp_phaser.h"
 #include "shared/audiodsp_chorus.h"
@@ -673,13 +673,13 @@ static PyType_Spec envelope_state_spec = {
 // Echo and Freeverb refine their shelf root in Python double precision.
 static PyObject *audiodsp_rbj_coefficients(PyObject *module, PyObject *args) {
     int mode;
-    double cosine, alpha, A, root;
-    if (!PyArg_ParseTuple(args, "idddd", &mode, &cosine, &alpha, &A, &root)) {
+    double w0, Q, A, root;
+    if (!PyArg_ParseTuple(args, "idddd", &mode, &w0, &Q, &A, &root)) {
         return NULL;
     }
     audiodsp_rbj_coefficients_t rbj;
-    if ((mode == AUDIODSP_RBJ_PEAKING_EQ && A == 0) ||
-        audiodsp_rbj_normalize(&rbj, mode, cosine, alpha, A, root) == 0) {
+    if (Q == 0 || (mode == AUDIODSP_RBJ_PEAKING_EQ && A == 0) ||
+        audiodsp_biquad_cp_normalize(&rbj, mode, w0, Q, A, root) == 0) {
         // Match the message from Python's float division on this interpreter.
 #if PY_VERSION_HEX >= 0x030e0000
         PyErr_SetString(PyExc_ZeroDivisionError, "division by zero");
@@ -714,6 +714,21 @@ static PyObject *biquad_state_reset(audiodsp_biquad_state_object_t *self,
         audiodsp_biquad_reset(&self->state[c]);
     }
     Py_RETURN_NONE;
+}
+
+// Echo and Freeverb insert one sample at a time, without Filter's mix or knee.
+static PyObject *biquad_state_process_raw(audiodsp_biquad_state_object_t *self,
+    PyObject *args) {
+    int channel, input;
+    audiodsp_biquad_cp_coefficients_t c;
+    if (!PyArg_ParseTuple(args, "ii(iiiiii):_process_raw", &channel, &input,
+        &c.a1, &c.a2, &c.b0, &c.b1, &c.b2, &c.shift)) return NULL;
+    if (channel < 0 || channel >= AUDIODSP_BIQUAD_MAX_CHANNELS ||
+        input < INT16_MIN || input > INT16_MAX || c.shift < 1 || c.shift > 30) {
+        PyErr_SetString(PyExc_ValueError, "invalid raw biquad parameters");
+        return NULL;
+    }
+    return PyLong_FromLong(audiodsp_biquad_cp_sample(&c, &self->state[channel], input));
 }
 
 static PyObject *biquad_state_process(audiodsp_biquad_state_object_t *self,
@@ -805,10 +820,12 @@ static PyObject *biquad_state_process_s16(audiodsp_biquad_state_object_t *self,
 }
 
 AUDIODSP_LOCKED_ARGS(biquad_state_reset, audiodsp_biquad_state_object_t)
+AUDIODSP_LOCKED_ARGS(biquad_state_process_raw, audiodsp_biquad_state_object_t)
 AUDIODSP_LOCKED_ARGS(biquad_state_process, audiodsp_biquad_state_object_t)
 AUDIODSP_LOCKED_ARGS(biquad_state_process_s16, audiodsp_biquad_state_object_t)
 static PyMethodDef biquad_state_methods[] = {
     {"reset", (PyCFunction)biquad_state_reset_locked, METH_NOARGS, NULL},
+    {"_process_raw", (PyCFunction)biquad_state_process_raw_locked, METH_VARARGS, NULL},
     {"process_i32", (PyCFunction)biquad_state_process_locked, METH_VARARGS, NULL},
     {"process_s16", (PyCFunction)biquad_state_process_s16_locked, METH_VARARGS, NULL},
     {NULL, NULL, 0, NULL},

@@ -268,6 +268,23 @@ class EchoFilterTest(unittest.TestCase):
             self.assertEqual(bytes(audiocore.get_buffer(implicit)[1]),
                              bytes(audiocore.get_buffer(explicit)[1]))
 
+    def test_feedback_shelf_keeps_its_double_precision_root(self):
+        import audiofilters
+        import synthio
+
+        shelf = synthio.Biquad(synthio.FilterMode.LOW_SHELF, 40, 0.7, A=1.4)
+        chain = audiofilters._FilterChain(shelf, 2)
+        chain.tick(48000)
+        # The first difference from Filter's float refinement is at frame
+        # 138, where it gives -11008. Each channel starts with a clean history.
+        for channel in (0, 1):
+            for frame in range(139):
+                sample = chain.process(channel, (7919 * frame) % 32000 - 16000)
+            self.assertEqual(sample, -11009)
+        chain.reset()
+        for channel in (0, 1):
+            self.assertEqual(chain.process(channel, 0), 0)
+
     def test_echo_without_gain_preserves_division_by_zero(self):
         # Echo defaults A to zero. Peaking EQ divides by A, and a low
         # shelf at 0 Hz with that gain has a zero denominator.

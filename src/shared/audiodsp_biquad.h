@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 // How many fractional bits the filter's output memory keeps beyond the 16 the
-// samples themselves carry. See audiodsp_biquad.c for why the feedback path
+// samples themselves carry. See audiodsp_biquad_fixed.h for why feedback
 // needs them; anything that stores a `y` value out of a state struct has to
 // know it is not in sample units.
 #define AUDIODSP_BIQUAD_STATE_SHIFT 12
