@@ -11,34 +11,11 @@
 #include "shared/audiodsp_fp_contract.h"
 
 #include "shared/audiodsp_feedback_delay.h"
+#include "shared/audiodsp_space.h"
 #include "shared/audiodsp_trig.h"
 
 #include <math.h>
 #include <string.h>
-
-#define AUDIODSP_FEEDBACK_DELAY_PI 3.14159265358979323846f
-
-static float clampf(float value, float low, float high) {
-    if (value < low) {
-        return low;
-    }
-    if (value > high) {
-        return high;
-    }
-    return value;
-}
-
-// 1 - exp(-2*pi*fc/fs): the one-pole coefficient both loop filters use. Zero
-// means "no filter", which is why a cutoff of zero has to fall out here
-// rather than being special-cased in the loop.
-static float one_pole_coefficient(float hz, uint32_t sample_rate) {
-    if (hz <= 0.0f || sample_rate == 0) {
-        return 0.0f;
-    }
-    float coefficient =
-        1.0f - expf(-2.0f * AUDIODSP_FEEDBACK_DELAY_PI * hz / (float)sample_rate);
-    return clampf(coefficient, 0.0f, 1.0f);
-}
 
 // Turns per frame in Q32, for a phase accumulator stepped once a frame.
 // Folded into one turn first so a rate at or above the sample rate wraps
@@ -191,19 +168,19 @@ void audiodsp_feedback_delay_configure(audiodsp_feedback_delay_config_t *config,
             // neighbours, so it must not be able to land on the cursor itself.
             float frames = value * rate / 1000.0f;
             config->delay_frames =
-                clampf(frames, 1.0f, (float)config->line_frames - 2.0f);
+                space_clampf(frames, 1.0f, (float)config->line_frames - 2.0f);
             break;
         }
         case AUDIODSP_FEEDBACK_DELAY_OPT_DELAY_FRAMES:
             // The same headroom as `delay_ms`, and no conversion at all.
             config->delay_frames =
-                clampf(value, 1.0f, (float)config->line_frames - 2.0f);
+                space_clampf(value, 1.0f, (float)config->line_frames - 2.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_FEEDBACK:
             // Stops just short of 1: at exactly unity a loop with no filter
             // in it never decays, and with the soft-clip engaged it settles
             // into a self-oscillation that is not what anyone asked for.
-            config->feedback = clampf(value, 0.0f, 0.99f);
+            config->feedback = space_clampf(value, 0.0f, 0.99f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_MIX:
             // 0..2, and the dry stays at unity until 1 -- `audiodelays.Echo`'s
@@ -212,22 +189,22 @@ void audiodsp_feedback_delay_configure(audiodsp_feedback_delay_config_t *config,
             // mean one thing across all of them; three of them are Echo's and
             // that convention is CircuitPython's to set. So 0.3 is "dry, plus
             // 30 percent wet", 1 is "dry plus all of it", and 2 is wet alone.
-            config->mix = clampf(value, 0.0f, 2.0f);
+            config->mix = space_clampf(value, 0.0f, 2.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_DAMPING_HZ:
             config->damping_hz = value;
-            config->damping_coef = one_pole_coefficient(value,
+            config->damping_coef = space_one_pole_coefficient(value,
                 config->sample_rate);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_CUT_HZ:
             config->cut_hz = value;
-            config->cut_coef = one_pole_coefficient(value,
+            config->cut_coef = space_one_pole_coefficient(value,
                 config->sample_rate);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_WOW_HZ:
             config->wow_hz = value;
             config->wow_step = value <= 0.0f ? 0.0f :
-                2.0f * sinf(AUDIODSP_FEEDBACK_DELAY_PI * value / rate);
+                2.0f * sinf(AUDIODSP_SPACE_PI * value / rate);
             // The shape table's accumulator runs at the same rate as the
             // magic circle, so the two stay in step and `wow_am_depth` reads
             // the same cycle the delay is moving on.
@@ -235,13 +212,13 @@ void audiodsp_feedback_delay_configure(audiodsp_feedback_delay_config_t *config,
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_WOW_DEPTH_MS:
             config->wow_depth_frames =
-                clampf(value, 0.0f, 1000.0f) * rate / 1000.0f;
+                space_clampf(value, 0.0f, 1000.0f) * rate / 1000.0f;
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_CROSS_FEED:
-            config->cross_feed = clampf(value, 0.0f, 1.0f);
+            config->cross_feed = space_clampf(value, 0.0f, 1.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_LOOP_DRIVE:
-            config->loop_drive = clampf(value, 0.0f, 1.0f);
+            config->loop_drive = space_clampf(value, 0.0f, 1.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_DELAY_SLEW:
             // Delay-seconds per second, so it is the same number at any
@@ -250,26 +227,26 @@ void audiodsp_feedback_delay_configure(audiodsp_feedback_delay_config_t *config,
             // Clamped at 64 -- four octaves either way is past anything a
             // tape machine does, and it keeps a single frame from crossing
             // the whole line.
-            config->delay_slew_frames = clampf(value, 0.0f, 64.0f);
+            config->delay_slew_frames = space_clampf(value, 0.0f, 64.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_WOW_DEPTH_RAMP_MS:
             // Read when a depth change arrives, so a new time takes the next
             // move and leaves one already under way alone.
-            config->wow_depth_ramp_ms = clampf(value, 0.0f, 60000.0f);
+            config->wow_depth_ramp_ms = space_clampf(value, 0.0f, 60000.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_WOW_AM_DEPTH:
-            config->wow_am_depth = clampf(value, 0.0f, 1.0f);
+            config->wow_am_depth = space_clampf(value, 0.0f, 1.0f);
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_LOOP_SEMITONES:
             // Two octaves either way. Past that the crossfade is doing more
             // than the signal is.
-            config->loop_semitones = clampf(value, -24.0f, 24.0f);
+            config->loop_semitones = space_clampf(value, -24.0f, 24.0f);
             config->shift_step = shift_step_for(config);
             band_limit_finish(config, powf(2.0f,
                 config->loop_semitones * (1.0f / 12.0f)));
             break;
         case AUDIODSP_FEEDBACK_DELAY_OPT_LOOP_WINDOW_MS:
-            config->loop_window_ms = clampf(value, 1.0f, 250.0f);
+            config->loop_window_ms = space_clampf(value, 1.0f, 250.0f);
             shift_window_finish(config);
             config->shift_step = shift_step_for(config);
             break;
@@ -282,7 +259,7 @@ void audiodsp_feedback_delay_configure(audiodsp_feedback_delay_config_t *config,
             // Hard over sends the *average* of the two channels rather than
             // their sum: a mono source panned into one line would otherwise
             // arrive 6 dB hot and clip on the first repeat.
-            const float pan = clampf(value, -1.0f, 1.0f);
+            const float pan = space_clampf(value, -1.0f, 1.0f);
             const float to_left = pan < 0.0f ? -pan : 0.0f;
             const float to_right = pan > 0.0f ? pan : 0.0f;
             config->feed_own[0] = 1.0f - to_left * 0.5f - to_right;
@@ -375,25 +352,6 @@ void audiodsp_feedback_delay_reset(audiodsp_feedback_delay_state_t *state,
     audiodsp_feedback_delay_state_init(state, line);
 }
 
-// The one place the whole thing is not linear. A cubic is enough: it is
-// odd-symmetric, so it makes third-harmonic thickening and no second, and it
-// costs two multiplies where a tanh would cost a library call per sample.
-static float soft_clip(float value, float drive) {
-    const float normalized = clampf(value * (1.0f / 32768.0f), -1.0f, 1.0f);
-    return 32768.0f *
-        (normalized - drive * normalized * normalized * normalized / 3.0f);
-}
-
-static int16_t to_s16(float value) {
-    if (value > 32767.0f) {
-        return 32767;
-    }
-    if (value < -32768.0f) {
-        return -32768;
-    }
-    return (int16_t)(value >= 0.0f ? value + 0.5f : value - 0.5f);
-}
-
 // What goes back round the loop: `feedback * sent`, made unable to hold a
 // value forever (audiodsp#153).
 //
@@ -479,7 +437,7 @@ typedef struct {
 static feedback_delay_tap_t tap_for(
     const audiodsp_feedback_delay_state_t *state, uint32_t length,
     float offset) {
-    offset = clampf(offset, 1.0f, (float)length - 2.0f);
+    offset = space_clampf(offset, 1.0f, (float)length - 2.0f);
     const uint32_t whole = (uint32_t)offset;
     feedback_delay_tap_t tap;
     tap.fraction = offset - (float)whole;
@@ -732,28 +690,19 @@ void audiodsp_feedback_delay_process_s16(
     feedback_delay_run(config, state, out, in, frames);
 }
 
-// Below this a filter state is a fraction of an LSB that no write can round
-// up to one: the line holds it at zero, so it is set to zero when the node
-// rests rather than left to decay through float32's denormals for ever.
-#define AUDIODSP_FEEDBACK_DELAY_REST_FLOOR (1.0f / 1024.0f)
-
-static bool feedback_delay_below_floor(float value) {
-    return (value < 0.0f ? -value : value) < AUDIODSP_FEEDBACK_DELAY_REST_FLOOR;
-}
-
 // Everything audible is zero: the whole line, both lanes, and the two loop
 // filters to within a fraction of an LSB.
 static bool feedback_delay_settled(
     const audiodsp_feedback_delay_config_t *config,
     const audiodsp_feedback_delay_state_t *state) {
     for (uint32_t ch = 0; ch < 2u; ++ch) {
-        if (!feedback_delay_below_floor(state->damping_state[ch]) ||
-            !feedback_delay_below_floor(state->cut_state[ch])) {
+        if (!space_below_floor(state->damping_state[ch]) ||
+            !space_below_floor(state->cut_state[ch])) {
             return false;
         }
         for (uint32_t section = 0; section < 2u; ++section) {
-            if (!feedback_delay_below_floor(state->band_state[ch][section][0]) ||
-                !feedback_delay_below_floor(state->band_state[ch][section][1])) {
+            if (!space_below_floor(state->band_state[ch][section][0]) ||
+                !space_below_floor(state->band_state[ch][section][1])) {
                 return false;
             }
         }
@@ -1173,7 +1122,7 @@ static void feedback_delay_run(
                 value -= state->cut_state[channel];
             }
             if (config->loop_drive > 0.0f) {
-                value = soft_clip(value, config->loop_drive);
+                value = space_soft_clip(value, config->loop_drive);
             }
             loop[channel] = value;
         }
@@ -1210,12 +1159,12 @@ static void feedback_delay_run(
                 }
             }
             state->line[(size_t)channel * length + state->write_frame] =
-                to_s16(written);
+                space_to_s16(written);
             // The dry path is the channel's own signal, never the panned
             // one: `input_pan` steers what goes round the loop, not what the
             // listener hears straight through.
             out[frame * channels + channel] =
-                to_s16(dry * source + wet_gain * loop[channel]);
+                space_to_s16(dry * source + wet_gain * loop[channel]);
         }
         state->write_frame = (state->write_frame + 1u) % length;
     }

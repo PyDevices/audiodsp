@@ -84,3 +84,15 @@ verb.play(source())
 emit("late-a", verb, 2)
 verb.pre_filter = synthio.Biquad(synthio.FilterMode.LOW_PASS, 900, 0.7)
 emit("late-b", verb, 2)
+
+# Switch paths with a stereo tail in flight. The first comb returns at
+# frame 1116 and its feedback reaches the output after another 1116 frames.
+verb = freeverb.Freeverb(
+    roomsize=0.5, damp=0.5, mix=1.0, sample_rate=SAMPLE_RATE,
+    channel_count=2, buffer_size=512)
+verb.play(source(frames=3072, channels=2))
+emit("stereo", verb, 8)
+verb.post_filter = synthio.Biquad(synthio.FilterMode.LOW_PASS, 1800, 0.75)
+emit("stereo-filtered", verb, 9)
+verb.post_filter = None
+emit("stereo-tail", verb, 7)

@@ -947,10 +947,12 @@ notes:
   build that enables that warning and unix never compiles this module by
   default).
 - **`audiofreeverb.Freeverb`** ported unchanged (its stereo bank switch and
-  line clearing now follow 11.0.0-alpha.1; see the top of this page), including upstream's own
-  `combfitlers` identifier typo and the type's lowercase `MP_QSTR_freeverb`
-  name (so `type(x).__name__` prints `"freeverb"` even though the class is
-  `audiofreeverb.Freeverb`) -- both kept verbatim for parity, confirmed
+  line clearing now follow 11.0.0-alpha.1; see the top of this page), including
+  the type's lowercase `MP_QSTR_freeverb` name (so `type(x).__name__` prints
+  `"freeverb"` even though the class is `audiofreeverb.Freeverb`) -- kept
+  verbatim for parity. Upstream's `combfitlers` identifier typo went when the
+  filtered loop moved onto the shared Freeverb banks (audiodsp#510), with
+  output unchanged. Confirmed
   genuine upstream quirks (not transcription errors) by reading the
   original source directly.
 - **`audiofilters.Distortion`** originally had two verbatim-kept upstream
@@ -2184,6 +2186,11 @@ channels and the product is the sample itself. See
 
 ## Peaking EQ computed `b2` with the wrong sign
 
+> The fixed-point kernel this section describes, `audiodsp_biquad_configure_w0()`
+> and `audiodsp_biquad_process()`, was removed in audiodsp#510: nothing called
+> it any more. The corrected sign and the float arithmetic live on in
+> `audiodsp_filter_f32.c`, which `audiotone.Biquad` and the graph's BIQUAD use.
+
 `audiodsp_biquad_configure_w0()` builds a peaking bell (mode 4) from the RBJ
 cookbook. Upstream computes
 
@@ -2423,6 +2430,11 @@ limitation, and then fixed as a third deviation from the oracle. The section kee
 recognise again.
 
 ### What was wrong
+
+> The fixed-point kernel this section describes, `audiodsp_biquad_configure_w0()`
+> and `audiodsp_biquad_process()`, was removed in audiodsp#510: nothing called
+> it any more. The corrected sign and the float arithmetic live on in
+> `audiodsp_filter_f32.c`, which `audiotone.Biquad` and the graph's BIQUAD use.
 
 `audiodsp_biquad_configure_w0()` stored its five coefficients as Q15 integers
 (`AUDIODSP_BIQUAD_SHIFT = 15`, `scale()` rounding `value * 32768` to an
@@ -3933,10 +3945,10 @@ all-passes, with `roomsize`, `damp` and `mix` on top. Three things follow that
 no argument on it could reach:
 
 - **The network cannot be re-cut.** Its line lengths are `static const` tables
-  in a CircuitPython-ported kernel -- `default_comb_sizes`
-  (`audiodsp_freeverb.c:6`) and `default_allpass_sizes` (`:8`) -- and the
-  exported entry point hands those two to the loop unconditionally
-  (`:81`-`:82`), so nothing a binding can pass reaches them. A plate, a hall, a
+  in a CircuitPython-ported kernel -- `audiodsp_freeverb_comb_sizes` and
+  `audiodsp_freeverb_allpass_sizes` (`audiodsp_freeverb.c`) -- and
+  `audiodsp_freeverb_process_s16()` lays every bank out from those two
+  unconditionally, so nothing a binding can pass reaches them. A plate, a hall, a
   room and a chamber are not one topology at four settings; they are different
   line-length sets and different tap positions, and Freeverb's are compiled in.
 - **There are no modulated taps.** Each comb and each all-pass walks its index

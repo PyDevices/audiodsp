@@ -4,7 +4,6 @@
 
 #include "shared/audiodsp_biquad.h"
 
-#include "shared/audiodsp_synth_dsp.h"
 #include "shared/audiodsp_trig.h"
 
 #include <math.h>
@@ -12,125 +11,12 @@
 #include <stdint.h>
 #include <string.h>
 
-// Upstream CircuitPython keeps every coefficient in Q15 and accumulates the
-// five products in an int32_t. That is the right trade on a microcontroller
-// and it costs low frequencies, badly and silently: `b0` for a low-pass is
-// (1 - cos W0)/2, which at 100 Hz / 48 kHz is 4.3e-5, or 1.4 in Q15 - so it
-// rounds to 1 and the filter is no longer the one that was asked for. A
-// LOW_PASS at 100 Hz used to return silence. See docs/dev/upstream-record.md.
-//
-// Two things are widened here, for two different reasons. The coefficients get
-// as many fractional bits as they individually have room for (below), because
-// they are what quantizes. The accumulator becomes an int64_t because it is
-// what overflows: `a1` approaches -2, and in any format worth using its
-// product with a full-scale sample is already most of an int32_t on its own.
-#define AUDIODSP_BIQUAD_MAX_SHIFT 30
-
 static double fast_sqrt(double input) {
     float number = (float)input;
     union { float f; uint32_t i; } value = {.f = number};
     value.i = 0x5f3759df - (value.i >> 1);
     value.f *= 1.5F - (number * 0.5F * value.f * value.f);
     return input * (double)value.f;
-}
-
-// The deterministic sine and cosine this needs -- and why they are not
-// libm's, and why the reflection stops at pi rather than going all the way
-// round -- now live in shared/audiodsp_trig.c, where the FFT can reach them
-// too. audiodsp_sincos_reflect() is the arithmetic that used to be here,
-// unchanged: the coefficient goldens are pinned to it.
-
-static int32_t scale(double value, int shift) {
-    double scaled = round(ldexp(value, shift));
-    // choose_shift() leaves room for this by construction; the clamp is here
-    // so a rounding tick at the very top of the range cannot wrap the sign.
-    if (scaled > 2147483647.0) return INT32_MAX;
-    if (scaled < -2147483648.0) return INT32_MIN;
-    return (int32_t)scaled;
-}
-
-// The most fractional bits all five coefficients can share and still fit an
-// int32_t. A plain low-pass tops out near 2 (that is `a1`) and so gets 29 of
-// them; a 20 dB shelf reaches ~200 and gets 23. Fixing one format for every
-// filter would mean giving them all the shelf's, which is where the precision
-// that matters at low frequencies goes.
-static int choose_shift(const double *values, size_t count) {
-    double largest = 1.0;
-    for (size_t i = 0; i < count; i++) {
-        double magnitude = fabs(values[i]);
-        if (magnitude > largest) largest = magnitude;
-    }
-    int exponent;
-    frexp(largest, &exponent);  // largest < 2^exponent, and largest >= 1
-    int shift = 31 - exponent;
-    if (shift > AUDIODSP_BIQUAD_MAX_SHIFT) shift = AUDIODSP_BIQUAD_MAX_SHIFT;
-    // Absurd A values could in principle ask for more than 31 integer bits;
-    // the coefficients saturate rather than wrap, and the rounding term below
-    // needs a shift of at least one.
-    return shift < 1 ? 1 : shift;
-}
-
-void audiodsp_biquad_configure_w0(audiodsp_biquad_coefficients_t *coefficients,
-    int mode, double W0, double Q, double A) {
-    audiodsp_sincos_t sc;
-    audiodsp_sincos_reflect(W0, &sc);
-    double alpha = sc.s / (2 * Q);
-    double a0, a1, a2, b0, b1, b2;
-    if (mode < 4) {
-        a0 = 1 + alpha; a1 = -2 * sc.c; a2 = 1 - alpha;
-        if (mode == 0) {
-            b2 = b0 = (1 - sc.c) * .5; b1 = 1 - sc.c;
-        } else if (mode == 1) {
-            b2 = b0 = (1 + sc.c) * .5; b1 = -(1 + sc.c);
-        } else if (mode == 2) {
-            b0 = alpha; b1 = 0; b2 = -b0;
-        } else {
-            b0 = 1; b1 = -2 * sc.c; b2 = 1;
-        }
-    } else if (mode == 4) {
-        // b2 is `1 - alpha * A`, not `+`. Upstream CircuitPython has the plus
-        // (shared-module/synthio/Biquad.c); see docs/dev/upstream-record.md. The sign
-        // is what makes numerator and denominator sum alike at DC and Nyquist,
-        // which is the whole point of a peaking filter: unity everywhere except
-        // the band. With it flipped the numerator gains 2*alpha*A at DC while
-        // the denominator does not, and since 1 - cos(W0) is tiny down there,
-        // a +6 dB bell at 1 kHz / Q 1 comes out roughly +21 dB at DC.
-        b0 = 1 + alpha * A; b1 = -2 * sc.c; b2 = 1 - alpha * A;
-        a0 = 1 + alpha / A; a1 = -2 * sc.c; a2 = 1 - alpha / A;
-    } else {
-        double root = fast_sqrt(A);
-        if (mode == 5) {
-            b0 = A * ((A + 1) - (A - 1) * sc.c + 2 * root * alpha);
-            b1 = 2 * A * ((A - 1) - (A + 1) * sc.c);
-            b2 = A * ((A + 1) - (A - 1) * sc.c - 2 * root * alpha);
-            a0 = (A + 1) + (A - 1) * sc.c + 2 * root * alpha;
-            a1 = -2 * ((A - 1) + (A + 1) * sc.c);
-            a2 = (A + 1) + (A - 1) * sc.c - 2 * root * alpha;
-        } else {
-            b0 = A * ((A + 1) + (A - 1) * sc.c + 2 * root * alpha);
-            b1 = -2 * A * ((A - 1) + (A + 1) * sc.c);
-            b2 = A * ((A + 1) + (A - 1) * sc.c - 2 * root * alpha);
-            a0 = (A + 1) - (A - 1) * sc.c + 2 * root * alpha;
-            a1 = 2 * ((A - 1) - (A + 1) * sc.c);
-            a2 = (A + 1) - (A - 1) * sc.c - 2 * root * alpha;
-        }
-    }
-    double reciprocal = 1 / a0;
-    double values[5] = {a1 * reciprocal, a2 * reciprocal, b0 * reciprocal,
-                        b1 * reciprocal, b2 * reciprocal};
-    int shift = choose_shift(values, 5);
-    coefficients->shift = shift;
-    coefficients->a1 = scale(values[0], shift);
-    coefficients->a2 = scale(values[1], shift);
-    coefficients->b0 = scale(values[2], shift);
-    coefficients->b1 = scale(values[3], shift);
-    coefficients->b2 = scale(values[4], shift);
-}
-
-void audiodsp_biquad_configure(audiodsp_biquad_coefficients_t *coefficients,
-    int mode, double frequency, double Q, double A, uint32_t sample_rate) {
-    double W0 = frequency * (2 * AUDIODSP_PI) / sample_rate;
-    audiodsp_biquad_configure_w0(coefficients, mode, W0, Q, A);
 }
 
 void audiodsp_biquad_reset(audiodsp_biquad_state_t *state) {
@@ -145,51 +31,7 @@ void audiodsp_biquad_reset(audiodsp_biquad_state_t *state) {
     memset(state, 0, sizeof(*state));
 }
 
-// The output memory keeps AUDIODSP_BIQUAD_STATE_SHIFT bits below the sample
-// grid, which matters more than it looks. A biquad low down has both poles
-// close to the unit circle, and 1/A(z) - the gain the loop applies to whatever
-// error is fed back into it - runs to four or five figures at DC: 4000 for a
-// 100 Hz low-pass, 43000 for a 30 Hz high-pass. Rounding the feedback to whole
-// samples, as upstream does, hands that gain a half-LSB of error to amplify.
-//
-// On the accumulator's headroom: a coefficient is under 2^31 by construction,
-// `buffer` carries sample-range values (both callers feed it int16 material),
-// and `y` is clamped to the sample range plus its extra bits - so the five
-// terms come to about 2^60.4 worst case, six bits inside an int64_t. Stressed
-// with rail-to-rail input across 315 mode/frequency/Q/A combinations, nothing
-// wrapped.
-void audiodsp_biquad_process(const audiodsp_biquad_coefficients_t *c,
-    audiodsp_biquad_state_t *state, int32_t *buffer, size_t sample_count) {
-    const int shift = c->shift;
-    const int64_t rounding = (int64_t)1 << (shift - 1);
-    const int64_t ceiling = (int64_t)32767 << AUDIODSP_BIQUAD_STATE_SHIFT;
-    const int64_t floor_level = -((int64_t)32768 << AUDIODSP_BIQUAD_STATE_SHIFT);
-    int32_t x0 = state->x[0], x1 = state->x[1];
-    int32_t y0 = state->y[0], y1 = state->y[1];
-    for (size_t i = 0; i < sample_count; i++) {
-        int32_t input = buffer[i];
-        int64_t accumulator =
-            (((int64_t)c->b0 * input + (int64_t)c->b1 * x0 +
-              (int64_t)c->b2 * x1) << AUDIODSP_BIQUAD_STATE_SHIFT) -
-            (int64_t)c->a1 * y0 - (int64_t)c->a2 * y1;
-        int64_t output = (accumulator + rounding) >> shift;
-        if (output > ceiling) output = ceiling;
-        else if (output < floor_level) output = floor_level;
-        x1 = x0; x0 = input; y1 = y0; y0 = (int32_t)output;
-        buffer[i] = (int32_t)((output + (1 << (AUDIODSP_BIQUAD_STATE_SHIFT - 1)))
-            >> AUDIODSP_BIQUAD_STATE_SHIFT);
-    }
-    state->x[0] = x0; state->x[1] = x1;
-    state->y[0] = y0; state->y[1] = y1;
-}
-
-// --- CircuitPython's own biquad --------------------------------------------
-//
-// See audiodsp_biquad.h for why this exists beside the widened kernel above:
-// audiodsp#77, 2026-09-09. Upstream nodes run this so they render
-// CircuitPython's bytes; `audiotone.Biquad`, which is ours, runs the widened one.
-//
-// It is shared-module/synthio/Biquad.c as of CircuitPython main ae47a3f15d,
+// This follows shared-module/synthio/Biquad.c as of CircuitPython main ae47a3f15d,
 // which is ahead of the pinned 11.0.0-alpha.2 in two commits from
 // adafruit/circuitpython#11679 (taken in upstream's words, ahead of the pin;
 // docs/dev/upstream-and-parity.md):
@@ -207,9 +49,8 @@ void audiodsp_biquad_process(const audiodsp_biquad_coefficients_t *c,
 // Both are departures from the pinned oracle until the pin moves to a release
 // that contains them.
 #define CP_BIQUAD_MAX_SHIFT (30)
-#define CP_BIQUAD_STATE_SHIFT (12)
-#define CP_BIQUAD_STATE_MAX (32767 * (1 << CP_BIQUAD_STATE_SHIFT))
-#define CP_BIQUAD_STATE_MIN (-32768 * (1 << CP_BIQUAD_STATE_SHIFT))
+#define CP_BIQUAD_STATE_MAX (32767 * (1 << AUDIODSP_BIQUAD_STATE_SHIFT))
+#define CP_BIQUAD_STATE_MIN (-32768 * (1 << AUDIODSP_BIQUAD_STATE_SHIFT))
 
 typedef struct { double s, c; } cp_sincos_t;
 
@@ -342,7 +183,7 @@ void audiodsp_biquad_cp_configure(audiodsp_biquad_cp_coefficients_t *coefficient
     coefficients->b2 = cp_scale(b2, shift);
 }
 
-// Returns the new feedback state: the output with CP_BIQUAD_STATE_SHIFT bits
+// Returns the new feedback state: the output with AUDIODSP_BIQUAD_STATE_SHIFT bits
 // below the sample. Near 0 Hz a biquad turns each unit of error in its
 // feedback into thousands of units of output, so the feedback must not be
 // rounded to whole samples. The coefficients can have up to 30 fractional
@@ -350,7 +191,7 @@ void audiodsp_biquad_cp_configure(audiodsp_biquad_cp_coefficients_t *coefficient
 static inline int32_t cp_filter_sample(int32_t input, int32_t a1, int32_t a2,
     int32_t b0, int32_t b1, int32_t b2, int shift,
     int32_t x0, int32_t x1, int32_t y0, int32_t y1) {
-    int64_t acc = ((int64_t)b0 * input + (int64_t)b1 * x0 + (int64_t)b2 * x1) * (1 << CP_BIQUAD_STATE_SHIFT)
+    int64_t acc = ((int64_t)b0 * input + (int64_t)b1 * x0 + (int64_t)b2 * x1) * (1 << AUDIODSP_BIQUAD_STATE_SHIFT)
         - (int64_t)a1 * y0 - (int64_t)a2 * y1;
     // Add half a step, then shift, to round to nearest.
     acc = (acc + ((int64_t)1 << (shift - 1))) >> shift;
@@ -365,7 +206,7 @@ static inline int32_t cp_filter_sample(int32_t input, int32_t a1, int32_t a2,
 
 // The state is already within the range of a sample, so rounding is all it needs.
 static inline int32_t cp_state_to_sample(int32_t y) {
-    return (y + (1 << (CP_BIQUAD_STATE_SHIFT - 1))) >> CP_BIQUAD_STATE_SHIFT;
+    return (y + (1 << (AUDIODSP_BIQUAD_STATE_SHIFT - 1))) >> AUDIODSP_BIQUAD_STATE_SHIFT;
 }
 
 int32_t audiodsp_biquad_cp_sample(

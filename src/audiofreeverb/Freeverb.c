@@ -1,9 +1,8 @@
 // Ported from CircuitPython's shared-bindings+shared-module/audiofreeverb/
 // Freeverb.{h,c} (upstream repo: https://github.com/adafruit/circuitpython,
-// MIT). Unchanged mixdown/DSP math, including upstream's `combfitlers`
-// identifier typo (kept verbatim -- purely internal, no behavioral effect)
-// and the type's lowercase `MP_QSTR_freeverb` name (so `type(x).__name__`
-// prints "freeverb" even though the class is `audiofreeverb.Freeverb" --
+// MIT). Keeps upstream's mixdown, DSP arithmetic and
+// the type's lowercase `MP_QSTR_freeverb` name (so `type(x).__name__`
+// prints "freeverb" even though the class is `audiofreeverb.Freeverb` --
 // a genuine upstream quirk, kept for parity, not a transcription error).
 // Type registration adds `attr, cp_compat_attr` for the roomsize/damp/mix/
 // playing properties (see docs/dev/upstream-record.md, "Property invocation
@@ -24,7 +23,6 @@
 #include "cp_compat/argcheck.h"
 #include "cp_compat/context_manager_helpers.h"
 #include "cp_compat/objproperty.h"
-#include "shared/audiodsp_freeverb.h"
 
 #include "py/runtime.h"
 #include "shared/audiodsp_pump_lock.h"
@@ -87,40 +85,27 @@ void common_hal_audiofreeverb_freeverb_construct(audiofreeverb_freeverb_obj_t *s
     synthio_block_assign_slot(mix, &self->mix, MP_QSTR_mix);
     common_hal_audiofreeverb_freeverb_set_mix(self, mix);
 
-    // Values below come from FreeVerb, selected for the best reverb sound.
-    self->combbuffersizes[0] = self->combbuffersizes[8] = 1116;
-    self->combbuffersizes[1] = self->combbuffersizes[9] = 1188;
-    self->combbuffersizes[2] = self->combbuffersizes[10] = 1277;
-    self->combbuffersizes[3] = self->combbuffersizes[11] = 1356;
-    self->combbuffersizes[4] = self->combbuffersizes[12] = 1422;
-    self->combbuffersizes[5] = self->combbuffersizes[13] = 1491;
-    self->combbuffersizes[6] = self->combbuffersizes[14] = 1557;
-    self->combbuffersizes[7] = self->combbuffersizes[15] = 1617;
-    for (uint32_t i = 0; i < 8 * channel_count; i++) {
-        self->combbuffers[i] = m_malloc_maybe(self->combbuffersizes[i] * sizeof(uint16_t));
-        if (self->combbuffers[i] == NULL) {
-            common_hal_audiofreeverb_freeverb_deinit(self);
-            m_malloc_fail(self->combbuffersizes[i]);
+    for (uint32_t ch = 0; ch < channel_count; ch++) {
+        audiodsp_freeverb_bank_t *bank = &self->banks[ch];
+        memset(bank, 0, sizeof(*bank));
+        for (size_t i = 0; i < 8; i++) {
+            size_t bytes = audiodsp_freeverb_comb_sizes[i] * sizeof(int16_t);
+            bank->comb[i] = m_malloc_maybe(bytes);
+            if (bank->comb[i] == NULL) {
+                common_hal_audiofreeverb_freeverb_deinit(self);
+                m_malloc_fail(audiodsp_freeverb_comb_sizes[i]);
+            }
+            memset(bank->comb[i], 0, bytes);
         }
-        memset(self->combbuffers[i], 0, self->combbuffersizes[i] * sizeof(uint16_t));
-
-        self->combbufferindex[i] = 0;
-        self->combfitlers[i] = 0;
-    }
-
-    self->allpassbuffersizes[0] = self->allpassbuffersizes[4] = 556;
-    self->allpassbuffersizes[1] = self->allpassbuffersizes[5] = 441;
-    self->allpassbuffersizes[2] = self->allpassbuffersizes[6] = 341;
-    self->allpassbuffersizes[3] = self->allpassbuffersizes[7] = 225;
-    for (uint32_t i = 0; i < 4 * channel_count; i++) {
-        self->allpassbuffers[i] = m_malloc_maybe(self->allpassbuffersizes[i] * sizeof(uint16_t));
-        if (self->allpassbuffers[i] == NULL) {
-            common_hal_audiofreeverb_freeverb_deinit(self);
-            m_malloc_fail(self->allpassbuffersizes[i]);
+        for (size_t i = 0; i < 4; i++) {
+            size_t bytes = audiodsp_freeverb_allpass_sizes[i] * sizeof(int16_t);
+            bank->allpass[i] = m_malloc_maybe(bytes);
+            if (bank->allpass[i] == NULL) {
+                common_hal_audiofreeverb_freeverb_deinit(self);
+                m_malloc_fail(audiodsp_freeverb_allpass_sizes[i]);
+            }
+            memset(bank->allpass[i], 0, bytes);
         }
-        memset(self->allpassbuffers[i], 0, self->allpassbuffersizes[i] * sizeof(uint16_t));
-
-        self->allpassbufferindex[i] = 0;
     }
 }
 
@@ -303,61 +288,29 @@ audioio_get_buffer_result_t audiofreeverb_freeverb_get_buffer(audiofreeverb_free
         if (self->pre_filter.objs_len == 0 && self->post_filter.objs_len == 0) {
             audiodsp_freeverb_process_s16_banks(word_buffer,
                 self->sample == NULL ? NULL : sample_src, n,
-                self->base.channel_count, self->combbuffers,
-                self->combbuffersizes, self->combbufferindex, self->combfitlers,
-                self->allpassbuffers, self->allpassbuffersizes,
-                self->allpassbufferindex, roomsize, damp, mix);
+                self->base.channel_count, self->banks, roomsize, damp, mix);
         } else {
             int16_t damp1, damp2;
             audiofreeverb_freeverb_get_damp_fixedpoint(damp, &damp1, &damp2);
             int16_t mix_sample, mix_effect;
             audiofreeverb_freeverb_get_mix_fixedpoint(mix, &mix_sample, &mix_effect);
             int16_t feedback = audiofreeverb_freeverb_get_roomsize_fixedpoint(roomsize);
-            uint32_t channel_comb_offset = 0, channel_allpass_offset = 0;
+            // CircuitPython addresses the filters by the run length, but
+            // alternates the reverb banks by sample within the run.
+            uint32_t filter_channel = n % self->base.channel_count;
             for (uint32_t i = 0; i < n; i++) {
-                int32_t sample_word = 0;
-                if (self->sample != NULL) {
-                    sample_word = sample_src[i];
-                }
-                int32_t word, sum;
-                int16_t input, bufout, output;
-                input = (int16_t)audiofilters_process_filter_chain(
-                    &self->pre_filter, self->base.channel_count,
-                    n % self->base.channel_count, sample_word);
-                input = synthio_sat16((int32_t)input * 8738, 17);
-                sum = 0;
-                for (uint32_t j = 0 + channel_comb_offset; j < 8 + channel_comb_offset; j++) {
-                    bufout = self->combbuffers[j][self->combbufferindex[j]];
-                    sum += bufout;
-                    self->combfitlers[j] = synthio_sat16(bufout * damp2 + self->combfitlers[j] * damp1, 15);
-                    self->combbuffers[j][self->combbufferindex[j]] = synthio_sat16(input + synthio_sat16(self->combfitlers[j] * feedback, 15), 0);
-                    if (++self->combbufferindex[j] >= self->combbuffersizes[j]) {
-                        self->combbufferindex[j] = 0;
-                    }
-                }
-                output = synthio_sat16(sum * 31457, 17);
-                for (uint32_t j = 0 + channel_allpass_offset; j < 4 + channel_allpass_offset; j++) {
-                    bufout = self->allpassbuffers[j][self->allpassbufferindex[j]];
-                    self->allpassbuffers[j][self->allpassbufferindex[j]] = output + (bufout >> 1);
-                    output = synthio_sat16(bufout - output, 1);
-                    if (++self->allpassbufferindex[j] >= self->allpassbuffersizes[j]) {
-                        self->allpassbufferindex[j] = 0;
-                    }
-                }
+                int32_t sample_word = self->sample == NULL ? 0 : sample_src[i];
+                int16_t input = (int16_t)audiofilters_process_filter_chain(
+                    &self->pre_filter, self->base.channel_count, filter_channel, sample_word);
+                size_t ch = self->base.channel_count == 2 ? i & 1u : 0;
+                int16_t output = audiodsp_freeverb_step(&self->banks[ch], input,
+                    feedback, damp1, damp2);
                 output = (int16_t)audiofilters_process_filter_chain(
-                    &self->post_filter, self->base.channel_count,
-                    n % self->base.channel_count, (int32_t)output);
-                word = output * 30;
+                    &self->post_filter, self->base.channel_count, filter_channel, output);
+                int32_t word = output * 30;
                 word = synthio_sat16(sample_word * mix_sample, 15) + synthio_sat16(word * mix_effect, 15);
                 word = synthio_mix_down_sample(word, SYNTHIO_MIX_DOWN_SCALE(2));
                 word_buffer[i] = (int16_t)word;
-                if ((self->base.channel_count == 2) && (channel_comb_offset == 0)) {
-                    channel_comb_offset = 8;
-                    channel_allpass_offset = 4;
-                } else {
-                    channel_comb_offset = 0;
-                    channel_allpass_offset = 0;
-                }
             }
         }
 

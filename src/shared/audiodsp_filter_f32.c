@@ -173,13 +173,8 @@ void audiodsp_biquad_f32_config_finish(audiodsp_biquad_f32_config_t *config) {
         return;
     }
 
-    // The cookbook algebra, copied rather than shared: `audiodsp_biquad.c` is
-    // ported CircuitPython and frozen, and what it does after this point --
-    // pick a fixed-point shift and quantize into it -- is the half this
-    // module exists to avoid. What *is* shared is the trig
-    // (audiodsp_trig.c:72), so at one W0 both kernels start from the same sine
-    // and cosine and a comparison between them measures the arithmetic rather
-    // than two different libm builds.
+    // Keep the float filter's angle and trigonometry here. synthio uses
+    // a different polynomial and rounds its coefficients to fixed point.
     const double W0 = (double)config->frequency * (2 * AUDIODSP_PI) /
         (double)config->sample_rate;
     const double Q = (double)config->q;
@@ -209,8 +204,9 @@ void audiodsp_biquad_f32_config_finish(audiodsp_biquad_f32_config_t *config) {
             b2 = 1;
         }
     } else if (config->mode == AUDIODSP_BIQUAD_F32_PEAKING_EQ) {
-        // `1 - alpha * A`, the sign audiodsp_biquad.c:87 corrected upstream to
-        // (docs/dev/upstream-record.md, "synthio.Biquad's PEAKING_EQ"): with the
+        // `1 - alpha * A`, the sign the removed fixed-point biquad corrected
+        // upstream to (docs/dev/upstream-record.md, "Peaking EQ computed `b2`
+        // with the wrong sign"): with the
         // plus, numerator and denominator stop summing alike at DC and a
         // +6 dB bell at 1 kHz comes out about +21 dB down there.
         b0 = 1 + alpha * A;

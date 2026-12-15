@@ -3,7 +3,6 @@
 
 #pragma once
 
-
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,40 +13,15 @@
 #define AUDIODSP_BIQUAD_STATE_SHIFT 12
 
 typedef struct {
-    int32_t a1, a2, b0, b1, b2;
-    // Fractional bits in the five coefficients above, chosen per filter.
-    int32_t shift;
-} audiodsp_biquad_coefficients_t;
-
-typedef struct {
     // `x` is in sample units; `y` carries AUDIODSP_BIQUAD_STATE_SHIFT extra
     // fractional bits.
     int32_t x[2], y[2];
 } audiodsp_biquad_state_t;
 
-void audiodsp_biquad_configure(audiodsp_biquad_coefficients_t *coefficients,
-    int mode, double frequency, double Q, double A, uint32_t sample_rate);
-void audiodsp_biquad_configure_w0(audiodsp_biquad_coefficients_t *coefficients,
-    int mode, double W0, double Q, double A);
 void audiodsp_biquad_reset(audiodsp_biquad_state_t *state);
-void audiodsp_biquad_process(const audiodsp_biquad_coefficients_t *coefficients,
-    audiodsp_biquad_state_t *state, int32_t *buffer, size_t sample_count);
 
-// --- CircuitPython's own biquad --------------------------------------------
-//
-// The kernel above is a deliberate improvement on this one and is used only by
-// `audiotone.Biquad`, which is ours (audiodsp#77, 2026-09-09). Anything
-// CircuitPython also has -- `synthio.Biquad`, and so `audiofilters.Filter` and
-// a `Note.filter` chain -- runs THIS, so it renders CircuitPython's bytes.
-//
-// Arithmetic-identical to shared-module/synthio/Biquad.c at CircuitPython main
-// ae47a3f15d, expression order included: the reflected `fast_sincos`, the
-// Quake reciprocal square root for the shelves, coefficients with a per-filter
-// number of fractional bits rounded with `round(ldexp(v, shift))`, and an
-// int64_t sum into a feedback state with 12 bits below the sample. Since that
-// change it differs from audiotone.Biquad's kernel in its sine and cosine and in how
-// W0 is derived (audiodsp_biquad_cp_w0() below), both upstream's and kept so. See docs/dev/upstream-record.md, "The biquads were
-// Q15, so they could not go low".
+// synthio.Biquad, audiofilters.Filter and Note.filter use CircuitPython's
+// arithmetic. audiotone.Biquad and the graph's BIQUAD use audiodsp_filter_f32.
 #define AUDIODSP_BIQUAD_CP_DEFAULT_SHIFT 15
 
 typedef struct {
