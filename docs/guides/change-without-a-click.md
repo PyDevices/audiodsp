@@ -10,7 +10,7 @@ whole graph the pump plays, with a fade, or swap one part of it through an
 
 If you [play through `audiodev`](run-the-audio-pump.md), use a
 [port](#swap-one-part-of-the-graph-through-a-port) to switch sources
-inside the graph. If you’re writing a driver that controls the native
+inside the graph. If you're writing a driver that controls the native
 pump directly, you can fade the whole graph with `audiopump`.
 
 ```python

@@ -545,9 +545,17 @@ to `out.play(g)` in place of the synthesizer and keep calling
 `out.service()`. The output pulls one block at a time. On a board with
 a dedicated audio core, that core renders the whole patch.
 
-To change the filter and enable groups 0 and 1 on the same block, call
-`g.hold()`, set the filter’s `LADDER_CUTOFF_HZ` and `LADDER_RESONANCE`
-with `g.set()`, then call `g.enable(0b11)` and `g.commit()`.
+To change the filter and enable groups 0 and 1 on the same block:
+
+```python
+out.play(g)                                       # the output pulls it now
+
+g.hold()                                          # a patch change, as one
+g.set(f, ag.LADDER_CUTOFF_HZ, 900.0)
+g.set(f, ag.LADDER_RESONANCE, 0.6)
+g.enable(0b11)                                    # groups 0 and 1 play
+g.commit()                                        # all of it on one block
+```
 
 `set()`, `reset()` and `enable()` don't touch the running graph. Each one
 goes into the graph's queue, and the renderer applies everything waiting at
@@ -623,20 +631,22 @@ graphs' patches instead: nodes, buffers, wiring and queue. The graph the pump
 pulls keeps its identity and its frame count, and renders `other`'s patch from
 the next block on. `other` is left holding the old patch, ready to drop.
 
-If you’re writing a driver, you can use the native
-[`audiopump` module](../reference/audiopump.md) to pause rendering
-while you copy state between patches.
+To copy state between the two patches, park the pump first with
+`audiodev.pump.park()`. It returns False if the pump didn't stop within the
+timeout, and `audiodev.pump.unpark()` lets it run again.
 
 ```python
+from audiodev import pump
+
 new = ag.Graph(sample_rate=48000, frames=128, channel_count=2)
 # ... build the changed patch while the pump plays on ...
-if audiopump.park():                      # the pump finishes its block and waits
+if pump.park(timeout_us=100000):          # the pump finishes its block and waits
     try:
         for old_node, new_node in matched:
             new.carry(new_node, g, old_node)
         g.swap(new)                       # g plays the changed patch
     finally:
-        audiopump.unpark()
+        pump.unpark()
 new.deinit()                              # the old patch
 ```
 

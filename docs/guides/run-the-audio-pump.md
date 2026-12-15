@@ -1,6 +1,6 @@
 # Run the audio pump with audiodev
 
-Use OmniPython’s `audiodev` to play a synthesizer, mixer or graph while
+Use OmniPython's `audiodev` to play a synthesizer, mixer or graph while
 your program handles input or redraws the screen. Give the output your
 sample with `play()` and call `service()` regularly from your loop.
 
@@ -33,7 +33,7 @@ with audio_out(AudioFormat(48000, 2, 16)) as out:
 The `with` block closes the output for you. On a MicroPython board with
 an audio output, import `audio_out` from `boarddev` and choose a format
 your board supports. See [Portable audio](https://github.com/PyDevices/omnipython/blob/main/docs/guides/audio.md)
-for board setup and how to attach the player to an app’s event loop.
+for board setup and how to attach the player to an app's event loop.
 
 ## Check playback
 
@@ -45,7 +45,7 @@ thread instead. A pump can also run on the calling thread. Check
 Keep calling `service()` in either case. It feeds queued
 outputs, reads files and reports playback errors.
 
-`audiodev.pump.health()` returns the shared pump’s counters, or `None`
+`audiodev.pump.health()` returns the shared pump's counters, or `None`
 if there is no pump. If `dropped` or `starved` increases, audio was lost.
 If the pump refuses your sample or stops with a fault, `play()` or
 `service()` raises `audiodev.AudioPumpError`. Read `out.pump_refused`
@@ -53,7 +53,7 @@ for the reason.
 
 To switch sources during playback, see
 [Change what plays without a click](change-without-a-click.md).
-If you’re writing a driver or port, see the
+If you're writing a driver or port, see the
 [native `audiopump` reference](../reference/audiopump.md) and
 [how the pump binds to a port](../how-it-works/pump-ports.md).
 
