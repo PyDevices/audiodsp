@@ -43,6 +43,22 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 class TheModule(unittest.TestCase):
 
+    def test_sparse_unity_mix_and_stereo_out_preserve_pcm(self):
+        left_pcm = array("h", [-32768, 32767, -1, 0, 1, 1234, -2345])
+        right_pcm = array("h", [32767, -32768, 1, 0, -1, -1234, 2345])
+        frames = len(left_pcm)
+        graph = ag.Graph(frames=frames, channel_count=2, buffers=4, nodes=3)
+        source, silent, left, right = [graph.buffer() for _ in range(4)]
+        graph.add(ag.MIX, ag.ALWAYS, (silent, source), left)
+        graph.add(ag.MIX, ag.ALWAYS, (right, silent), right)
+        graph.add(ag.OUT, ag.ALWAYS, (left, right), None)
+        graph.write(source, left_pcm)
+        graph.write(right, right_pcm)
+        pcm = array("h", [0] * (2 * frames))
+        graph.run(pcm)
+        self.assertEqual(pcm[::2], left_pcm)
+        self.assertEqual(pcm[1::2], right_pcm)
+
     def test_the_runner_passes_its_own_probe(self):
         result = subprocess.run(
             [sys.executable, str(ROOT / "tests" / "parity" / "graph_probe.py")],

@@ -1157,6 +1157,37 @@ class Pan(unittest.TestCase):
         self.assertEqual(left, blocks[0])
         self.assertEqual(right, blocks[1])
 
+    def test_silent_input_gains_settle_before_it_sounds(self):
+        rig = PanRig(8, 2)
+        quiet = [0] * 8
+        sounding = [8000, -5000, 32677, -1002, 0, -800, 1200, -3000]
+        rig.run([quiet, sounding])
+        rig.set(0, 0.5, 0.5)
+        rig.set(1, 1.0, -1.0)
+        # Keep one input active while the silent input's gains change.
+        (left, right), mixes = rig.run([quiet, sounding])
+        self.assertEqual(left, sounding)
+        self.assertEqual(right, [sat(v * (7 - i) / 8) for i, v in enumerate(sounding)])
+        self.assertEqual((left, right), mixes)
+
+        (left, right), mixes = rig.run([[4000] * 8, sounding])
+        self.assertEqual(left, [sat(1000 + v) for v in sounding])
+        self.assertEqual(right, [2000] * 8)
+        self.assertEqual((left, right), mixes)
+
+    def test_right_side_reads_the_left_output_when_it_aliases_an_input(self):
+        graph = ag.Graph(frames=4, buffers=3, nodes=1)
+        left, other, right = [graph.buffer() for _ in range(3)]
+        graph.add(ag.PAN, ag.ALWAYS, (left, other), left, right)
+        samples = array("h", [500, -1000, 32000, -32768])
+        graph.write(other, samples)
+        graph.run(None)
+        block = array("h", [0] * 4)
+        graph.read(left, block)
+        self.assertEqual(block, samples)
+        graph.read(right, block)
+        self.assertEqual(list(block), [sat(2 * sample) for sample in samples])
+
     def test_a_new_pan_ramps_across_the_block(self):
         rig = PanRig(128, 1)
         rig.set(0, 1.0, 0.0)
