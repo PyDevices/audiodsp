@@ -54,6 +54,63 @@ KNOWN = {
 }
 
 
+# Keep the local .exp files at CircuitPython 11.0.0-beta.0 (77d5ccfb).
+# Each class adds one sorted member. Each call gives the exact result below.
+# Remove a row when it agrees with the reference, even if other rows differ.
+KNOWN_BINDINGS = {
+    "classes": {
+        "audiodelays.Flanger": "mix_ramp",
+        "audiomixer.Mixer": "level_ramp",
+        "synthio.Synthesizer": "refused",
+    },
+    "arguments": {
+        "Mixer.level_ramp": "0 None 8",
+        "Flanger.mix_ramp": "0 None 8",
+        "Synthesizer.refused": "0 AttributeError 0",
+        "Synthesizer.max_polyphony": "64",
+        "press15": "15 True",
+        "press64": "64 True",
+        "press65": "64 False",
+        "refused_after_65": "1",
+        "Note.filter.empty": "True True",
+        "Note.filter.singleton": "True True",
+        "Note.filter.tuple4": "True True",
+        "Note.filter.list4": "True True",
+        "get_buffer.b": "0 4 255 True (1, 1, 4, 1)",
+        "get_buffer.h": "0 8 255 True (1, 1, 8, 1)",
+        "get_buffer.H": "0 8 255 True (1, 0, 8, 1)",
+        "get_buffer.channel": "8 8",
+        "reset_buffer.channel": "None None",
+        "get_structure.channel": "(1, 0, 8, 2)",
+        "from_file.path": "11025",
+        "MidiTrack.ticks_per_beat": "TypeError",
+        # The three constructors store 0, -1 and 1 as unsigned rates.
+        "RawSample.sample_rate": "0 4294967295 1",
+        "MidiTrack.sample_rate": "0 4294967295 1",
+        "from_file.sample_rate": "0 4294967295 1",
+        "MP3Decoder.open.filepath": "None",
+    },
+}
+
+
+def surface_output(name: str, reference: list[str]) -> list[str]:
+    """Apply only the named differences to a copy of the beta rows."""
+    changes = KNOWN_BINDINGS[name].copy()
+    rows = reference.copy()
+    for index, line in enumerate(reference):
+        label, _, value = line.partition(" ")
+        if label in changes:
+            change = changes.pop(label)
+            if name == "classes":
+                change = " ".join(sorted([*value.split(), change]))
+            elif change == value:
+                sys.exit(f"{label} already matches the reference")
+            rows[index] = f"{label} {change}"
+    if changes:
+        sys.exit(f"{name} missing reference rows for {', '.join(changes)}")
+    return rows
+
+
 def prepare(upstream: Path, dest: Path, cases: list[Path]) -> list[Path]:
     """Adapt copies of the helpers and five readers of signed 16-bit samples."""
     # issue9705 opens its MP3 relative to the test script.
@@ -101,7 +158,7 @@ def check_results(cases: list[Path], results: Path) -> int:
     """Reject new failures, skips, changed output and unexpected passes."""
     records = json.loads((results / "_results.json").read_text())["results"]
     expected = {p.stem: "pass" for p in cases}
-    expected.update(dict.fromkeys(KNOWN, "fail"))
+    expected.update(dict.fromkeys(KNOWN.keys() | KNOWN_BINDINGS.keys(), "fail"))
     actual = {Path(path).stem: status for path, status, _ in records}
     errors = 0
     for name in sorted(actual.keys() | expected.keys()):
@@ -112,19 +169,28 @@ def check_results(cases: list[Path], results: Path) -> int:
             if hashlib.sha256(output.read_bytes()).hexdigest() == KNOWN[name]:
                 continue
             print(f"{name} differs from the known output")
-        else:
+        elif name not in KNOWN_BINDINGS:
             continue
         if actual.get(name) == "fail":
             output, = results.glob(f"*_{name}.py.out")
             exp = next((p.with_name(p.name + ".exp") for p in cases if p.stem == name), None)
             got = output.read_text(errors="replace").splitlines()
             want = exp.read_text(errors="replace").splitlines() if exp and exp.exists() else []
+            if name in KNOWN_BINDINGS:
+                want = surface_output(name, want)
+                if got == want:
+                    changes = KNOWN_BINDINGS[name]
+                    labels = [f"{cls}.{attr}" for cls, attr in changes.items()] if name == "classes" else changes
+                    print(f"{name} known differences: {', '.join(labels)}")
+                    continue
             diff = difflib.unified_diff(want, got, "expected", "got", n=1, lineterm="")
             print("\n".join(list(diff)[:24]))
         errors += 1
     if errors:
         return 1
-    print(f"{len(cases) - len(KNOWN)} exact matches, {len(KNOWN)} known differences unchanged")
+    exact = len(cases) - len(KNOWN) - len(KNOWN_BINDINGS)
+    print(f"{exact} exact matches, {len(KNOWN)} sound differences unchanged, "
+          f"{sum(map(len, KNOWN_BINDINGS.values()))} known binding rows unchanged")
     return 0
 
 
