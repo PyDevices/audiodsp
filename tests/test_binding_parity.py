@@ -204,6 +204,8 @@ class TheCircuitPythonRingIsThePumpsRing(unittest.TestCase):
         # The control: both tables are found, so agreement means something.
         both = ["audiopump_driftresampler", "audiopump_ring"]
         self.assertEqual(sorted(micropython), both)
+        # On MicroPython audiodev builds its renderer on the playback engine.
+        self.assertEqual(circuitpython.pop("audiopump_offlinerenderer"), {"pull_into"})
         self.assertEqual(sorted(circuitpython), both)
         self.assertIn("write", circuitpython["audiopump_ring"])
         self.assertIn("target", circuitpython["audiopump_driftresampler"])
@@ -213,14 +215,16 @@ class TheCircuitPythonRingIsThePumpsRing(unittest.TestCase):
         self.assertEqual(micropython["audiopump_driftresampler"],
                          circuitpython["audiopump_driftresampler"])
 
-    def test_the_circuitpython_module_carries_the_ring_resampler_and_tap(self):
+    def test_the_circuitpython_module_exports_its_samples_and_renderer(self):
         source = (ROOT / "src" / "circuitpython" / "shared-bindings"
                   / "audiopump" / "__init__.c").read_text()
         table = re.search(r"globals_table\[\]\s*=\s*\{(.*?)\n\};", source, re.DOTALL)
         self.assertIsNotNone(table)
         # The key of each entry, not its value: `__name__`'s value is a qstr too.
         keys = re.findall(r"\{\s*MP_ROM_QSTR\(MP_QSTR_(\w+)\)", table.group(1))
-        self.assertEqual(sorted(keys), ["DriftResampler", "Ring", "Tap", "__name__"])
+        self.assertEqual(sorted(keys), [
+            "DriftResampler", "OfflineRenderer", "Ring", "Tap", "__name__",
+        ])
 
     def test_the_circuitpython_build_compiles_it(self):
         glue = (ROOT / "circuitpython.mk").read_text()

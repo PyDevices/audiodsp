@@ -47,6 +47,34 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 tools/ci_scope.py --event "$EVENT" --base "$BASE"
 
+  circuitpython-unix:
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: audiodsp
+      - uses: actions/checkout@v7
+        with:
+          repository: adafruit/circuitpython
+          ref: 11.0.0-alpha.2
+          path: circuitpython
+      - name: Build the pinned CircuitPython unix port with audiodsp
+        run: |
+          test "$(git -C circuitpython rev-parse HEAD)" = "$(awk '$1 == "circuitpython" {print $3}' audiodsp/DEPENDENCIES.lock)"
+          git -C circuitpython submodule update --init --depth 1 \
+            extmod/ulab lib/adafruit_floppy lib/micropython-lib lib/mp3 lib/quirc tools/huffman
+          make -C circuitpython/mpy-cross -j2
+          make -C circuitpython/ports/unix -j2 VARIANT=coverage USER_C_MODULES="$GITHUB_WORKSPACE/audiodsp" \
+            CFLAGS_EXTRA="-UCIRCUITPY_SYNTHIO_MAX_CHANNELS -DCIRCUITPY_SYNTHIO_MAX_CHANNELS=64"
+      - name: Check the offline renderer and Ring on CircuitPython
+        run: |
+          CP=./circuitpython/ports/unix/build-coverage/micropython
+          timeout 30 "$CP" audiodsp/tests/circuitpython/offline_renderer.py
+          timeout 90 "$CP" audiodsp/tests/circuitpython/ring_through_mixer.py
+
   unix-usermod:
     needs: scope
     if: needs.scope.outputs.build == 'true'
