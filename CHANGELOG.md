@@ -1,3 +1,8 @@
+## v0.6.21rc6 (2026-12-15)
+
+- audiospace: Flanger builds on CircuitPython's ESP32 ports (#534)
+- audiodelays: share Echo’s delay cursor and feedback writes (#528)
+
 ## v0.6.21rc5 (2026-12-15)
 
 - native modules: release builds for stock MicroPython (#532)
