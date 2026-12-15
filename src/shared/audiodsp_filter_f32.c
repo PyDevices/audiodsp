@@ -183,6 +183,8 @@ void audiodsp_biquad_f32_config_finish(audiodsp_biquad_f32_config_t *config) {
     audiodsp_sincos_t sc;
     audiodsp_sincos_reflect(W0, &sc);
     const double alpha = sc.s / (2 * Q);
+    // Correctly rounded sqrt, not fast_sqrt: these coefficients stay at full
+    // precision, so the exact root is more accurate and the same on every target.
     const double root = config->mode >= AUDIODSP_RBJ_LOW_SHELF ? sqrt(A) : 0;
     audiodsp_rbj_coefficients_t rbj;
     audiodsp_rbj_normalize(&rbj, config->mode, sc.c, alpha, A, root);

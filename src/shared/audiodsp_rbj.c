@@ -27,7 +27,8 @@ double audiodsp_rbj_normalize(audiodsp_rbj_coefficients_t *result,
             b2 = 1;
         }
     } else if (mode == AUDIODSP_RBJ_PEAKING_EQ) {
-        // The minus in b2 keeps the peaking filter at unity gain at DC.
+        // The minus in b2 keeps the peaking filter at unity gain at DC
+        // (docs/dev/upstream-record.md: Peaking EQ computed b2 with the wrong sign).
         b0 = 1 + alpha * A;
         b1 = -2 * cosine;
         b2 = 1 - alpha * A;
