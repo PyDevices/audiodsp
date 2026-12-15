@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The voice ceiling lives in five places. This asserts they agree.
+"""The voice ceiling lives in six places. This asserts they agree.
 
 Why this test exists, and why it is not paranoia:
 
@@ -14,18 +14,18 @@ so none of them can observe a change to CIRCUITPY_SYNTHIO_MAX_CHANNELS at all.
 
 Since 2026-09-06 a fifth gate does cross the knee --
 `tests/parity/verify_mixdown_knee.py`, audiodsp#27 -- but it sees exactly ONE
-of the five sites. The CPython target reads only `src/cpython/synthio.py`'s
+of the six sites. The CPython target reads only `src/cpython/audiovoices.py`'s
 `max_polyphony`, which it hands to `_audiodsp.mixdown_i32` as the limiter
 divisor; the header, `micropython.mk` and `micropython.cmake` copies are read
 by no CI gate whatever.
 
-So a ceiling change applied to three of the five sites still ships GREEN, and
+So a ceiling change applied to three of the six sites still ships GREEN, and
 nothing else in CI would say a word. This test remains the only thing standing
 between a HALF-APPLIED ceiling and a release. What the knee gate adds is the
-other failure -- a ceiling moved consistently across all five sites, which
+other failure -- a ceiling moved consistently across all six sites, which
 this test passes by construction and which silently changes the audio.
 
-The five sites are genuinely independent -- three build paths plus two
+The six sites are genuinely independent -- four build paths plus two
 constants inside the CPython target, which does not read the header
 (setup.py builds _audiodsp from src/cpython/ and src/shared/ only, never from
 src/synthio/). There is no mechanism making them agree; only this check.
@@ -197,17 +197,20 @@ SITES = (
      "micropython.cmake",
      r"INTERFACE CIRCUITPY_SYNTHIO_MAX_CHANNELS=(\d+)\)"),
     ("CPython target, admission",
-     "src/cpython/synthio.py",
+     "src/cpython/audiovoices.py",
      r"^    max_polyphony = (\d+)"),
     ("CPython target, extension default",
      "src/cpython/_audiodsp.c",
      r"^    unsigned int max_polyphony = (\d+);"),
+    ("CircuitPython extended renderer",
+     "src/cp_compat/voice_bindings.h",
+     r"^#define CIRCUITPY_SYNTHIO_MAX_CHANNELS \((\d+)\)"),
 )
 
 
 class VoiceCeilingConsistency(unittest.TestCase):
 
-    def test_all_five_sites_agree(self):
+    def test_all_six_sites_agree(self):
         values = {}
         for label, relative, pattern in SITES:
             value, path = _search(relative, pattern)
@@ -215,7 +218,7 @@ class VoiceCeilingConsistency(unittest.TestCase):
 
         distinct = {v for v, _ in values.values()}
         if len(distinct) != 1:
-            lines = ["the voice ceiling disagrees across its five sites:"]
+            lines = ["the voice ceiling disagrees across its six sites:"]
             for label, (value, where) in values.items():
                 lines.append("    %-34s %3d   (%s)" % (label, value, where))
             lines.append("")
@@ -224,16 +227,20 @@ class VoiceCeilingConsistency(unittest.TestCase):
                 "built. No other gate here can see this. "
                 "tests/parity/verify_mixdown_knee.py crosses the mix-down "
                 "knee and so notices a ceiling change, but only in "
-                "src/cpython/synthio.py -- the one site the CPython target "
-                "reads. A disagreement among the other four is invisible to "
+                "src/cpython/audiovoices.py -- the one site the CPython target "
+                "reads. A disagreement among the other five is invisible to "
                 "it, so if you are reading this message, this test is still "
                 "the only reason you know.")
             raise AssertionError("\n".join(lines))
 
+    def test_stock_cpython_capacity(self):
+        capacity, _ = _search("src/cpython/synthio.py", r"^    max_polyphony = (\d+)")
+        self.assertEqual(capacity, 64)
+
     def test_cpython_admission_and_extension_default_agree(self):
         """These two are one number wearing two hats, and they can drift.
 
-        `synthio.py`'s value gates admission AND is passed to
+        `audiovoices.py`'s value gates admission AND is passed to
         `_audiodsp.mixdown_i32` as the limiter's divisor. `_audiodsp.c`'s is the
         default for callers who pass nothing. If they diverge, a caller using
         the default limits to a different voice count than the engine admits.
@@ -242,7 +249,7 @@ class VoiceCeilingConsistency(unittest.TestCase):
         default, _ = _search(SITES[4][1], SITES[4][2])
         self.assertEqual(
             admission, default,
-            "src/cpython/synthio.py:max_polyphony (%d) and "
+            "src/cpython/audiovoices.py:max_polyphony (%d) and "
             "src/cpython/_audiodsp.c's default (%d) must match: the first "
             "feeds mixdown_i32 as the limiter divisor, the second is what a "
             "caller gets who passes nothing."

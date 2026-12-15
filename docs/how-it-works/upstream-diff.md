@@ -58,11 +58,13 @@ The default is 0, which behaves as CircuitPython does.
 
 ### Give a note a steeper filter
 
-`synthio.Note.filter` also takes a tuple or list of up to four `Biquad`s,
-applied one after another. Each stage adds 12 dB per octave, which a noise
-voice often needs. One `Biquad` behaves exactly as it does on CircuitPython.
+`audiovoices.Note.filter` accepts a single `synthio.Biquad`, a tuple or
+list of up to four, or `None`. The stages run in order, with separate
+state for each stage on each note. An empty sequence bypasses the filter.
 
-**On CircuitPython:** pass a single `Biquad`.
+Use `audiovoices.Synthesizer` to play these notes. CircuitPython's own
+`synthio.Note` takes one filter. The MicroPython and CPython ports still
+accept cascades on `synthio.Note` too.
 
 ### Open a file by name
 
@@ -73,18 +75,14 @@ file.
 
 ### Play more notes at once
 
-A `synthio.Synthesizer` here has 64 voices. CircuitPython's own unix build has
-14, and its boards vary. Instruments that press several notes per key (an
-organ that stacks five partials, say) lose chord tones at 14: the fourth key of
-a four-key chord simply doesn't sound. At 64 they're all there.
+`audiovoices.Synthesizer` has 64 slots. When you press a new note with
+every slot held, the synthesizer leaves the held notes playing and adds
+one to `refused`. Releasing notes frees slots and keeps the count.
 
-The mix-down limiter is set for the voice count, so very loud material that
-goes over its knee (about ±28000) is squashed a little harder here, by about a
-third of a decibel at ten full-scale voices. Below the knee, and with fewer
-notes than CircuitPython's limit, the output is the same to the byte.
-
-**On CircuitPython:** a press with no free voice is refused. Keep chords within
-the board's voice count.
+MicroPython and CPython also keep 64 slots on `synthio.Synthesizer`.
+CircuitPython's own unix coverage build has 14, and its boards vary.
+The voice count also sets the limiter's gain above ±28000, so it can
+change the sound of a loud chord even when every note fits.
 
 ### Count bytes in `get_buffer`
 

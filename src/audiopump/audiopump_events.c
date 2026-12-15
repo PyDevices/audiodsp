@@ -111,16 +111,13 @@ static void audiopump_apply_press(audiopump_event_t *e, bool release,
         return;
     }
     if (!release && !mp_obj_is_small_int(e->arg)) {
-        // `synthio_note_start` minus its `synthio_note_recalculate` half.
+        // `audiodsp_note_start` minus its `synthio_note_recalculate` half.
         // The recalculate is the part that reads a namedtuple with
         // mp_obj_get_float, so it ran at schedule time, where raising is
         // free; anything that changes the note's envelope afterwards rebuilds
         // the definition itself (Note.c, set_envelope). What is left is four
         // filter-state memsets.
-        synthio_note_obj_t *note = MP_OBJ_TO_PTR(e->arg);
-        for (size_t i = 0; i < SYNTHIO_NOTE_MAX_FILTER_STAGES; i++) {
-            synthio_biquad_filter_reset(&note->filter_state[i]);
-        }
+        audiodsp_note_reset_filters(MP_OBJ_TO_PTR(e->arg));
     }
     // Pure C over the span arrays; it takes the pump lock itself, which the
     // recursive mutex allows from in here.
@@ -151,7 +148,7 @@ static void audiopump_apply_release_all(audiopump_event_t *e,
         (*refused)++;
         return;
     }
-    common_hal_synthio_synthesizer_release_all(synth);
+    audiodsp_synthesizer_release_all(synth);
 }
 
 static void audiopump_apply_play(audiopump_event_t *e, uint32_t *refused) {
@@ -293,7 +290,8 @@ static void audiopump_events_validate(audiopump_events_obj_t *q, uint32_t op,
         case AUDIOPUMP_OP_PRESS:
         case AUDIOPUMP_OP_RELEASE:
         case AUDIOPUMP_OP_RELEASE_ALL: {
-            if (!mp_obj_is_type(target, &synthio_synthesizer_type)) {
+            if (!mp_obj_is_type(target, &synthio_synthesizer_type) &&
+                !mp_obj_is_type(target, &audiovoices_synthesizer_type)) {
                 mp_raise_TypeError(MP_ERROR_TEXT(
                     "press/release want a Synthesizer"));
             }
@@ -309,7 +307,7 @@ static void audiopump_events_validate(audiopump_events_obj_t *q, uint32_t op,
                     mp_raise_ValueError(MP_ERROR_TEXT(
                         "a MIDI note is 0..127"));
                 }
-            } else if (mp_obj_is_type(arg, &synthio_note_type)) {
+            } else if (synthio_is_note(arg)) {
                 // The half of press() that can raise, done here. After this
                 // the note's envelope definition is current for this
                 // synthesizer's rate, so the apply half is memsets.

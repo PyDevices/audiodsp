@@ -446,6 +446,17 @@ class Module:
                      "    mp_store_global(MP_QSTR__core, mp_import_name(MP_QSTR_audiocore, "
                      "mp_const_none, MP_OBJ_NEW_SMALL_INT(0)));"]
         body += [f"    natmod_publish(&{m}_module);" for m in self.modules]
+        if "audiovoices" in self.modules:
+            # Keep the renderer and both pairs of types in synthio.mpy.
+            # A bundle has one namespace, so expose the extended pair there.
+            if "synthio" in self.modules:
+                lookup = "mp_load_global("
+            else:
+                body += ["    mp_obj_t synthio = mp_import_name(MP_QSTR_synthio, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));",
+                         "    mp_store_global(MP_QSTR__synthio, synthio);"]
+                lookup = "mp_load_attr(synthio, "
+            body += [f"    mp_store_global(MP_QSTR_Note, {lookup}MP_QSTR__voice_note));",
+                     f"    mp_store_global(MP_QSTR_Synthesizer, {lookup}MP_QSTR__voice_synth));"]
         return INIT % {
             "objects": max(1, len(objects)), "object_ids": OBJECT_IDS, "lookups": lookups,
             "externs": "\n".join(f"extern const mp_obj_module_t {m}_module;" for m in self.modules),

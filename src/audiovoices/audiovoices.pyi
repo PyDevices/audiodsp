@@ -4,7 +4,9 @@
 
 """Generate audio from samples, oscillators, resonators and FM voices."""
 
+from array import array
 from types import TracebackType
+import synthio
 from typing import Protocol, Self, Sequence
 
 __version__: str
@@ -28,6 +30,98 @@ or `SamplerVoice.stop`. This is SoundFont's ``sampleModes`` value 1."""
 LOOP_UNTIL_RELEASE: int
 """A loop mode: loop while the key is held, then play on past the loop to the
 end of the buffer. This is SoundFont's ``sampleModes`` value 3."""
+
+_ReadableBuffer = bytes | bytearray | memoryview | array[int]
+_BlockInput = synthio.Math | synthio.LFO | float | None
+_Filter = synthio.Biquad | tuple[synthio.Biquad, ...] | list[synthio.Biquad] | None
+_LFOOrLFOSequence = synthio.LFO | Sequence[synthio.LFO]
+
+class Note:
+    """Play a waveform with an optional per-note filter cascade."""
+
+    def __init__(
+        self,
+        frequency: float,
+        *,
+        panning: _BlockInput = 0,
+        amplitude: _BlockInput = 1,
+        bend: _BlockInput = 0,
+        waveform: _ReadableBuffer | None = None,
+        waveform_loop_start: _BlockInput = 0,
+        waveform_loop_end: _BlockInput = ...,
+        envelope: synthio.Envelope | None = None,
+        filter: _Filter = None,
+        ring_frequency: float = 0,
+        ring_bend: float = 0,
+        ring_waveform: _ReadableBuffer | None = None,
+        ring_waveform_loop_start: _BlockInput = 0,
+        ring_waveform_loop_end: _BlockInput = ...,
+    ) -> None: ...
+    frequency: float
+    filter: _Filter
+    """A single Biquad or up to four in series, with separate state per stage."""
+    panning: _BlockInput
+    amplitude: _BlockInput
+    bend: _BlockInput
+    waveform: _ReadableBuffer | None
+    waveform_loop_start: _BlockInput
+    waveform_loop_end: _BlockInput
+    envelope: synthio.Envelope | None
+    ring_frequency: float
+    ring_bend: float
+    ring_waveform: _ReadableBuffer | None
+    ring_waveform_loop_start: _BlockInput
+    ring_waveform_loop_end: _BlockInput
+
+_NoteSequence = Sequence[int | Note | synthio.Note]
+_NoteOrNoteSequence = int | Note | synthio.Note | _NoteSequence
+
+class Synthesizer:
+    """Play up to 64 notes, including ordinary `synthio.Note` objects."""
+
+    def __init__(
+        self,
+        *,
+        sample_rate: int = 11025,
+        channel_count: int = 1,
+        waveform: _ReadableBuffer | None = None,
+        envelope: synthio.Envelope | None = None,
+    ) -> None: ...
+    sample_rate: int
+    @property
+    def bits_per_sample(self) -> int: ...
+    @property
+    def channel_count(self) -> int: ...
+    envelope: synthio.Envelope | None
+    @property
+    def pressed(self) -> _NoteSequence: ...
+    @property
+    def blocks(self) -> list[_BlockInput]: ...
+    @property
+    def max_polyphony(self) -> int: ...
+    @property
+    def refused(self) -> int:
+        """Count presses dropped while full, including those before release_all()."""
+    def press(self, press: _NoteOrNoteSequence, /) -> None: ...
+    def release(self, release: _NoteOrNoteSequence, /) -> None: ...
+    def change(
+        self,
+        release: _NoteOrNoteSequence = (),
+        press: _NoteOrNoteSequence = (),
+        retrigger: _LFOOrLFOSequence = (),
+    ) -> None: ...
+    def release_then_press(
+        self,
+        release: _NoteOrNoteSequence = (),
+        press: _NoteOrNoteSequence = (),
+        retrigger: _LFOOrLFOSequence = (),
+    ) -> None: ...
+    def release_all_then_press(self, press: _NoteOrNoteSequence, /) -> None: ...
+    def release_all(self) -> None: ...
+    def note_info(self, note: Note | synthio.Note, /) -> tuple[synthio.EnvelopeState | None, float]: ...
+    def deinit(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
 
 class SampleBuffer:
     """Zeroed memory for samples, outside the collected heap.

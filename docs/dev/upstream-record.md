@@ -2878,6 +2878,12 @@ behaviors). MicroPython was already correct.
 
 ## Extension: `Note.filter` accepts a serial Biquad cascade (2026-09-01)
 
+For the same cascade on all three runtimes, use `audiovoices.Note` and
+`audiovoices.Synthesizer`. On CircuitPython the extended note embeds the
+stock note and adds three filter states. Its synthesizer uses the port's
+64-slot renderer and the board's Biquads, block clock and note controls.
+The board's own synthesizer keeps its configured voice count.
+
 Issue #11, a deliberate extension beyond the oracle (like `audiospace.FeedbackDelay`):
 `Note.filter` also accepts a tuple/list of up to four `Biquad`s applied
 in series, each stage with its own state — steeper slopes than one

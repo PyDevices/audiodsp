@@ -149,6 +149,7 @@ MicroPython; this file is the CPython binding over the same C kernel.
 """
 
 import _audiodsp
+import synthio as _synthio
 from audiocore import (
     GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, get_buffer,
 )
@@ -163,6 +164,16 @@ SAMPLER_MAX_VOICES = _audiodsp.SAMPLER_MAX_VOICES
 LOOP_NONE = _audiodsp.SAMPLER_LOOP_NONE
 LOOP_FOREVER = _audiodsp.SAMPLER_LOOP_FOREVER
 LOOP_UNTIL_RELEASE = _audiodsp.SAMPLER_LOOP_UNTIL_RELEASE
+
+
+class Note(_synthio.Note):
+    """Filter one note through a Biquad or a sequence of up to four Biquads."""
+
+
+class Synthesizer(_synthio.Synthesizer):
+    """Play up to 64 notes and count presses refused while all slots are held."""
+
+    max_polyphony = 64
 
 
 class SamplerVoice:
@@ -1123,6 +1134,8 @@ class Synth(_AudioSample):
 
 
 __all__ = (
+    "Note",
+    "Synthesizer",
     "Sampler",
     "SamplerVoice",
     "SampleBuffer",

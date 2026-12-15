@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 #include "cp_compat/argcheck.h"
 #include "cp_compat/audiodsp_build.h"
 #include "cp_compat/enum.h"
@@ -29,6 +30,7 @@
 #include "synthio/LFO.h"
 #include "synthio/Math.h"
 #include "synthio/MidiTrack.h"
+#endif
 #include "synthio/Note.h"
 #include "synthio/Synthesizer.h"
 #include "synthio/__init__.h"
@@ -49,6 +51,7 @@ static const int16_t square_wave[] = {-32768, 32767};
 static const uint16_t notes[] = {8372, 8870, 9397, 9956, 10548, 11175, 11840,
                                  12544, 13290, 14080, 14917, 15804}; // 9th octave
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 static int64_t round_float_to_int64(mp_float_t f) {
     return (int64_t)(f + MICROPY_FLOAT_CONST(0.5));
 }
@@ -68,7 +71,7 @@ mp_float_t common_hal_synthio_voct_to_hz_float(mp_float_t octave) {
 // lock, because both can raise; then the five writes are one act.
 //
 // Reached from three places (the Synthesizer's envelope setter, Note's, and
-// synthio_note_start on the PULL path) -- which is why the mutex is
+// audiodsp_note_start on the PULL path) -- which is why the mutex is
 // recursive: the pump is already holding it when the third one calls.
 void synthio_envelope_definition_set(synthio_envelope_definition_t *envelope, mp_obj_t obj, uint32_t sample_rate) {
     if (obj == mp_const_none) {
@@ -95,12 +98,23 @@ void synthio_envelope_definition_set(synthio_envelope_definition_t *envelope, mp
     audiodsp_pump_lock_release();
 }
 
+#endif
+
+// CircuitPython defines the same five fields in its own envelope type.
+static inline audiodsp_envelope_definition_t envelope_values(const synthio_envelope_definition_t *def) {
+    return (audiodsp_envelope_definition_t) {
+        def->attack_step, def->decay_step, def->release_step, def->attack_level, def->sustain_level
+    };
+}
+
 static void synthio_envelope_state_step(synthio_envelope_state_t *state, synthio_envelope_definition_t *def, size_t n_steps) {
-    audiodsp_envelope_state_step(state, def, n_steps);
+    audiodsp_envelope_definition_t values = envelope_values(def);
+    audiodsp_envelope_state_step(state, &values, n_steps);
 }
 
 static void synthio_envelope_state_init(synthio_envelope_state_t *state, synthio_envelope_definition_t *def) {
-    audiodsp_envelope_state_init(state, def);
+    audiodsp_envelope_definition_t values = envelope_values(def);
+    audiodsp_envelope_state_init(state, &values);
 }
 
 static void synthio_envelope_state_release(synthio_envelope_state_t *state, synthio_envelope_definition_t *def) {
@@ -145,7 +159,7 @@ static bool synth_note_into_buffer(synthio_synth_t *synth, int chan, int32_t *ou
         dds_rate = (sample_rate / 2 + ((uint64_t)(base_freq * waveform_length) << (SYNTHIO_FREQUENCY_SHIFT - 10 + octave))) / sample_rate;
     } else {
         synthio_note_obj_t *note = MP_OBJ_TO_PTR(note_obj);
-        int32_t frequency_scaled = synthio_note_step(note, sample_rate, dur, loudness);
+        int32_t frequency_scaled = audiodsp_note_step(note, sample_rate, dur, loudness);
         if (note->waveform_buf.buf) {
             waveform = note->waveform_buf.buf;
             waveform_length = note->waveform_buf.len;
@@ -249,12 +263,16 @@ void synthio_synth_synthesize(synthio_synth_t *synth, uint8_t **bufptr, uint32_t
                     n_stages = SYNTHIO_NOTE_MAX_FILTER_STAGES;
                 }
                 for (size_t s = 0; s < n_stages; s++) {
+                    // A list can change after the setter validated it.
+                    if (!mp_obj_is_type(stages[s], &synthio_biquad_type_obj)) {
+                        continue;
+                    }
                     common_hal_synthio_biquad_tick(stages[s]);
-                    synthio_biquad_filter_samples(stages[s], &note->filter_state[s], tmp_buffer32, dur);
+                    synthio_biquad_filter_samples(stages[s], note_filter_state(note, s), tmp_buffer32, dur);
                 }
             } else {
                 common_hal_synthio_biquad_tick(filter_obj);
-                synthio_biquad_filter_samples(filter_obj, &note->filter_state[0], tmp_buffer32, dur);
+                synthio_biquad_filter_samples(filter_obj, note_filter_state(note, 0), tmp_buffer32, dur);
             }
         }
 
@@ -438,6 +456,7 @@ bool synthio_span_change_note(synthio_synth_t *synth, mp_obj_t old_note, mp_obj_
     return false;
 }
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 uint64_t synthio_frequency_convert_float_to_scaled(mp_float_t val) {
     return round_float_to_int64(val * (1 << SYNTHIO_FREQUENCY_SHIFT));
 }
@@ -637,6 +656,11 @@ static const mp_rom_map_elem_t synthio_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_MathOperation), MP_ROM_PTR(&synthio_math_operation_type) },
     { MP_ROM_QSTR(MP_QSTR_MidiTrack), MP_ROM_PTR(&synthio_miditrack_type) },
     { MP_ROM_QSTR(MP_QSTR_Note), MP_ROM_PTR(&synthio_note_type) },
+    #ifdef AUDIODSP_NATIVE_MODULE
+    // Both native modules must see the same Note, Biquad and Envelope types.
+    { MP_ROM_QSTR(MP_QSTR__voice_note), MP_ROM_PTR(&audiovoices_note_type) },
+    { MP_ROM_QSTR(MP_QSTR__voice_synth), MP_ROM_PTR(&audiovoices_synthesizer_type) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_EnvelopeState), MP_ROM_PTR(&synthio_note_state_type) },
     { MP_ROM_QSTR(MP_QSTR_LFO), MP_ROM_PTR(&synthio_lfo_type) },
     { MP_ROM_QSTR(MP_QSTR_Synthesizer), MP_ROM_PTR(&synthio_synthesizer_type) },
@@ -656,3 +680,4 @@ const mp_obj_module_t synthio_module = {
 };
 
 MP_REGISTER_MODULE(MP_QSTR_synthio, synthio_module);
+#endif

@@ -44,18 +44,17 @@
 // allocates unconditionally (__init__.c:327-329). An idle channel costs a
 // compare and a continue per block; unused voices are close to free.
 //
-// FIVE copies of this number exist and nothing makes them agree except
-// tests/test_voice_ceiling_consistency.py. The other four:
-// micropython.mk, micropython.cmake, src/cpython/synthio.py, and the
-// default argument in src/cpython/_audiodsp.c. The CPython target does not
+// tests/test_voice_ceiling_consistency.py compares the renderer ceiling
+// here with both build files, CircuitPython's extended renderer, the
+// CPython classes and the default in _audiodsp.c. The CPython target does not
 // read this header -- setup.py builds _audiodsp from src/cpython/ and
 // src/shared/ only -- so THIS value is watched by no parity gate at all.
 // Since 2026-09-06 tests/parity/verify_mixdown_knee.py does cross the
 // mix-down knee and so notices a ceiling change (audiodsp#27), but only in
-// src/cpython/synthio.py, the one copy the CPython target reads. A change
+// src/cpython/audiovoices.py, the one copy the CPython target reads. A change
 // that moves this line and not that one is still invisible to CI.
 //
-// NOT a sixth copy: _audiodsp.c's `0x0fffffff / (32768 * 2 - 28000)` is
+// NOT another copy: _audiodsp.c's `0x0fffffff / (32768 * 2 - 28000)` is
 // SYNTHIO_MIX_DOWN_SCALE(2) mirroring upstream CircuitPython's own
 // two-channel default. A literal 2 that stays 2.
 //
@@ -85,6 +84,9 @@
 
 #pragma once
 
+#ifdef AUDIODSP_CIRCUITPYTHON
+#include "cp_compat/voice_bindings.h"
+#else
 #ifndef CIRCUITPY_SYNTHIO_MAX_CHANNELS
 #define CIRCUITPY_SYNTHIO_MAX_CHANNELS (64)
 #endif
@@ -138,14 +140,17 @@ mp_float_t common_hal_synthio_voct_to_hz_float(mp_float_t note);
 
 #include "audiocore/__init__.h"
 #include "audiocore/block.h"
+#endif
 
 typedef struct {
     uint16_t dur;
     mp_obj_t note_obj[CIRCUITPY_SYNTHIO_MAX_CHANNELS];
 } synthio_midi_span_t;
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 typedef audiodsp_envelope_definition_t synthio_envelope_definition_t;
 typedef audiodsp_envelope_state_t synthio_envelope_state_t;
+#endif
 
 struct synthio_synth {
     audiosample_base_t base;
@@ -174,6 +179,7 @@ struct synthio_synth {
     int16_t active_loudness[CIRCUITPY_SYNTHIO_MAX_CHANNELS][2];
 };
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 typedef struct {
     mp_float_t amplitude, frequency;
 } synthio_lfo_descr_t;
@@ -182,11 +188,11 @@ typedef struct {
     int32_t amplitude_scaled;
     uint32_t offset_scaled, dds, phase;
 } synthio_lfo_state_t;
+#endif
 
 
 void synthio_synth_synthesize(synthio_synth_t *synth, uint8_t **buffer, uint32_t *buffer_length, uint8_t channel);
 void synthio_synth_deinit(synthio_synth_t *synth);
-bool synthio_synth_deinited(synthio_synth_t *synth);
 void synthio_synth_init(synthio_synth_t *synth, uint32_t sample_rate, int channel_count, mp_obj_t waveform_obj, mp_obj_t envelope);
 void synthio_synth_reset_buffer(synthio_synth_t *synth, bool single_channel_output, uint8_t channel);
 void synthio_synth_parse_waveform(mp_buffer_info_t *bufinfo_waveform, mp_obj_t waveform_obj);
@@ -195,6 +201,7 @@ void synthio_synth_parse_envelope(uint16_t *envelope_sustain_index, mp_buffer_in
 
 bool synthio_span_change_note(synthio_synth_t *synth, mp_obj_t old_note, mp_obj_t new_note);
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 void synthio_envelope_step(synthio_envelope_definition_t *definition, synthio_envelope_state_t *state, int n_samples);
 void synthio_envelope_definition_set(synthio_envelope_definition_t *envelope, mp_obj_t obj, uint32_t sample_rate);
 
@@ -206,3 +213,4 @@ void synthio_lfo_set(synthio_lfo_state_t *state, const synthio_lfo_descr_t *desc
 int synthio_lfo_step(synthio_lfo_state_t *state, uint16_t dur);
 int synthio_sweep_step(synthio_lfo_state_t *state, uint16_t dur);
 int synthio_sweep_in_step(synthio_lfo_state_t *state, uint16_t dur);
+#endif

@@ -22,6 +22,7 @@ MPAUDIO_NEEDS_audiomixer := synthio
 MPAUDIO_NEEDS_audiopump := audiomixer synthio
 MPAUDIO_NEEDS_audiograph := audiopump audiomixer synthio
 MPAUDIO_NEEDS_audiotone := synthio
+MPAUDIO_NEEDS_audiovoices := synthio
 MPAUDIO_NEEDS_audiofilters := synthio
 MPAUDIO_NEEDS_audiodelays := audiofilters synthio
 MPAUDIO_NEEDS_audiofreeverb := audiofilters synthio

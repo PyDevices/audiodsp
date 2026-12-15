@@ -18,7 +18,7 @@ classes came from.
 | `audioutility` | Route and combine streams with `Port`, `Splitter`, `MidSide`, `Multiply` and `SubOctave`. Inspect a sample with `get_structure`, rewind with `reset_buffer` and read bytes with `get_buffer` (`GET_BUFFER_DONE`, `GET_BUFFER_MORE_DATA` or `GET_BUFFER_ERROR`) | [reference](analysis-and-utilities.md#audioutility) |
 | `audiotone` | Biquad, all-pass and ladder filters, waveshaping, sample-and-hold and dynamics | [reference](filters-and-effects.md#audiotone) |
 | `audiospace` | Feedback delay, a configurable reverb tank and impulse-response convolution | [reference](filters-and-effects.md#audiospace) |
-| `audiovoices` | Samples, a band-limited oscillator, resonator banks and six-operator FM | [reference](sources-and-synthesis.md#audiovoices) |
+| `audiovoices` | 64-voice synthesis, per-note filters, samples, a band-limited oscillator, resonator banks and six-operator FM | [reference](sources-and-synthesis.md#audiovoices) |
 | `audioanalysis` | Spectrum levels, speech features and voice activity | [reference](analysis-and-utilities.md#audioanalysis) |
 | `audiograph` | A whole patch rendered by one C call per block | [reference](sources-and-synthesis.md#audiograph), [how it works](../how-it-works/audiograph.md) |
 | `picotts` | Text to speech with the SVOX Pico engine and its en-US voice, on CPython | [guide](../guides/speak-text.md) |

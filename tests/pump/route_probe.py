@@ -633,19 +633,25 @@ def refused(fault):
 
     `--fault deaf` asserts the counter stays at zero, which must fail.
     """
-    synth = synthio.Synthesizer(sample_rate=RATE, channel_count=CHANNELS)
+    synth = audiovoices.Synthesizer(sample_rate=RATE, channel_count=CHANNELS)
     ceiling = synth.max_polyphony
     over = 9
     queue = audiopump.Events(capacity=ceiling + over + 4)
     audiopump.events(queue)
-    notes = [synthio.Note(frequency=110.0 + step)
+    notes = [audiovoices.Note(frequency=110.0 + step)
              for step in range(ceiling + over)]
+    notes[0] = synthio.Note(frequency=110.0)
     for index, note in enumerate(notes):
         # All at frame 0 and never released, so the last `over` of them
         # arrive at a synthesizer with every channel held.
         queue.at(0, audiopump.PRESS, synth, note)
     audiopump.pull(synth, 4, status())
     stats = queue.stats()
+    pressed = synth.pressed
+    assert len(pressed) == ceiling and all(n is held for n, held in zip(notes, pressed))
+    queue.at(0, audiopump.RELEASE, synth, notes[1])
+    audiopump.pull(synth, 1, status())
+    assert notes[1] not in synth.pressed and notes[0] in synth.pressed
     audiopump.events(None)
 
     counted = 0 if fault == "deaf" else synth.refused

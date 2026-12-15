@@ -43,6 +43,11 @@ import audiofilters
 import synthio
 from audiodsp_util import float32
 
+try:
+    import audiovoices
+except ImportError:
+    audiovoices = None
+
 
 #: A and Q the shelf/peaking modes need. A is RBJ's amplitude parameter,
 #: 10**(gain_db/40) - so 1.4125 is a +6 dB bell rather than a +1.4 dB one.
@@ -168,37 +173,24 @@ for name, mode in MODES:
                       index, len(data), sum(data), checksum(data))
 
 
-# --- synthio.Note.filter, which this gate has never exercised at all ----------
-# The probe only ever built audiofilters.Filter. `Note.filter` is a different
-# path - it accepts a Biquad or a tuple of up to four, applied per voice inside
-# the synthesizer - and it is audiodsp's own extension over the oracle. It could
-# be reduced to a total no-op and nothing here would notice. The cascade is the
-# part most worth pinning: a dropped fourth stage is exactly the defect a
-# level-based check misses, and the only other coverage
-# (test_cpython_press_semantics.py::FilterCascade) compares 1 stage against 2.
-
+# Exercise the per-note path separately from audiofilters.Filter. Pin each
+# stage count so dropping a stage changes the digest.
 CASCADE_MODES = (synthio.FilterMode.LOW_PASS, synthio.FilterMode.HIGH_PASS,
                  synthio.FilterMode.BAND_PASS, synthio.FilterMode.PEAKING_EQ)
 
-# A cascade -- `Note.filter` taking a tuple -- is this port's extension;
-# CircuitPython 10.3.0 raises "filter must be of type Biquad, not tuple". The
-# single-stage case is common ground and runs everywhere, so the cascade cases
-# announce themselves and stop rather than killing the probe. That keeps this
-# file runnable on all three interpreters, which is what lets verify_dsp
-# compare them (audiodsp#77 -- graded against its own stored digest, this probe
-# could not see the two targets disagreeing with each other).
+# A stock CircuitPython oracle can still run the single-stage case.
 for stages in (1, 2, 3, 4):
-    synth = synthio.Synthesizer(sample_rate=RATE, channel_count=2)
+    if stages > 1 and audiovoices is None:
+        print("note_filter_cascade unsupported", stages)
+        continue
+    voices = synthio if stages == 1 else audiovoices
+    synth = voices.Synthesizer(sample_rate=RATE, channel_count=2)
     stack = tuple(
         synthio.Biquad(CASCADE_MODES[i], CENTER * (i + 1), Q, A=GAIN_A)
         for i in range(stages)
     )
-    try:
-        note = synthio.Note(220.0, amplitude=float32(0.6),
-                            filter=stack[0] if stages == 1 else stack)
-    except TypeError:
-        print("note_filter_cascade unsupported", stages)
-        continue
+    note = voices.Note(220.0, amplitude=float32(0.6),
+                       filter=stack[0] if stages == 1 else stack)
     synth.press(note)
     for index in range(4):
         data = bytes(audiocore.get_buffer(synth)[1])

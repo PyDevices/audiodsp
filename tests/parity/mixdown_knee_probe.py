@@ -17,7 +17,7 @@ polyphonic enough to push the summed signal past the +/-28000 knee, where
 to matter, so its output moves when the ceiling moves.
 
 The ceiling site the CPython target actually reads is
-``src/cpython/synthio.py``'s ``Synthesizer.max_polyphony``, handed to
+``src/cpython/audiovoices.py``'s ``Synthesizer.max_polyphony``, handed to
 ``_audiodsp.mixdown_i32`` as the limiter's divisor. That is the one site
 this probe can observe. The header, ``micropython.mk`` and
 ``micropython.cmake`` copies are read by no CI gate; ``tests/
@@ -27,28 +27,12 @@ MATERIAL
 ========
 
 A full-scale square wave (eight samples at +32767, eight at -32768), K
-identical ``synthio.Note(220, waveform=square)`` objects pressed together
+identical ``audiovoices.Note(220, waveform=square)`` objects pressed together
 on one ``Synthesizer(sample_rate=22050, channel_count=1)``, two blocks
 pulled per K. K=1 stays below the knee; K>=2 crosses it.
 
-Measured 2026-09-06 on all three runtimes -- these are the numbers to
-check by eye if the probe is ever edited:
-
-    K=1   peak 16383, byte sums 68008 / 63296 -- byte-identical on the
-                       CPython target, a locally built bin/micropython and the pinned
-                       CircuitPython oracle. Below the knee, so the ceiling
-                       cannot reach it.
-    K=2   peak 28010 (port, N=64) vs 28046 (oracle, N=14)
-    K=3   peak 28042 vs 28202
-    K=6   peak 28139 vs 28669
-    K=10  peak 28268 vs 29292
-
-The port/oracle divergence above the knee is the ceiling and nothing
-else: SYNTHIO_MIX_DOWN_SCALE is 129 at N=64 and 623 at N=14, and it
-multiplies every sample above the knee. No above-knee material can be
-both above the knee and oracle-identical while those two numbers differ.
-See ``src/synthio/__init__.h``'s ceiling comment and
-``tests/parity/golden/mixdown_knee.json``.
+The default uses the extended pair. Pass ``--stock`` to measure a
+CircuitPython oracle with its own synthio classes.
 
 PRINT FORMAT -- FIXED, because the golden is a function of it
 =============================================================
@@ -67,10 +51,15 @@ Plain Python only: this runs unchanged under CPython,
 a locally built ``bin/micropython`` and ``bin/circuitpython``.
 """
 
+import sys
 from array import array
 
 import audiocore
-import synthio
+
+if "--stock" in sys.argv:
+    import synthio as voices_module
+else:
+    import audiovoices as voices_module
 
 
 KNEE_VOICES = (1, 2, 3, 6, 10)
@@ -112,9 +101,9 @@ waveform = square()
 
 for voices in KNEE_VOICES:
     section = "below_knee" if voices == 1 else "above_knee"
-    synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, channel_count=1)
+    synth = voices_module.Synthesizer(sample_rate=SAMPLE_RATE, channel_count=1)
     notes = tuple(
-        synthio.Note(FREQUENCY, waveform=waveform) for _ in range(voices))
+        voices_module.Note(FREQUENCY, waveform=waveform) for _ in range(voices))
     synth.press(notes)
     for block in range(BLOCKS_PER_VOICE_COUNT):
         data = bytes(audiocore.get_buffer(synth)[1])

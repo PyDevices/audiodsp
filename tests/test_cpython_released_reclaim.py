@@ -25,6 +25,7 @@ Verified against the parent workspace's built ``circuitpython`` and
 import unittest
 
 import audiocore
+import audiovoices
 import synthio
 
 SAMPLE_RATE = 48000
@@ -34,8 +35,10 @@ ENVELOPE = synthio.Envelope(attack_time=0.001, decay_time=0.3,
 
 
 class ReleasedChannelReclaim(unittest.TestCase):
+    synth_type = synthio.Synthesizer
+
     def _fill(self, release_them):
-        synth = synthio.Synthesizer(sample_rate=SAMPLE_RATE, channel_count=1)
+        synth = self.synth_type(sample_rate=SAMPLE_RATE, channel_count=1)
         cap = synth.max_polyphony
         held = [synthio.Note(220.0 + 11 * i, envelope=ENVELOPE, amplitude=0.2)
                 for i in range(cap)]
@@ -87,6 +90,10 @@ class ReleasedChannelReclaim(unittest.TestCase):
                           "is being lost each time" % i)
             synth.release(fresh)
             audiocore.get_buffer(synth)
+
+
+class ExtendedReleasedChannelReclaim(ReleasedChannelReclaim):
+    synth_type = audiovoices.Synthesizer
 
 
 if __name__ == "__main__":

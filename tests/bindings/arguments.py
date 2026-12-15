@@ -140,14 +140,11 @@ with audiomp3.MP3Decoder(mp3) as decoder:
 if sys.implementation.name == "micropython":
     import audiospace
     import audioutility
-    import audiovoices
     from audiopump import Ring
 
     pending = {
         "audioutility.Mixer": audiomixer.Mixer,
         "audiospace.Flanger": audiodelays.Flanger,
-        "audiovoices.Note": synthio.Note,
-        "audiovoices.Synthesizer": synthio.Synthesizer,
     }
 
     def extension(module, name):
@@ -162,15 +159,6 @@ if sys.implementation.name == "micropython":
     mixer.level_ramp = 8
     flanger.mix_ramp = 16
     assert mixer.level_ramp == 8 and flanger.mix_ramp == 16
-
-    voice = extension(audiovoices, "Note")(440, filter=filters)
-    assert voice.filter is filters
-    poly = extension(audiovoices, "Synthesizer")()
-    poly.press(voice)
-    poly.press(range(36, 99))
-    assert voice in poly.pressed and len(poly.pressed) == 64 and poly.refused == 0
-    poly.press(99)
-    assert 99 not in poly.pressed and len(poly.pressed) == 64 and poly.refused == 1
 
     assert (audioutility.GET_BUFFER_DONE, audioutility.GET_BUFFER_MORE_DATA,
             audioutility.GET_BUFFER_ERROR) == (0, 1, 2)
@@ -212,3 +200,35 @@ if sys.implementation.name == "micropython":
     assert ring.write(block[written:]) == 8
     rest = b"".join(bytes(audioutility.get_buffer(ring)[1]) for _ in range(2))
     assert bytes(first) + rest == bytes(data)
+
+# The unmodified CircuitPython oracle has no audiovoices module.
+try:
+    import audiovoices
+except ImportError:
+    assert sys.implementation.name == "circuitpython"
+else:
+    assert audiovoices.Note is not synthio.Note
+    assert audiovoices.Synthesizer is not synthio.Synthesizer
+    for chain in ((), [], filters[:1], filters, list(filters)):
+        voice = audiovoices.Note(440, filter=chain)
+        assert voice.filter is chain
+        voice.filter = None
+        voice.filter = chain
+        assert voice.filter is chain
+    assert result(setattr, voice, "filter", filters + filters) == "ValueError"
+    assert result(setattr, voice, "filter", [None]) == "TypeError"
+    poly = audiovoices.Synthesizer()
+    assert poly.max_polyphony == 64
+    poly.press((voice, note))
+    assert poly.pressed[0] is voice and poly.pressed[1] is note
+    poly.press(range(36, 98))
+    assert len(poly.pressed) == 64 and poly.refused == 0
+    poly.press(98)
+    assert 98 not in poly.pressed and len(poly.pressed) == 64 and poly.refused == 1
+    poly.release((voice, note))
+    assert voice not in poly.pressed and note not in poly.pressed
+    poly.release_all()
+    assert not poly.pressed and poly.refused == 1
+
+if sys.implementation.name == "circuitpython":
+    assert result(construct, filters) == result(assign, filters) == "TypeError"

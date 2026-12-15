@@ -31,6 +31,12 @@ Generated from [`synthio.pyi`](https://github.com/PyDevices/audiodsp/blob/main/s
 
 ## `audiovoices`
 
+Use `audiovoices.Synthesizer` with `audiovoices.Note` for up to four
+`synthio.Biquad` stages per note. The synthesizer also accepts
+`synthio.Note` and MIDI note numbers. If you install separate native
+`.mpy` files, include `synthio.mpy` and `audiocore.mpy` alongside
+`audiovoices.mpy`.
+
 Generated from [`audiovoices.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiovoices/audiovoices.pyi); the file reads on its own.
 
 ```{eval-rst}
