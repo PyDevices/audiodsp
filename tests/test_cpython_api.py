@@ -4,6 +4,9 @@
 
 from array import array
 import gc
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 import weakref
 
@@ -175,6 +178,11 @@ class AudiodspApiTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertEqual(view.format, "B")
         self.assertEqual(len(view), 512)
+
+    def test_filter_arguments(self):
+        probe = Path(__file__).parent / "bindings" / "filter_contracts.py"
+        output = subprocess.check_output([sys.executable, str(probe)], text=True, timeout=15)
+        self.assertEqual(output, probe.with_suffix(".py.exp").read_text())
 
     def test_all_effect_types_construct(self):
         types = (

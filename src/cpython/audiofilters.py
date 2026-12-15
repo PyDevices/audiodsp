@@ -144,20 +144,42 @@ class _Effect(_AudioSample):
         return bytes(size)
 
 
+def _filter_items(value):
+    from synthio import Biquad
+    if value is None:
+        return ()
+    if type(value) is Biquad:
+        return (value,)
+    if type(value) is not tuple:
+        raise TypeError("filter must be of type Biquad or tuple, not %s"
+                        % type(value).__name__)
+    for item in value:
+        if type(item) is not Biquad:
+            raise TypeError("object in filter must be of type Biquad, not %s"
+                            % type(item).__name__)
+    return value
+
+
 class Filter(_Effect):
     # The C implementation filters each at-most-256-frame source segment
     # before requesting the next one.  This ordering matters when both the
     # source and filter parameters are driven by synthio blocks.
     def __init__(self, *, filter=None, mix=1, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
-        self.filter, self.mix = filter, mix
+        self.mix = mix
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
-        if filter is None:
-            self._filters = ()
-        elif isinstance(filter, (tuple, list)):
-            self._filters = tuple(filter)
-        else:
-            self._filters = (filter,)
+        self._filters = _filter_items(filter)
+        self._filter = filter
         self._filter_states = tuple(_audiodsp.BiquadState() for _ in self._filters)
+
+    @property
+    def filter(self):
+        return self._filter
+
+    @filter.setter
+    def filter(self, value):
+        # The wheel keeps rendering the chain it built at construction.
+        _filter_items(value)
+        self._filter = value
 
     def _reset_state(self):
         for state in self._filter_states:
@@ -429,22 +451,7 @@ def _cp_biquad_sample(coeffs, state, word):
 
 class _FilterChain:
     def __init__(self, filter_in, channel_count):
-        from synthio import Biquad
-        if filter_in is None:
-            items = ()
-        elif isinstance(filter_in, (tuple, list)):
-            items = tuple(filter_in)
-            for item in items:
-                if not isinstance(item, Biquad):
-                    raise TypeError(
-                        "object in filter must be of type Biquad, not %s"
-                        % type(item).__name__)
-        else:
-            if not isinstance(filter_in, Biquad):
-                raise TypeError(
-                    "filter must be of type Biquad or tuple, not %s"
-                    % type(filter_in).__name__)
-            items = (filter_in,)
+        items = _filter_items(filter_in)
         self.obj = filter_in
         self.objs = items
         self.channel_count = channel_count

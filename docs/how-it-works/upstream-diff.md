@@ -68,9 +68,12 @@ Reading `filter` gives you the original object. If you edit a list, assign
 it again to change the cascade. You can still adjust each Biquad as the
 note plays.
 
-Use `audiovoices.Synthesizer` to play these notes. CircuitPython's own
-`synthio.Note` takes one filter. The MicroPython and CPython ports still
-accept cascades on `synthio.Note` too.
+Use `audiovoices.Synthesizer` to play these notes. On all three runtimes,
+`synthio.Note` takes one `synthio.Biquad` or `None`.
+
+For a chain in `audiofilters.Filter`, `audiodelays.Echo` or either filter
+on `audiofreeverb.Freeverb`, pass a tuple of Biquads. If you built the
+chain as a list, use `tuple(sections)` to keep the same Biquad objects.
 
 ### Open a file by name
 

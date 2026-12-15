@@ -44,10 +44,9 @@ mp_obj_t common_hal_synthio_note_get_filter_obj(synthio_note_obj_t *self) {
 
 static void note_set_filter(synthio_note_obj_t *self, mp_obj_t filter_in) {
     mp_obj_t render_filter = filter_in;
-    // audiodsp extension (#11): also accept a tuple/list of Biquads - a
-    // serial cascade of up to SYNTHIO_NOTE_MAX_FILTER_STAGES stages.
     if (filter_in != mp_const_none && !mp_obj_is_type(filter_in, &synthio_biquad_type_obj)) {
-        if (mp_obj_is_type(filter_in, &mp_type_tuple) || mp_obj_is_type(filter_in, &mp_type_list)) {
+        if (self->base.type == &audiovoices_note_type &&
+            (mp_obj_is_type(filter_in, &mp_type_tuple) || mp_obj_is_type(filter_in, &mp_type_list))) {
             size_t len;
             mp_obj_t *items;
             mp_obj_get_array(filter_in, &len, &items);

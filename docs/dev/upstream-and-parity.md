@@ -369,7 +369,7 @@ reason, and a resync should not take them.
   `WaveFile` opens a path as well as a file.
 - **synthio**: 64 voices where CircuitPython builds 14
   ([why](upstream-record.md#the-voice-ceiling-is-64-where-circuitpython-builds-14-2026-09-03-recorded-2026-09-06)).
-  `Note.filter` takes a tuple of `Biquad`s as a serial cascade
+  For a serial cascade of Biquads, use `audiovoices.Note.filter`
   ([extension](upstream-record.md#extension-notefilter-accepts-a-serial-biquad-cascade-2026-09-01)).
   `from_file` opens a path as well as a file. `lfo_tick()` is always built.
 - **audiomixer**: a reset keeps every voice playing where it was instead of

@@ -1,10 +1,7 @@
 // Ported from CircuitPython's shared-module/audiofilters/__init__.c
 // (upstream repo: https://github.com/adafruit/circuitpython, MIT).
-// The assign path keeps Filter.c's iterable-to-tuple conversion (upstream
-// only accepts a tuple). process is the per-stage loop over
-// synthio_biquad_filter_sample; states are sized objs_len * channel_count
-// and indexed [stage * channel_count + channel]. An empty chain returns
-// the word unchanged.
+// Each stage has one state per channel, indexed by
+// stage * channel_count + channel. An empty chain returns the word unchanged.
 //
 // SPDX-FileCopyrightText: Copyright (c) 2024 Cooper Dalrymple
 // SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices
@@ -25,9 +22,7 @@ void audiofilters_assign_filter_chain(audiofilters_filter_chain_t *self, mp_obj_
     if (filter_in == mp_const_none) {
         n_items = 0;
         items = NULL;
-    } else if (MP_OBJ_TYPE_HAS_SLOT(mp_obj_get_type(filter_in), iter)) {
-        filter_in = MP_OBJ_TYPE_GET_SLOT(&mp_type_tuple, make_new)(
-            &mp_type_tuple, 1, 0, &filter_in);
+    } else if (mp_obj_is_type(filter_in, &mp_type_tuple)) {
         mp_obj_tuple_get(filter_in, &n_items, &items);
         for (size_t i = 0; i < n_items; i++) {
             if (mp_proto_get_exact(MP_QSTR_synthio_biquad, items[i]) == NULL) {
@@ -44,7 +39,7 @@ void audiofilters_assign_filter_chain(audiofilters_filter_chain_t *self, mp_obj_
         if (mp_proto_get_exact(MP_QSTR_synthio_biquad, filter_in) == NULL) {
             mp_raise_TypeError_varg(
                 MP_ERROR_TEXT("%q must be of type %q or %q, not %q"),
-                MP_QSTR_filter, MP_QSTR_Biquad, MP_QSTR_iterable, mp_obj_get_type(filter_in)->name);
+                MP_QSTR_filter, MP_QSTR_Biquad, MP_QSTR_tuple, mp_obj_get_type(filter_in)->name);
         }
         items = &self->obj;
     }

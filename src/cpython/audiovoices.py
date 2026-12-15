@@ -169,6 +169,8 @@ LOOP_UNTIL_RELEASE = _audiodsp.SAMPLER_LOOP_UNTIL_RELEASE
 class Note(_synthio.Note):
     """Filter one note through a Biquad or a sequence of up to four Biquads."""
 
+    _allow_filter_cascade = True
+
 
 class Synthesizer(_synthio.Synthesizer):
     """Play up to 64 notes and count presses refused while all slots are held."""
