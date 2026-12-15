@@ -28,6 +28,10 @@ class Rules(unittest.TestCase):
     def test_examples_are_only_linted(self):
         self.assertEqual(self.jobs("examples/audiodsp_simpletest.py"), {"lint"})
 
+    def test_binding_cases_and_their_runner_reach_the_unix_build(self):
+        for path in ("tests/bindings/classes.py", "tests/bindings/classes.py.exp", "tests/run_bindings.py"):
+            self.assertEqual(self.jobs(path), {"lint", "build"}, path)
+
     def test_a_pump_probe_skips_the_wheel_jobs(self):
         self.assertEqual(self.jobs("tests/pump/pump_probe.py"), {"lint", "unit", "build"})
 

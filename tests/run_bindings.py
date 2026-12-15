@@ -1,0 +1,162 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
+
+"""Run the binding tests with MicroPython's own unix test runner.
+
+    python3 tests/run_bindings.py ../micropython ../circuitpython
+
+Use MicroPython v1.29.0 built as in clean-build.yml and CircuitPython
+11.0.0-beta.0 for its tests only. Add --raw to see the unmodified upstream
+results, including the two audiotap tests for a module audiodsp doesn't ship.
+
+On the double-precision unix port 30 pass unchanged. They are synth_block_*,
+synthlfo*, synthmath, synthio_* except synthio_biquad, wavefile_8bit_padding,
+audiofilter_distortion_soft_clip and audiofilter_filter_reset_buffer.
+The helper changes also bring audiofilter_filter, audiofilter_filter_biquads,
+audiofilter_filter_stereo, miditrack and issue9705 into agreement.
+"""
+
+import argparse
+import difflib
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+LOCAL = Path(__file__).resolve().parent / "bindings"
+
+# Keep comparing against the original .exp files. For each known difference
+# check the exact output too, so another error in the same test fails CI.
+KNOWN = {
+    # Echo has 8 fractional rate bits and lacks the 524288-frame limit.
+    "audiodelays_echo_rate": "0efab54cf0c34198e553b0a1c1c1c8790274f1705170963e3ec899f6aee34fd3",
+    # The mixer's initial level waits for a zero crossing, including when
+    # the stereo filter starts playing noise through it.
+    "audiomixer_voice_start_level": "5359bbc9b0d096dd8c8bf9c63466b39df036d79de03d9717f493b0e603c87824",
+    "audiofilter_filter_stereo_biquads": "c4d794155a051fb698b6753f8b8e314db0c6c31f82ca985cdc12fd0b268d56af",
+    # Note scales the attenuated side from 32767 instead of 32768. Even a
+    # centred mono note loses one count on some samples, affecting RMS too.
+    "synth_note_amplitude": "20b6cb8b0490da1cd75691aa284a561a311bab4a28f50ed89b2f070874986e6a",
+    "synth_note_bend": "ac23943a097c93e0f7205757f6a59841e8c64c5a2a770571f269eb97c9d11644",
+    "synth_note_envelope": "3e7e9e147a6cff3f4375a7647649c23a7f57f3f2db72c19770f3ff2cffd8fcb8",
+    "synth_note_panning": "746fd14ea14176769d3fbfc75a1f430b61f00c3a083733feb40a562819def50c",
+    "synth_note_ring": "daffbf0dc8f9cbd9b0e9e651db58d59ca08859d6d49b4e80b36babe6ff6e6fbc",
+    "synthio_biquad": "c0584a6efcb35dc68c0dd5fb15a0b25a9f56a2ae2ac4fcc7caa3c636d021277b",
+    # The limiter above 28000 depends on the voice count (64 versus 14).
+    # The Note case also has the one-count difference above.
+    "synthesizer": "93db45185dce110d25b253178751c584f220ddca090329140a2c602b62d690f9",
+    "synthesizer_note": "085bc96439ebd7b2ad0abe6c9feadd7968be731a10d52b02c8e6869fe053b269",
+}
+
+
+def prepare(upstream: Path, dest: Path, cases: list[Path]) -> list[Path]:
+    """Adapt copies of the helpers and five readers of signed 16-bit samples."""
+    # issue9705 opens its MP3 relative to the test script.
+    (dest.parent / "circuitpython-manual").symlink_to(upstream / "circuitpython-manual")
+    dest.mkdir()
+    for name in ("audiofilterhelper.py", "synthnotehelper.py"):
+        # The standalone build has no ulab. Keep the same scaling and RMS
+        # stride, including the helper's every-other-sample mono measurement.
+        code = (upstream / "testlib" / name).read_text()
+        code = code.replace("from ulab import numpy as np", "from math import sqrt")
+        code = code.replace("np.int16", '"h"')
+        for dtype, divisor in (('"h"', "32768.0"), ("dtype", "divisor")):
+            code = code.replace(
+                f"np.frombuffer(get_buffer(synth)[1], dtype={dtype}) / {divisor}",
+                f"[x / {divisor} for x in array.array({dtype}, bytes(get_buffer(synth)[1]))]",
+            )
+        code = code.replace("np.sqrt(np.mean(seq**2))", "sqrt(sum(x*x for x in seq) / len(seq))")
+        code = code.replace("samples[i::2]", "[samples[j] for j in range(i, len(samples), 2)]")
+        (dest / name).write_text(code)
+
+    prepared = []
+    for case in cases:
+        if case.stem.startswith("audiotap_"):
+            continue
+        code = case.read_text()
+        if case.stem in ("audiomixer_voice_start_level", "issue9705", "miditrack",
+                         "synthesizer", "synthesizer_note"):
+            # get_buffer returns bytes here. These tests index individual
+            # samples. synthesizer.py also has an unused ulab import.
+            code = code.replace("import ulab.numpy as np", "")
+            code = code.replace("audiocore.get_buffer(", "get_buffer(")
+            code = """import array, audiocore
+def signed_buffer(node):
+    status, buf = audiocore.get_buffer(node)
+    return status, array.array("h", bytes(buf))
+""" + code.replace("get_buffer(", "signed_buffer(")
+        target = dest / case.name
+        target.write_text(code)
+        shutil.copyfile(str(case) + ".exp", str(target) + ".exp")
+        prepared.append(target)
+    return prepared
+
+
+def check_results(cases: list[Path], results: Path) -> int:
+    """Reject new failures, skips, changed output and unexpected passes."""
+    records = json.loads((results / "_results.json").read_text())["results"]
+    expected = {p.stem: "pass" for p in cases}
+    expected.update(dict.fromkeys(KNOWN, "fail"))
+    actual = {Path(path).stem: status for path, status, _ in records}
+    errors = 0
+    for name in sorted(actual.keys() | expected.keys()):
+        if actual.get(name) != expected.get(name):
+            print(f"{name} expected {expected.get(name)}, got {actual.get(name)}")
+        elif name in KNOWN:
+            output, = results.glob(f"*_{name}.py.out")
+            if hashlib.sha256(output.read_bytes()).hexdigest() == KNOWN[name]:
+                continue
+            print(f"{name} differs from the known output")
+        else:
+            continue
+        if actual.get(name) == "fail":
+            output, = results.glob(f"*_{name}.py.out")
+            exp = next((p.with_name(p.name + ".exp") for p in cases if p.stem == name), None)
+            got = output.read_text(errors="replace").splitlines()
+            want = exp.read_text(errors="replace").splitlines() if exp and exp.exists() else []
+            diff = difflib.unified_diff(want, got, "expected", "got", n=1, lineterm="")
+            print("\n".join(list(diff)[:24]))
+        errors += 1
+    if errors:
+        return 1
+    print(f"{len(cases) - len(KNOWN)} exact matches, {len(KNOWN)} known differences unchanged")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("micropython", type=Path)
+    parser.add_argument("circuitpython", type=Path)
+    parser.add_argument("--raw", action="store_true")
+    args = parser.parse_args()
+    upstream = args.circuitpython.resolve() / "tests"
+    cases = sorted(p for p in (upstream / "circuitpython").glob("*.py")
+                   if p.stem.startswith(("audio", "synth", "miditrack", "wavefile", "issue9705")))
+    if len(cases) != 48:
+        sys.exit(f"Expected 48 audio tests from CircuitPython 11.0.0-beta.0, found {len(cases)}")
+    with tempfile.TemporaryDirectory() as tmp:
+        results = Path(tmp) / "results"
+        if not args.raw:
+            cases = prepare(upstream, Path(tmp) / "circuitpython", cases)
+            cases.extend(sorted(LOCAL.glob("*.py")))
+        for case in cases:
+            if not Path(str(case) + ".exp").is_file():
+                sys.exit(f"Missing {case}.exp")
+        run = subprocess.run(
+            [sys.executable, args.micropython / "tests/run-tests.py", "--keep-path",
+             "-j2", "-r", results, *cases],
+            env=dict(os.environ, MICROPYPATH=str(upstream / "testlib")), timeout=60,
+        )
+        if args.raw or run.returncode not in (0, 1):
+            return run.returncode
+
+        return check_results(cases, results)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

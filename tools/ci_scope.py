@@ -78,8 +78,10 @@ RULES = (
     ("tools/design_*.py", ("lint",)),
     ("tools/graph_vs_rack.py", ("lint",)),
     ("tools/prefetch_android_python.py", ("lint", "unit")),
-    # Probes, pump gates and CircuitPython's mixer check run on an interpreter
-    # build and, for the first two, on CPython; none of them goes into a wheel.
+    # Binding tests and CircuitPython's mixer check use the unix build.
+    # Pump and parity probes also run on CPython. None goes into a wheel.
+    ("tests/bindings/**", ("lint", "build")),
+    ("tests/run_bindings.py", ("lint", "build")),
     ("tests/circuitpython/**", ("lint", "build")),
     ("tests/pump/**", ("lint", "unit", "build")),
     ("tests/parity/**", ("lint", "unit", "build")),
