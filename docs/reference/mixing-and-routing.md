@@ -22,4 +22,6 @@ Generated from [`audiomixer.pyi`](https://github.com/PyDevices/audiodsp/blob/mai
 .. autoclass:: audiomixer._MixerVoice
 ```
 
-See the [`audioutility` reference](analysis-and-utilities.md#audioutility) for routing and arithmetic.
+For a crossfade, use [`audioutility.Mixer`](analysis-and-utilities.md#audioutility).
+It takes the same arguments as `audiomixer.Mixer`. Set `level_ramp` to the
+number of frames each voice takes to reach a new level or pan position.

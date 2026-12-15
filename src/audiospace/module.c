@@ -5,6 +5,7 @@
 #include "py/obj.h"
 
 #include "audioconvolve/Convolver.h"
+#include "audiodelays/Flanger.h"
 #include "audioecho/FeedbackDelay.h"
 #include "audioverb/Tank.h"
 #include "cp_compat/audiodsp_build.h"
@@ -13,6 +14,7 @@ static const mp_rom_map_elem_t audiospace_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_audiospace) },
     AUDIODSP_BUILD_GLOBALS,
 
+    { MP_ROM_QSTR(MP_QSTR_Flanger), MP_ROM_PTR(&audiospace_flanger_type) },
     { MP_ROM_QSTR(MP_QSTR_FeedbackDelay),
       MP_ROM_PTR(&audioecho_feedback_delay_type) },
 

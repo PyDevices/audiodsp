@@ -135,27 +135,16 @@ with audiomp3.MP3Decoder(mp3) as decoder:
     print("MP3Decoder.open", decoder.open(mp3), decoder.file is not original)
     print("MP3Decoder.open.filepath", result(decoder.open, filepath=mp3))
 
-# The standalone port also supplies extensions. Keep testing each one
-# while it moves, and fail if a new export still has a fallback listed.
 if sys.implementation.name == "micropython":
     import audiospace
     import audioutility
     from audiopump import Ring
 
-    pending = {
-        "audioutility.Mixer": audiomixer.Mixer,
-        "audiospace.Flanger": audiodelays.Flanger,
-    }
-
-    def extension(module, name):
-        key = module.__name__ + "." + name
-        if key in pending:
-            assert not hasattr(module, name), key
-            return pending[key]
-        return getattr(module, name)
-
-    mixer = extension(audioutility, "Mixer")()
-    flanger = extension(audiospace, "Flanger")()
+    mixer = audioutility.Mixer()
+    flanger = audiospace.Flanger()
+    assert type(mixer) is audioutility.Mixer and type(mixer) is not audiomixer.Mixer
+    assert type(flanger) is audiospace.Flanger and type(flanger) is not audiodelays.Flanger
+    assert type(mixer.voice[0]) is type(audiomixer.Mixer().voice[0])
     mixer.level_ramp = 8
     flanger.mix_ramp = 16
     assert mixer.level_ramp == 8 and flanger.mix_ramp == 16

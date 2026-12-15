@@ -196,22 +196,11 @@ PROBES = (
                        "docs/dev/upstream-record.md, \"Resetting a Mixer silenced "
                        "it\""},
      None),
-    # A level move walks with Mixer.level_ramp set: the native mixer and the
-    # twin walk the same steps. CircuitPython's Mixer has no level_ramp.
-    ("mixer_level_ramp_probe.py", "audiomixer",
-     {"circuitpython": "Mixer.level_ramp is this port's, not "
-                       "CircuitPython's - docs/dev/upstream-record.md, "
-                       "\"A level ramp on Mixer voices\""},
-     None),
+    ("mixer_level_ramp_probe.py", "audioutility", {}, None),
     # A node's mix, post gain or makeup walks a move over 20 ms, and a Port
     # switches after the frames it is told to.
     ("node_level_ramp_probe.py", "audiotone", {}, None),
-    # The Flanger's `mix` walk over `mix_ramp` frames, a probe of its own
-    # because CircuitPython's Flanger has no `mix_ramp` to set.
-    ("flanger_level_ramp_probe.py", "audiodelays",
-     {"circuitpython": "Flanger.mix_ramp is this port's, not "
-                       "CircuitPython's - docs/dev/upstream-record.md"},
-     None),
+    ("flanger_level_ramp_probe.py", "audiospace", {}, None),
     ("tank_probe.py", "audiospace", {}, None),
     # The node's own state: Tone out and back through 0 (#168) and the
     # network re-cut in place on a playing node (#169). Its own file, so the

@@ -217,6 +217,7 @@ import _audiodsp
 from audiocore import (
     GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, get_buffer,
 )
+from audiodelays import Flanger as _Flanger
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__
@@ -793,7 +794,12 @@ class Convolver(_AudioSample):
         return GET_BUFFER_MORE_DATA, self._publish(output)
 
 
+class Flanger(_Flanger):
+    """Sweep a delay with a frame count for changes to the wet/dry mix."""
+
+
 __all__ = (
+    "Flanger",
     "FeedbackDelay",
     "Tank",
     "Convolver",

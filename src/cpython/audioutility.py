@@ -72,6 +72,7 @@ from audiocore import (
     _AudioSample, _borrow, _sample_method, get_buffer as _get_buffer,
     get_structure as _get_structure, raise_deinited_error,
 )
+from audiomixer import Mixer as _Mixer
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__
@@ -732,6 +733,10 @@ class SubOctave(_AudioSample):
         return GET_BUFFER_MORE_DATA, self._publish(output)
 
 
+class Mixer(_Mixer):
+    """Mix voices with a frame count for level and pan changes."""
+
+
 __all__ = (
     "GET_BUFFER_DONE",
     "GET_BUFFER_MORE_DATA",
@@ -739,6 +744,7 @@ __all__ = (
     "get_buffer",
     "reset_buffer",
     "get_structure",
+    "Mixer",
     "MidSide",
     "Port",
     "Splitter",

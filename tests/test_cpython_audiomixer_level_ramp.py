@@ -25,9 +25,8 @@ CPython twin mirrors it.
 | the crossfade that clicks without it | a sine voice going 1.0 to 0.0 while a voice that never crosses zero goes 0.0 to 1.0: the largest step within the move is under 1.5 times the tone's own at `level_ramp` 960, and over it at 0 |
 | out of range is refused | -1 and 2**24 + 1 raise ValueError |
 
-`tests/parity/mixer_level_ramp_probe.py` holds MicroPython's native mixer to
-the same bytes. `verify_dsp.py` runs it there and here, and not on
-CircuitPython, whose Mixer has no `level_ramp`.
+`tests/parity/mixer_level_ramp_probe.py` compares `audioutility.Mixer` on all
+three runtimes.
 """
 
 import array
@@ -36,14 +35,15 @@ import unittest
 
 import audiocore
 import audiomixer
+import audioutility
 
 RATE = 48000
 RAMP = 960
 DC = 16384
 
 
-def _mixer(channels=2, voices=1, buffer_frames=256):
-    return audiomixer.Mixer(
+def _mixer(channels=2, voices=1, buffer_frames=256, mixer_type=audioutility.Mixer):
+    return mixer_type(
         voice_count=voices, sample_rate=RATE, channel_count=channels,
         bits_per_sample=16, samples_signed=True,
         buffer_size=buffer_frames * channels * 2 * 2)
@@ -89,11 +89,13 @@ def _dc_move(ramp, channels=2, buffer_frames=256, to=0.25, pan=None):
 class LevelRamp(unittest.TestCase):
 
     def test_default_is_circuitpythons(self):
+        self.assertIsNot(audioutility.Mixer, audiomixer.Mixer)
         self.assertEqual(_mixer().level_ramp, 0)
         renders = []
-        for touch in (False, True):
-            mixer = _mixer()
-            if touch:
+        for mixer_type in (audiomixer.Mixer, audioutility.Mixer):
+            mixer = _mixer(mixer_type=mixer_type)
+            self.assertIs(type(mixer), mixer_type)
+            if mixer_type is audioutility.Mixer:
                 mixer.level_ramp = 0
             mixer.play(_source(_stereo(_sine(4800)), 2), loop=True)
             first = _pull(mixer, 512, 2)

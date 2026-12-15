@@ -4,7 +4,7 @@
 // (this port doesn't keep CP's shared-bindings/shared-module split).
 //
 // Deviation from upstream: level/panning are unconditionally
-// synthio_block_slot_t (this port always has synthio) -- see MixerVoice.h.
+// synthio_block_slot_t. See MixerVoice.h.
 // The dropped upstream shared-module include of
 // shared-module/audiocore/RawSample.h was dead (nothing in this file
 // references a RawSample symbol), same as audiocore/__init__.c's dropped
@@ -19,10 +19,12 @@
 
 #include "audiomixer/Mixer.h"
 #include "audiomixer/MixerVoice.h"
-#include "cp_compat/objproperty.h"
 
 #include "py/runtime.h"
-#include "shared/audiodsp_pump_lock.h"
+
+static void common_hal_audiomixer_mixervoice_construct(audiomixer_mixervoice_obj_t *self);
+static void common_hal_audiomixer_mixervoice_set_level(audiomixer_mixervoice_obj_t *self, mp_obj_t arg);
+static void common_hal_audiomixer_mixervoice_set_panning(audiomixer_mixervoice_obj_t *self, mp_obj_t arg);
 
 static mp_obj_t audiomixer_mixervoice_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *all_args) {
     mp_arg_check_num(n_args, n_kw, 0, 0, false);
@@ -33,7 +35,7 @@ static mp_obj_t audiomixer_mixervoice_make_new(const mp_obj_type_t *type, size_t
     return MP_OBJ_FROM_PTR(self);
 }
 
-void common_hal_audiomixer_mixervoice_construct(audiomixer_mixervoice_obj_t *self) {
+static void common_hal_audiomixer_mixervoice_construct(audiomixer_mixervoice_obj_t *self) {
     // Every field, not just three: mp_obj_malloc zeroes a new object only
     // where a port keeps MICROPY_GC_CONSERVATIVE_CLEAR on (the default), and
     // a voice that started with a garbage `buffer_length` or active level
@@ -56,27 +58,27 @@ void common_hal_audiomixer_mixervoice_set_parent(audiomixer_mixervoice_obj_t *se
     self->parent = parent;
 }
 
-mp_obj_t common_hal_audiomixer_mixervoice_get_level(audiomixer_mixervoice_obj_t *self) {
+static mp_obj_t common_hal_audiomixer_mixervoice_get_level(audiomixer_mixervoice_obj_t *self) {
     return self->level.obj;
 }
 
-void common_hal_audiomixer_mixervoice_set_level(audiomixer_mixervoice_obj_t *self, mp_obj_t arg) {
+static void common_hal_audiomixer_mixervoice_set_level(audiomixer_mixervoice_obj_t *self, mp_obj_t arg) {
     synthio_block_assign_slot(arg, &self->level, MP_QSTR_level);
 }
 
-mp_obj_t common_hal_audiomixer_mixervoice_get_panning(audiomixer_mixervoice_obj_t *self) {
+static mp_obj_t common_hal_audiomixer_mixervoice_get_panning(audiomixer_mixervoice_obj_t *self) {
     return self->panning.obj;
 }
 
-void common_hal_audiomixer_mixervoice_set_panning(audiomixer_mixervoice_obj_t *self, mp_obj_t arg) {
+static void common_hal_audiomixer_mixervoice_set_panning(audiomixer_mixervoice_obj_t *self, mp_obj_t arg) {
     synthio_block_assign_slot(arg, &self->panning, MP_QSTR_panning);
 }
 
-bool common_hal_audiomixer_mixervoice_get_loop(audiomixer_mixervoice_obj_t *self) {
+static bool common_hal_audiomixer_mixervoice_get_loop(audiomixer_mixervoice_obj_t *self) {
     return self->loop;
 }
 
-void common_hal_audiomixer_mixervoice_set_loop(audiomixer_mixervoice_obj_t *self, bool loop) {
+static void common_hal_audiomixer_mixervoice_set_loop(audiomixer_mixervoice_obj_t *self, bool loop) {
     self->loop = loop;
 }
 
@@ -190,7 +192,7 @@ void common_hal_audiomixer_mixervoice_reset(audiomixer_mixervoice_obj_t *self) {
     audiodsp_pump_lock_release();
 }
 
-void common_hal_audiomixer_mixervoice_end(audiomixer_mixervoice_obj_t *self) {
+static void common_hal_audiomixer_mixervoice_end(audiomixer_mixervoice_obj_t *self) {
     if (self->sample != NULL) {
         self->loop = false;
     }
@@ -250,7 +252,7 @@ static mp_obj_t audiomixer_mixervoice_obj_set_level(mp_obj_t self_in, mp_obj_t l
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(audiomixer_mixervoice_set_level_obj, audiomixer_mixervoice_obj_set_level);
 
-MP_PROPERTY_GETSET(audiomixer_mixervoice_level_obj,
+static MP_PROPERTY_GETSET(audiomixer_mixervoice_level_obj,
     (mp_obj_t)&audiomixer_mixervoice_get_level_obj,
     (mp_obj_t)&audiomixer_mixervoice_set_level_obj);
 
@@ -266,7 +268,7 @@ static mp_obj_t audiomixer_mixervoice_obj_set_panning(mp_obj_t self_in, mp_obj_t
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(audiomixer_mixervoice_set_panning_obj, audiomixer_mixervoice_obj_set_panning);
 
-MP_PROPERTY_GETSET(audiomixer_mixervoice_panning_obj,
+static MP_PROPERTY_GETSET(audiomixer_mixervoice_panning_obj,
     (mp_obj_t)&audiomixer_mixervoice_get_panning_obj,
     (mp_obj_t)&audiomixer_mixervoice_set_panning_obj);
 
@@ -283,7 +285,7 @@ static mp_obj_t audiomixer_mixervoice_obj_set_loop(mp_obj_t self_in, mp_obj_t lo
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(audiomixer_mixervoice_set_loop_obj, audiomixer_mixervoice_obj_set_loop);
 
-MP_PROPERTY_GETSET(audiomixer_mixervoice_loop_obj,
+static MP_PROPERTY_GETSET(audiomixer_mixervoice_loop_obj,
     (mp_obj_t)&audiomixer_mixervoice_get_loop_obj,
     (mp_obj_t)&audiomixer_mixervoice_set_loop_obj);
 
@@ -293,7 +295,7 @@ static mp_obj_t audiomixer_mixervoice_obj_get_playing(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(audiomixer_mixervoice_get_playing_obj, audiomixer_mixervoice_obj_get_playing);
 
-MP_PROPERTY_GETTER(audiomixer_mixervoice_playing_obj,
+static MP_PROPERTY_GETTER(audiomixer_mixervoice_playing_obj,
     (mp_obj_t)&audiomixer_mixervoice_get_playing_obj);
 
 static const mp_rom_map_elem_t audiomixer_mixervoice_locals_dict_table[] = {
@@ -318,6 +320,8 @@ MP_DEFINE_CONST_OBJ_TYPE(
     MP_QSTR_MixerVoice,
     MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
     make_new, audiomixer_mixervoice_make_new,
+#if !AUDIODSP_CIRCUITPYTHON
     attr, cp_compat_attr,
+#endif
     locals_dict, &audiomixer_mixervoice_locals_dict
     );

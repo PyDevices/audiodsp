@@ -5,8 +5,7 @@
 //
 // Deviations from upstream, both documented in docs/dev/upstream-record.md:
 //   - mix_down_one_voice's `#if CIRCUITPY_SYNTHIO` branch is unconditional
-//     here (this port always has synthio); the plain-uint16 level/
-//     panning fallback is dropped.
+//     here. Numeric controls also use block slots.
 //   - The ARM Cortex-M4/M7 CMSIS DSP intrinsics (__QADD16/__UADD8/__UADD16,
 //     the `#include "cmsis_compiler.h"`) are dropped in favor of the
 //     portable C fallback unconditionally -- numerically identical, and
@@ -22,16 +21,17 @@
 #include "audiomixer/Mixer.h"
 #include "shared/audiodsp_synth_dsp.h"
 #include "audiomixer/MixerVoice.h"
-#include "cp_compat/argcheck.h"
-#include "cp_compat/context_manager_helpers.h"
-#include "cp_compat/objproperty.h"
 
 #include <limits.h>
 #include <stdint.h>
 
 #include "py/binary.h"
 #include "py/runtime.h"
-#include "shared/audiodsp_pump_lock.h"
+
+static void common_hal_audiomixer_mixer_construct(audiomixer_mixer_obj_t *self,
+    uint8_t voice_count, uint32_t buffer_size, uint8_t bits_per_sample,
+    bool samples_signed, uint8_t channel_count, uint32_t sample_rate);
+static void common_hal_audiomixer_mixer_deinit(audiomixer_mixer_obj_t *self);
 
 static mp_obj_t audiomixer_mixer_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *all_args) {
     enum { ARG_voice_count, ARG_buffer_size, ARG_channel_count, ARG_bits_per_sample, ARG_samples_signed, ARG_sample_rate };
@@ -54,7 +54,7 @@ static mp_obj_t audiomixer_mixer_make_new(const mp_obj_type_t *type, size_t n_ar
         mp_raise_ValueError(MP_ERROR_TEXT("bits_per_sample must be 8 or 16"));
     }
     audiomixer_mixer_obj_t *self =
-        mp_obj_malloc_var(audiomixer_mixer_obj_t, voice, mp_obj_t, voice_count, &audiomixer_mixer_type);
+        mp_obj_malloc_var(audiomixer_mixer_obj_t, voice, mp_obj_t, voice_count, type);
     common_hal_audiomixer_mixer_construct(self, voice_count, args[ARG_buffer_size].u_int, bits_per_sample, args[ARG_samples_signed].u_bool, channel_count, sample_rate);
 
     for (int v = 0; v < voice_count; v++) {
@@ -66,7 +66,7 @@ static mp_obj_t audiomixer_mixer_make_new(const mp_obj_type_t *type, size_t n_ar
     return MP_OBJ_FROM_PTR(self);
 }
 
-void common_hal_audiomixer_mixer_construct(audiomixer_mixer_obj_t *self,
+static void common_hal_audiomixer_mixer_construct(audiomixer_mixer_obj_t *self,
     uint8_t voice_count,
     uint32_t buffer_size,
     uint8_t bits_per_sample,
@@ -98,7 +98,7 @@ void common_hal_audiomixer_mixer_construct(audiomixer_mixer_obj_t *self,
     self->base.max_buffer_length = buffer_size;
 }
 
-void common_hal_audiomixer_mixer_deinit(audiomixer_mixer_obj_t *self) {
+static void common_hal_audiomixer_mixer_deinit(audiomixer_mixer_obj_t *self) {
     // The whole body. mark_deinit is not the damage; the pointer
     // nulling AFTER it is -- the funnel's guard has already let a
     // pull in by then, and the pull writes into a buffer that has
@@ -136,7 +136,7 @@ static void check_for_deinit(audiomixer_mixer_obj_t *self) {
     audiosample_check_for_deinit(&self->base);
 }
 
-bool common_hal_audiomixer_mixer_get_playing(audiomixer_mixer_obj_t *self) {
+static bool common_hal_audiomixer_mixer_get_playing(audiomixer_mixer_obj_t *self) {
     for (uint8_t v = 0; v < self->voice_count; v++) {
         if (common_hal_audiomixer_mixervoice_get_playing(MP_OBJ_TO_PTR(self->voice[v]))) {
             return true;
@@ -152,7 +152,7 @@ static mp_obj_t audiomixer_mixer_obj_get_playing(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(audiomixer_mixer_get_playing_obj, audiomixer_mixer_obj_get_playing);
 
-MP_PROPERTY_GETTER(audiomixer_mixer_playing_obj,
+static MP_PROPERTY_GETTER(audiomixer_mixer_playing_obj,
     (mp_obj_t)&audiomixer_mixer_get_playing_obj);
 
 static mp_obj_t audiomixer_mixer_obj_get_voice(mp_obj_t self_in) {
@@ -162,7 +162,7 @@ static mp_obj_t audiomixer_mixer_obj_get_voice(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(audiomixer_mixer_get_voice_obj, audiomixer_mixer_obj_get_voice);
 
-MP_PROPERTY_GETTER(audiomixer_mixer_voice_obj,
+static MP_PROPERTY_GETTER(audiomixer_mixer_voice_obj,
     (mp_obj_t)&audiomixer_mixer_get_voice_obj);
 
 // Not upstream: Mixer.level_ramp, the frames a voice's level or pan move
@@ -188,7 +188,7 @@ static mp_obj_t audiomixer_mixer_obj_set_level_ramp(mp_obj_t self_in, mp_obj_t f
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(audiomixer_mixer_set_level_ramp_obj, audiomixer_mixer_obj_set_level_ramp);
 
-MP_PROPERTY_GETSET(audiomixer_mixer_level_ramp_obj,
+static MP_PROPERTY_GETSET(audiomixer_mixer_level_ramp_obj,
     (mp_obj_t)&audiomixer_mixer_get_level_ramp_obj,
     (mp_obj_t)&audiomixer_mixer_set_level_ramp_obj);
 
@@ -263,7 +263,7 @@ static MP_DEFINE_CONST_DICT(audiomixer_mixer_locals_dict, audiomixer_mixer_local
 // again, which dropped the frames a voice held and played a rewindable source
 // from its top (audiodsp#178). `MixerVoice.play()` still starts its source
 // from the top, as a new source should.
-void audiomixer_mixer_reset_buffer(audiomixer_mixer_obj_t *self,
+static void audiomixer_mixer_reset_buffer(audiomixer_mixer_obj_t *self,
     bool single_channel_output,
     uint8_t channel) {
     (void)self;
@@ -698,7 +698,7 @@ static void mix_down_one_voice(audiomixer_mixer_obj_t *self,
     }
 }
 
-audioio_get_buffer_result_t audiomixer_mixer_get_buffer(audiomixer_mixer_obj_t *self,
+static audioio_get_buffer_result_t audiomixer_mixer_get_buffer(audiomixer_mixer_obj_t *self,
     bool single_channel_output,
     uint8_t channel,
     uint8_t **buffer,
@@ -711,7 +711,9 @@ audioio_get_buffer_result_t audiomixer_mixer_get_buffer(audiomixer_mixer_obj_t *
     // refused here the same way the Port refuses it: the fault register says
     // why, and the consumer turns GET_BUFFER_ERROR into silence.
     if (self->in_pull) {
+#if !AUDIODSP_CIRCUITPYTHON
         audiodsp_pump_fault_set(AUDIODSP_PUMP_FAULT_LOOP);
+#endif
         *buffer = NULL;
         *buffer_length = 0;
         return GET_BUFFER_ERROR;
@@ -785,6 +787,7 @@ audioio_get_buffer_result_t audiomixer_mixer_get_buffer(audiomixer_mixer_obj_t *
     return GET_BUFFER_MORE_DATA;
 }
 
+#if !AUDIODSP_CIRCUITPYTHON
 // What is behind this node, for audiosample_find_type()'s walk. A Mixer has
 // one slot per voice; a voice with nothing playing is an EMPTY slot rather
 // than the end of the list, or a silent voice 0 would hide the rest.
@@ -797,17 +800,21 @@ static mp_obj_t audiomixer_mixer_sources(mp_obj_t self_in, uint8_t index) {
     audiomixer_mixervoice_obj_t *voice = MP_OBJ_TO_PTR(self->voice[index]);
     return voice->sample == MP_OBJ_NULL ? mp_const_none : voice->sample;
 }
+#endif
 
 static const audiosample_p_t audiomixer_mixer_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
     .reset_buffer = (audiosample_reset_buffer_fun)audiomixer_mixer_reset_buffer,
     .get_buffer = (audiosample_get_buffer_fun)audiomixer_mixer_get_buffer,
+#if !AUDIODSP_CIRCUITPYTHON
     .sources = audiomixer_mixer_sources,
+#endif
 };
 
 // Deviation from upstream: adds `attr, cp_compat_attr` -- see
 // cp_compat/objproperty.c for why a ported type's MP_PROPERTY_GETTER/GETSET
 // locals_dict entries need this to actually be invoked on this port.
+#if !AUDIODSP_CIRCUITPYTHON && !defined(AUDIODSP_WITHOUT_AUDIOMIXER)
 MP_DEFINE_CONST_OBJ_TYPE(
     audiomixer_mixer_type,
     MP_QSTR_Mixer,
@@ -817,3 +824,18 @@ MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &audiomixer_mixer_locals_dict,
     protocol, &audiomixer_mixer_proto
     );
+#endif
+
+#ifndef AUDIODSP_WITHOUT_AUDIOUTILITY
+MP_DEFINE_CONST_OBJ_TYPE(
+    audioutility_mixer_type,
+    MP_QSTR_Mixer,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, audiomixer_mixer_make_new,
+#if !AUDIODSP_CIRCUITPYTHON
+    attr, cp_compat_attr,
+#endif
+    locals_dict, &audiomixer_mixer_locals_dict,
+    protocol, &audiomixer_mixer_proto
+    );
+#endif

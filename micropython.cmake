@@ -369,6 +369,15 @@ if(MPAUDIO_LEFT_OUT)
         target_compile_definitions(usermod_mpaudio INTERFACE AUDIODSP_WITHOUT_${_mod_upper}=1)
         list(APPEND MICROPY_CPP_DEF_EXTRA AUDIODSP_WITHOUT_${_mod_upper}=1)
     endforeach()
+    # Keep the ramp renderers even when the stock modules are omitted.
+    if("audioutility" IN_LIST MPAUDIO_MODULES AND "audiomixer" IN_LIST MPAUDIO_LEFT_OUT)
+        list(APPEND _mpaudio_sources
+            ${MPAUDIO_SRC_DIR}/audiomixer/Mixer.c
+            ${MPAUDIO_SRC_DIR}/audiomixer/MixerVoice.c)
+    endif()
+    if("audiospace" IN_LIST MPAUDIO_MODULES AND "audiodelays" IN_LIST MPAUDIO_LEFT_OUT)
+        list(APPEND _mpaudio_sources ${MPAUDIO_SRC_DIR}/audiodelays/Flanger.c)
+    endif()
     set_target_properties(usermod_mpaudio PROPERTIES INTERFACE_SOURCES "${_mpaudio_sources}")
 endif()
 

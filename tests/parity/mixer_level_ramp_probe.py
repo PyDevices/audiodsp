@@ -4,16 +4,12 @@
 
 """A Mixer voice's level move walks in a straight line with `level_ramp` set.
 
-    mixer_level_ramp_probe.py audiomixer
+    mixer_level_ramp_probe.py audioutility
 
-`Mixer.level_ramp` is this port's, not CircuitPython's (docs/dev/upstream-record.md,
-"A level ramp on Mixer voices"). The native mixer walks a move one packed
-word at a time and the CPython twin one int16 pair at a time; this prints
-what each renders so `verify_dsp.py` can hold them to the same bytes. The
-cases: a level move and a pan move, mono and stereo, a move made during a
-walk, a walk through blocks shorter than it, a two-voice crossfade, and
-`level_ramp` 0 beside a Mixer that never set it. CircuitPython's own Mixer has
-no `level_ramp`, so `verify_dsp.py` doesn't run this there.
+The native `audioutility.Mixer` takes one step per packed word and the
+CPython twin one per int16 pair. Compare their output through level and
+pan changes, interrupted ramps, short blocks and a two-voice crossfade.
+Check that an explicit zero matches the default.
 """
 
 import sys
@@ -21,7 +17,7 @@ from array import array
 
 import audiocore
 
-mixers = __import__(sys.argv[1] if len(sys.argv) > 1 else "audiomixer")
+mixers = __import__(sys.argv[1] if len(sys.argv) > 1 else "audioutility")
 
 RATE = 48000
 
@@ -101,8 +97,7 @@ for channels in (1, 2):
         fade = {3: ((0, "level", 0.0), (1, "level", 1.0))}
         print("mixer-ramp", tag,
               [checksum(b) for b in render(channels, 960, block, fade, 2)])
-        # level_ramp 0 is CircuitPython's mixer: the same bytes as a Mixer
-        # that never touched the property.
+        # Explicit zero and the default must produce the same bytes.
         moves = CASES[0][1]
         check("off-%dch-b%d" % (channels, block),
               render(channels, 0, block, moves)
