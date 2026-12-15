@@ -1,3 +1,10 @@
+## v0.6.21rc4 (2026-12-15)
+
+- audiocomponent: one contract for effects and instruments (#509)
+- tests: MicroPython bindings checked against CircuitPython's audio tests (#508)
+- audiovorbis: each release asks lib.omnipython.org to publish its files (#507)
+- Stock MicroPython guide: measured S3 memory, and what has run on a P4 (#504)
+
 ## v0.6.21rc3 (2026-12-14)
 
 - AUDIODSP_LEAVE_OUT: naming every module builds audiocore alone (#503)
