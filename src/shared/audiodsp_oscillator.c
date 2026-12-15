@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 enum { SAW = 0, PULSE = 1, TRIANGLE = 2, SINE = 3 };
 
@@ -385,13 +386,54 @@ static void free_run(const audiodsp_oscillator_config_t *config,
     state->phase = phase;
 }
 
-// A sine and nothing else, with only its pitch patched in: a drum machine's
-// swept kick and toms. The loop below, sample for sample, without the events a
+static inline float pitched_dt(const audiodsp_oscillator_config_t *config,
+    audiodsp_oscillator_state_t *state, int32_t value) {
+    if (value != state->pitch_last || config->pitch_scale != state->pitch_scale) {
+        state->pitch_last = value;
+        state->pitch_scale = config->pitch_scale;
+        state->pitch_ratio = audiodsp_exp2_poly((float)value * config->pitch_scale);
+    }
+    return clampf(config->frequency * config->inv_rate * state->pitch_ratio,
+        config->dt_min, config->dt_max);
+}
+
+// A sine without hard sync has no edge residuals. Only the sample at the
+// final phase can carry into the next block. Keep the same phase additions,
+// wraps, and pulse crossings in case another waveform is selected later.
+AUDIODSP_GRAPH_HOT
+static void silent_sine(const audiodsp_oscillator_config_t *config,
+    audiodsp_oscillator_state_t *state, uint32_t frames,
+    const int16_t *pitch, uint32_t stride) {
+    float phase = state->phase;
+    uint8_t high = state->pulse_high;
+    const float pw = config->pulse_width;
+    for (uint32_t frame = 0; frame < frames; ++frame) {
+        const float dt = pitch == NULL ? config->base_dt :
+            pitched_dt(config, state, pitch[frame * stride]);
+        float end = phase + dt;
+        if (end >= 1.0f) {
+            end -= 1.0f;
+            high = end < pw;
+        } else if (end >= pw) {
+            high = 0;
+        }
+        phase = end;
+    }
+    state->phase = phase;
+    state->pulse_high = high;
+    state->pending[SAW] = 0.0f;
+    state->pending[PULSE] = 0.0f;
+    state->pending[TRIANGLE] = 0.0f;
+    state->pending[SINE] = 0.0f + sin_cycle(phase);
+}
+
+// A sine and nothing else, free-running or with only its pitch patched in.
+// The loop below, sample for sample, without the events a
 // sine never has. The phase still wraps where that loop wraps it, and the
 // pulse's high/low state, which a sine does not read, still moves as it would,
 // so a waveform switched on later starts from the same place.
 AUDIODSP_GRAPH_HOT
-static void pitched_sine(
+static void render_sine(
     const audiodsp_oscillator_config_t *config,
     audiodsp_oscillator_state_t *state, int16_t *out, uint32_t frames,
     uint32_t channels, const int16_t *pitch, uint32_t stride) {
@@ -402,19 +444,8 @@ static void pitched_sine(
     float *cur = state->pending;
     float sine = cur[SINE];
     for (uint32_t frame = 0; frame < frames; ++frame) {
-        float dt = config->base_dt;
-        if (pitch != NULL) {
-            const int32_t value = pitch[frame * stride];
-            if (value != state->pitch_last ||
-                config->pitch_scale != state->pitch_scale) {
-                state->pitch_last = value;
-                state->pitch_scale = config->pitch_scale;
-                state->pitch_ratio = audiodsp_exp2_poly((float)value
-                    * config->pitch_scale);
-            }
-            dt = config->frequency * config->inv_rate * state->pitch_ratio;
-        }
-        dt = clampf(dt, config->dt_min, config->dt_max);
+        const float dt = pitch == NULL ? config->base_dt :
+            pitched_dt(config, state, pitch[frame * stride]);
         float end = phase + dt;
         if (high && end >= pw) {
             high = 0;
@@ -515,22 +546,31 @@ void audiodsp_oscillator_process_s16(
     const int16_t *fm = inputs[AUDIODSP_OSCILLATOR_IN_FM];
     const int16_t *pwm = inputs[AUDIODSP_OSCILLATOR_IN_PWM];
     const int16_t *sync = inputs[AUDIODSP_OSCILLATOR_IN_SYNC];
-    if (pitch == NULL && fm == NULL && pwm == NULL && sync == NULL) {
-        free_run(config, state, out, frames,
-            config->channel_count == 2u ? 2u : 1u);
-        return;
-    }
     const uint32_t channels = config->channel_count == 2u ? 2u : 1u;
     const uint8_t waves = config->waves;
+    if (fm == NULL && pwm == NULL && sync == NULL) {
+        if (waves == AUDIODSP_OSCILLATOR_SINE) {
+            if (frames == 0u) {
+                return;
+            }
+            if (config->gain == 0.0f) {
+                silent_sine(config, state, frames, pitch, strides[0]);
+                memset(out, 0, (size_t)frames * channels * sizeof(*out));
+                return;
+            }
+            if (config->waveform[0] == AUDIODSP_OSCILLATOR_SINE &&
+                (channels == 1u || config->waveform[1] == AUDIODSP_OSCILLATOR_SINE)) {
+                render_sine(config, state, out, frames, channels, pitch, strides[0]);
+                return;
+            }
+        }
+        if (pitch == NULL) {
+            free_run(config, state, out, frames, channels);
+            return;
+        }
+    }
     const float gain = config->gain;
     float phase = state->phase;
-    if (fm == NULL && pwm == NULL && sync == NULL &&
-        config->waveform[0] == AUDIODSP_OSCILLATOR_SINE &&
-        (channels == 1u || config->waveform[1] == AUDIODSP_OSCILLATOR_SINE) &&
-        frames > 0u) {
-        pitched_sine(config, state, out, frames, channels, pitch, strides[0]);
-        return;
-    }
     if (fm == NULL && sync == NULL && channels == 1u &&
         waves == AUDIODSP_OSCILLATOR_SAW &&
         config->waveform[0] == AUDIODSP_OSCILLATOR_SAW) {

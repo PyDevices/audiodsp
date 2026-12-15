@@ -100,6 +100,38 @@ def worst(one, two):
     return max(abs(a - b) for a, b in zip(one, two))
 
 
+class Oscillator(unittest.TestCase):
+
+    def test_a_muted_sine_resumes_at_the_audible_oscillators_phase(self):
+        frames = 63
+        for pitch_connected in (False, True):
+            with self.subTest(pitch_connected=pitch_connected):
+                open_inputs = (1, 2, 3) if pitch_connected else (0, 1, 2, 3)
+                audible, muted = [
+                    Rig(frames, ag.OSC, 4, open_=open_inputs) for _ in range(2)
+                ]
+                for rig in (audible, muted):
+                    rig.set(ag.OSC_WAVEFORM, 8)  # sine
+                    rig.set(ag.OSC_FREQUENCY, 987.25)
+                    rig.set(ag.OSC_PITCH_OCTAVES, 2.0)
+                    rig.set(ag.OSC_LEVEL, 0.5)
+                for block in range(13):
+                    pitch = [((block * frames + i) * 97 % 4096) - 2048 for i in range(frames)]
+                    if block in (1, 8):
+                        muted.set(ag.OSC_LEVEL, 0.0)
+                    if block in (6, 11):
+                        muted.set(ag.OSC_LEVEL, 0.5)
+                    if block == 11:
+                        # A pulse also reads the latch carried by the muted sine.
+                        for rig in (audible, muted):
+                            rig.set(ag.OSC_WAVEFORM, 2)
+                    expected = audible.run(pitch)
+                    self.assertTrue(any(expected))
+                    if 1 <= block < 6 or 8 <= block < 11:
+                        expected = [0] * frames
+                    self.assertEqual(muted.run(pitch), expected, block)
+
+
 # ------------------------------------------------------------------ PHASER --
 
 def program(blocks):
