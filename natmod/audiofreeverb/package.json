@@ -1,0 +1,12 @@
+{
+  "description": "Freeverb reverb",
+  "stands_in_for": "audiofreeverb",
+  "deps": [["audiocore", "latest"]],
+  "native_release": {
+    "micropython": "v1.29.0",
+    "mpy": "6.3",
+    "archs": ["x64", "xtensawin", "rv32imc"],
+    "asset": "audiofreeverb-{arch}.mpy",
+    "module": "audiofreeverb.mpy"
+  }
+}

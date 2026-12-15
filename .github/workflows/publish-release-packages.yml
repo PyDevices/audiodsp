@@ -66,7 +66,7 @@ jobs:
     with:
       build-kind: native-and-wasm
       distribution-name: omnipython-audiodsp
-      # The native Vorbis assets for the OmniPython index are published by
+      # The native .mpy assets for the OmniPython index are published by
       # native-vorbis.yml. This workflow publishes the Python distribution.
       # 18: twelve desktop wheels (cp311-cp314 on manylinux x86_64, win_amd64
       # and macosx_arm64), four Android (cp313, cp314 on arm64_v8a and x86_64)
@@ -179,8 +179,8 @@ jobs:
 
   # The library index (lib.omnipython.org) builds audiocomponent from the
   # tag's source, so boards that install audioeffects or audioinstruments
-  # get the same version the wheel carries. audiovorbis is asked separately,
-  # once its native files are attached (native-vorbis.yml).
+  # get the same version the wheel carries. The native modules are indexed
+  # separately once their files are attached (native-vorbis.yml).
   request-index:
     needs: publish
     if: ${{ !inputs.dry-run }}

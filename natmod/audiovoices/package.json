@@ -1,0 +1,12 @@
+{
+  "description": "Sampled notes, oscillators, struck resonators and FM voices",
+  "stands_in_for": "audiovoices",
+  "deps": [["audiocore", "latest"], ["synthio", "latest"]],
+  "native_release": {
+    "micropython": "v1.29.0",
+    "mpy": "6.3",
+    "archs": ["x64", "xtensawin", "rv32imc"],
+    "asset": "audiovoices-{arch}.mpy",
+    "module": "audiovoices.mpy"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Feedback delay, reverb and convolution",
+  "stands_in_for": "audiospace",
+  "deps": [["audiocore", "latest"]],
+  "native_release": {
+    "micropython": "v1.29.0",
+    "mpy": "6.3",
+    "archs": ["x64", "xtensawin", "rv32imc"],
+    "asset": "audiospace-{arch}.mpy",
+    "module": "audiospace.mpy"
+  }
+}
