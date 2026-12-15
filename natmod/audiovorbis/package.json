@@ -1,6 +1,7 @@
 {
-  "description": "Ogg Vorbis decoding for MicroPython with audiocore",
+  "description": "Decode Ogg Vorbis audio",
   "stands_in_for": "audiovorbis",
+  "deps": [["audiocore", "latest"]],
   "native_release": {
     "micropython": "v1.29.0",
     "mpy": "6.3",

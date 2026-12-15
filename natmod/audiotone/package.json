@@ -1,0 +1,12 @@
+{
+  "description": "Tone shaping, filters and dynamics",
+  "stands_in_for": "audiotone",
+  "deps": [["audiocore", "latest"]],
+  "native_release": {
+    "micropython": "v1.29.0",
+    "mpy": "6.3",
+    "archs": ["x64", "xtensawin", "rv32imc"],
+    "asset": "audiotone-{arch}.mpy",
+    "module": "audiotone.mpy"
+  }
+}

@@ -1,4 +1,4 @@
-name: Native audiovorbis
+name: Native audiodsp modules
 
 on:
   pull_request:
@@ -8,6 +8,7 @@ on:
       - 'src/shared/audiodsp_vorbis*'
       - 'src/shared/audiodsp_tremor*'
       - 'third_party/tremor/**'
+      - 'patches/adafruit_mp3/**'
       - 'tests/natmod/test_package_json.py'
       - 'DEPENDENCIES.lock'
       - 'scripts/fetch_deps.sh'
@@ -45,7 +46,7 @@ jobs:
         run: |
           python3 tests/natmod/test_package_json.py
           {
-            echo "archs=$(jq -c '.native_release.archs' "$SPEC")"
+            echo "archs=$(PYTHONPATH=natmod python3 -c 'import build, json; print(json.dumps(sorted(build.ARCHS)))')"
             echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")"
             echo "version=${SOURCE_REF#v}"
           } >> "$GITHUB_OUTPUT"
@@ -62,8 +63,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_REF }}
-      - name: Fetch the pinned native module kit
-        run: ./scripts/fetch_deps.sh --natmod
+      - name: Fetch pinned build dependencies
+        run: |
+          ./scripts/fetch_deps.sh
+          ./scripts/fetch_deps.sh --natmod
       - uses: actions/checkout@v7
         with:
           repository: micropython/micropython
@@ -76,34 +79,41 @@ jobs:
       - uses: ./.github/actions/native-toolchain
         with:
           arch: ${{ matrix.arch }}
-      - name: Build and check the release file
+      - name: Build and check the release files
         env:
           ARCH: ${{ matrix.arch }}
-          PYTHONPATH: micropython/tools
+          PYTHONPATH: natmod:micropython/tools
         run: |
-          python natmod/build.py --mpy-dir micropython --arch "$ARCH" --out build-natmod -j 4 audiovorbis
-          python - "$ARCH" "$SPEC" <<'PY'
+          mapfile -t modules < <(jq -r '.stands_in_for' natmod/*/package.json)
+          python natmod/build.py --mpy-dir micropython --arch "$ARCH" --out build-natmod -j 4 "${modules[@]}"
+          python - "$ARCH" <<'PY'
           import json
           import sys
           from pathlib import Path
 
+          import build
           import mpy_ld
 
-          arch, spec = sys.argv[1:]
-          native = json.loads(Path(spec).read_text())["native_release"]
-          data = (Path("build-natmod") / arch / native["module"]).read_bytes()
-          major, minor = map(int, native["mpy"].split("."))
-          expected = bytes((ord("M"), major, mpy_ld.ARCH_DATA[arch].mpy_feature | minor))
-          if data[:3] != expected:
-              sys.exit(f"{arch}: header {data[:3].hex()} does not match {expected.hex()}")
-          asset = Path("dist") / native["asset"].format(arch=arch)
-          asset.parent.mkdir()
-          asset.write_bytes(data)
-          print(f"{asset}: {len(data)} bytes")
+          arch = sys.argv[1]
+          # The FPU build can be downloaded separately, but the loader gives
+          # both RISC-V builds the same architecture in the .mpy header.
+          feature = mpy_ld.ARCH_DATA[build.LOADS_AS.get(arch, arch)].mpy_feature
+          dist = Path("dist")
+          dist.mkdir(exist_ok=True)
+          for spec in sorted(Path("natmod").glob("*/package.json")):
+              native = json.loads(spec.read_text(encoding="utf-8"))["native_release"]
+              major, minor = map(int, native["mpy"].split("."))
+              expected = bytes((ord("M"), major, feature | minor))
+              data = (Path("build-natmod") / arch / native["module"]).read_bytes()
+              asset = dist / native["asset"].format(arch=arch)
+              if data[:3] != expected:
+                  sys.exit(f"{asset}: header {data[:3].hex()} does not match {expected.hex()}")
+              asset.write_bytes(data)
+              print(f"{asset}: {len(data)} bytes")
           PY
       - uses: actions/upload-artifact@v7
         with:
-          name: audiovorbis-${{ matrix.arch }}
+          name: audiodsp-native-${{ matrix.arch }}
           path: dist/*.mpy
           if-no-files-found: error
 
@@ -117,7 +127,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: audiovorbis-*
+          pattern: audiodsp-native-*
           merge-multiple: true
           path: dist
       - name: Attach to the release
@@ -126,8 +136,8 @@ jobs:
           TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
         run: gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- "$TAG" dist/*.mpy
 
-  # The library index (lib.omnipython.org) builds audiovorbis from the files
-  # attach put on the release, so it is asked only once they are there.
+  # The library index reads the native files from the release. Request indexing
+  # through the audiodsp native release's existing audiovorbis profile.
   request-index:
     needs: [plan, attach]
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release-ref != '')
