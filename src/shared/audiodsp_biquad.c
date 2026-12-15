@@ -4,11 +4,9 @@
 
 #include "shared/audiodsp_biquad.h"
 
-#include "shared/audiodsp_rbj.h"
-#include "shared/audiodsp_trig.h"
+#include "shared/audiodsp_biquad_fixed.h"
 
 #include <math.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -50,33 +48,6 @@ void audiodsp_biquad_reset(audiodsp_biquad_state_t *state) {
 // Both are departures from the pinned oracle until the pin moves to a release
 // that contains them.
 #define CP_BIQUAD_MAX_SHIFT (30)
-#define CP_BIQUAD_STATE_MAX (32767 * (1 << AUDIODSP_BIQUAD_STATE_SHIFT))
-#define CP_BIQUAD_STATE_MIN (-32768 * (1 << AUDIODSP_BIQUAD_STATE_SHIFT))
-
-typedef struct { double s, c; } cp_sincos_t;
-
-// Sine and cosine of theta, evaluated together. theta is the filter's angle
-// 2 * pi * f / sample_rate, which is in [0, pi] up to Nyquist.
-//
-// Reflect into [0, pi / 2] (sin(pi - t) = sin(t), cos(pi - t) = -cos(t)), then
-// into [0, pi / 4] by swapping the two (sin(pi / 2 - t) = cos(t)). On that
-// interval a four-term polynomial for each, fitted to minimise the worst-case
-// error, is accurate to the last bit or two of a float.
-static void cp_fast_sincos(double theta, cp_sincos_t *result) {
-    bool negate_cos = theta > (AUDIODSP_PI / 2);
-    double t = negate_cos ? (AUDIODSP_PI - theta) : theta;
-    bool swap = t > (AUDIODSP_PI / 4);
-    if (swap) {
-        t = (AUDIODSP_PI / 2) - t;
-    }
-    double t2 = t * t;
-    double s = t * (1 + t2 * (-0.16666651 + t2 * (0.0083319786 + t2 * -0.00019495635)));
-    double c = 1 + t2 * (-0.5 + t2 * (0.041666647 + t2 * (-0.0013887368 + t2 * 0.000024438452)));
-    double sin_theta = swap ? c : s;
-    double cos_theta = swap ? s : c;
-    result->s = sin_theta;
-    result->c = negate_cos ? -cos_theta : cos_theta;
-}
 
 static int32_t cp_scale(double arg, int shift) {
     double scaled = round(ldexp(arg, shift));
@@ -121,21 +92,14 @@ void audiodsp_biquad_cp_init(audiodsp_biquad_cp_coefficients_t *coefficients) {
 }
 
 double audiodsp_biquad_cp_w0(double frequency, uint32_t sample_rate) {
-    // A multiply by a reciprocal, matching synthio_global_W_scale exactly.
-    // `frequency * (2 * PI) / sample_rate` differs in the last bits, and
-    // rounding the coefficients turns that into different ones.
-    double reciprocal = 1.0 / sample_rate;
-    return frequency * ((2 * AUDIODSP_PI) * reciprocal);
+    return fixed_biquad_w0(frequency, sample_rate);
 }
 
 void audiodsp_biquad_cp_configure(audiodsp_biquad_cp_coefficients_t *coefficients,
     int mode, double W0, double Q, double A) {
-    cp_sincos_t sc;
-    cp_fast_sincos(W0, &sc);
-    double alpha = sc.s / (2 * Q);
     double root = mode >= AUDIODSP_RBJ_LOW_SHELF ? fast_sqrt(A) : 0;
     audiodsp_rbj_coefficients_t rbj;
-    audiodsp_rbj_normalize(&rbj, mode, sc.c, alpha, A, root);
+    fixed_biquad_normalize(&rbj, mode, W0, Q, A, root);
 
     double values[] = {rbj.a1, rbj.a2, rbj.b0, rbj.b1, rbj.b2};
     int shift = cp_choose_shift(values, sizeof(values) / sizeof(values[0]));
@@ -147,62 +111,19 @@ void audiodsp_biquad_cp_configure(audiodsp_biquad_cp_coefficients_t *coefficient
     coefficients->b2 = cp_scale(rbj.b2, shift);
 }
 
-// Returns the new feedback state: the output with AUDIODSP_BIQUAD_STATE_SHIFT bits
-// below the sample. Near 0 Hz a biquad turns each unit of error in its
-// feedback into thousands of units of output, so the feedback must not be
-// rounded to whole samples. The coefficients can have up to 30 fractional
-// bits, so the sum of products needs 64 bits.
-static inline int32_t cp_filter_sample(int32_t input, int32_t a1, int32_t a2,
-    int32_t b0, int32_t b1, int32_t b2, int shift,
-    int32_t x0, int32_t x1, int32_t y0, int32_t y1) {
-    int64_t acc = ((int64_t)b0 * input + (int64_t)b1 * x0 + (int64_t)b2 * x1) * (1 << AUDIODSP_BIQUAD_STATE_SHIFT)
-        - (int64_t)a1 * y0 - (int64_t)a2 * y1;
-    // Add half a step, then shift, to round to nearest.
-    acc = (acc + ((int64_t)1 << (shift - 1))) >> shift;
-    if (acc > CP_BIQUAD_STATE_MAX) {
-        return CP_BIQUAD_STATE_MAX;
-    }
-    if (acc < CP_BIQUAD_STATE_MIN) {
-        return CP_BIQUAD_STATE_MIN;
-    }
-    return (int32_t)acc;
-}
-
-// The state is already within the range of a sample, so rounding is all it needs.
-static inline int32_t cp_state_to_sample(int32_t y) {
-    return (y + (1 << (AUDIODSP_BIQUAD_STATE_SHIFT - 1))) >> AUDIODSP_BIQUAD_STATE_SHIFT;
-}
-
 int32_t audiodsp_biquad_cp_sample(
     const audiodsp_biquad_cp_coefficients_t *coefficients,
     audiodsp_biquad_state_t *state, int32_t input) {
-    int32_t y = cp_filter_sample(input,
-        coefficients->a1, coefficients->a2, coefficients->b0,
-        coefficients->b1, coefficients->b2, coefficients->shift,
-        state->x[0], state->x[1], state->y[0], state->y[1]);
-    state->x[1] = state->x[0];
-    state->x[0] = input;
-    state->y[1] = state->y[0];
-    state->y[0] = y;
-    return cp_state_to_sample(y);
+    return fixed_biquad_sample(coefficients, state, input);
 }
 
 void audiodsp_biquad_cp_process(
     const audiodsp_biquad_cp_coefficients_t *coefficients,
     audiodsp_biquad_state_t *state, int32_t *buffer, size_t sample_count) {
-    int32_t a1 = coefficients->a1, a2 = coefficients->a2;
-    int32_t b0 = coefficients->b0, b1 = coefficients->b1, b2 = coefficients->b2;
-    int shift = coefficients->shift;
-    int32_t x0 = state->x[0], x1 = state->x[1];
-    int32_t y0 = state->y[0], y1 = state->y[1];
+    const audiodsp_biquad_cp_coefficients_t taps = *coefficients;
+    audiodsp_biquad_state_t history = *state;
     for (size_t n = sample_count; n; --n, ++buffer) {
-        int32_t input = *buffer;
-        int32_t y = cp_filter_sample(input, a1, a2, b0, b1, b2, shift,
-            x0, x1, y0, y1);
-        x1 = x0; x0 = input;
-        y1 = y0; y0 = y;
-        *buffer = cp_state_to_sample(y);
+        *buffer = fixed_biquad_sample(&taps, &history, *buffer);
     }
-    state->x[0] = x0; state->x[1] = x1;
-    state->y[0] = y0; state->y[1] = y1;
+    *state = history;
 }
