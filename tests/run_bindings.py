@@ -126,7 +126,11 @@ def surface_output(name: str, reference: list[str], differences: dict[str, str])
         if label in changes:
             change = changes.pop(label)
             if name == "classes" or name in KNOWN_HARDWARE:
-                change = " ".join(sorted([*value.split(), *change.split()]))
+                members = value.split()
+                for member in change.split():
+                    if member in members:
+                        sys.exit(f"{label}.{member} already matches the reference")
+                change = " ".join(sorted([*members, *change.split()]))
             elif change == value:
                 sys.exit(f"{label} already matches the reference")
             rows[index] = f"{label} {change}"

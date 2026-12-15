@@ -60,9 +60,11 @@ jobs:
           done
           exit $status
       - name: mypy over the pure-Python packages' stubs
+        if: ${{ !cancelled() }}
         run: cd lib && python -m mypy --no-incremental -p audiorender -p audiodsp_util -p audiocomponent
       # Each stub against the MicroPython C bindings, read from the sources.
       - name: stubs against the MicroPython bindings
+        if: ${{ !cancelled() }}
         run: python tools/check_bindings.py
 
   stubtest:
