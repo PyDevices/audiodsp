@@ -1,8 +1,7 @@
 # audiopump
 
-What `spawn()` takes, what `status` holds, which builds carry the pump and
-what can feed it. To start one, see
-[Run audio off the interpreter thread](../guides/run-the-audio-pump.md).
+Most programs use [`audiodev` for playback](../guides/run-the-audio-pump.md).
+This page describes the native layer it drives.
 
 ## `retarget` and `loop=`
 

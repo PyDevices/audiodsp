@@ -539,25 +539,15 @@ cannot hold that block.
 
 ## Playing a graph from the pump
 
-A graph is also an audio sample. Hand it to the pump, to an output's
-`play()`, or to a mixer voice, and it renders a block each time one is pulled,
-on whichever thread or core pulls it. On a board whose pump has a core of its
-own, the whole patch then renders there, and your code only changes it:
+You can play a graph like any other audio sample. In the
+[`audiodev` example](../guides/run-the-audio-pump.md), pass your graph
+to `out.play(g)` in place of the synthesizer and keep calling
+`out.service()`. The output pulls one block at a time. On a board with
+a dedicated audio core, that core renders the whole patch.
 
-```python
-import audiopump
-
-g = ag.Graph(sample_rate=48000, frames=128, channel_count=2)
-# ... build it as above ...
-status = bytearray(audiopump.STATUS_BYTES)
-audiopump.spawn(g, 1 << 30, status, ring=ring)    # the pump pulls it now
-
-g.hold()                                          # a patch change, as one
-g.set(f, ag.LADDER_CUTOFF_HZ, 900.0)
-g.set(f, ag.LADDER_RESONANCE, 0.6)
-g.enable(0b11)                                    # groups 0 and 1 play
-g.commit()                                        # all of it on one block
-```
+To change the filter and enable groups 0 and 1 on the same block, call
+`g.hold()`, set the filter’s `LADDER_CUTOFF_HZ` and `LADDER_RESONANCE`
+with `g.set()`, then call `g.enable(0b11)` and `g.commit()`.
 
 `set()`, `reset()` and `enable()` don't touch the running graph. Each one
 goes into the graph's queue, and the renderer applies everything waiting at
@@ -632,6 +622,10 @@ patch change there can't hand it a new object. `swap(other)` trades the two
 graphs' patches instead: nodes, buffers, wiring and queue. The graph the pump
 pulls keeps its identity and its frame count, and renders `other`'s patch from
 the next block on. `other` is left holding the old patch, ready to drop.
+
+If you’re writing a driver, you can use the native
+[`audiopump` module](../reference/audiopump.md) to pause rendering
+while you copy state between patches.
 
 ```python
 new = ag.Graph(sample_rate=48000, frames=128, channel_count=2)

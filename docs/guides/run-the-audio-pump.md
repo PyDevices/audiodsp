@@ -1,53 +1,65 @@
-# Run audio off the interpreter thread
+# Run the audio pump with audiodev
 
-`audiopump` runs the same pull a player runs, in C, on a thread the
-interpreter is not on: a task pinned to the other core on esp32, a native
-thread on unix and Windows, and the calling thread on a port that has no
-threads at all. A graph pulled that way keeps an exact clock while a screen
-redraws, a USB stack runs and Python does whatever it likes.
+Use OmniPython’s `audiodev` to play a synthesizer, mixer or graph while
+your program handles input or redraws the screen. Give the output your
+sample with `play()` and call `service()` regularly from your loop.
 
-The thread and the output it writes to come from a platform driver, which
-this repository doesn't carry; the end of this section says where it comes
-from. The example below is for a board whose driver has opened its output. On
-a build without one, such as unix built from this repository alone,
-`sink=True` raises `ValueError: no i2s sink open`, and the `service()` form
-under **Which builds carry it** is the one to use.
+## Play two notes on your computer
+
+You need [audiodsp](../get-started/install.md) and
+[OmniPython for the desktop](https://github.com/PyDevices/omnipython#readme).
+This example plays middle C followed by the G above it. The synthesizer
+and output both use 48 kHz stereo.
 
 ```python
-import audiopump, audiomixer, synthio
+import time
+import synthio
+from audiodev import AudioFormat, pump
+from audiodev.auto import audio_out
 
 synth = synthio.Synthesizer(sample_rate=48000, channel_count=2)
-mixer = audiomixer.Mixer(voice_count=1, sample_rate=48000,
-                         channel_count=2, buffer_size=2048)
-mixer.voice[0].play(synth)
-
-status = bytearray(audiopump.STATUS_BYTES)
-audiopump.spawn(mixer, 0x7FFFFFFF, status, sink=True)
-
-synth.press(60)                # while it plays; no parking, no ceremony
-mixer.voice[0].level = 0.6
-audiopump.shutdown()           # and a soft reset does this for you
+with audio_out(AudioFormat(48000, 2, 16)) as out:
+    out.play(synth)
+    for note in (60, 67):
+        synth.press(note)
+        for _ in range(100):
+            out.service()
+            time.sleep(0.005)
+        synth.release(note)
+    print(out.pumped)
+    print(pump.health())
 ```
 
-`spawn(sample, blocks, status, …)` starts it; `pull()` runs the same loop on
-the calling thread, so `micropython.heap_lock()` around it is a real gate on
-"the pull does not allocate"; `service()` advances it where there is no
-thread; `retarget(sample, loop=…)` points it at a different tail;
-`shutdown()` stops it. `status` is a `bytearray` of counters — blocks, bytes,
-a digest of everything pulled, the worst block, what the sink clocked, the
-error and the fault — read back with `struct.unpack`. Everything that can
-refuse happens on the calling thread. The pull itself never raises, because
-there is no interpreter on that thread to raise on, so it publishes a fault
-code and stops.
+The `with` block closes the output for you. On a MicroPython board with
+an audio output, import `audio_out` from `boarddev` and choose a format
+your board supports. See [Portable audio](https://github.com/PyDevices/omnipython/blob/main/docs/guides/audio.md)
+for board setup and how to attach the player to an app’s event loop.
 
-What `status` holds, which builds carry the pump, and what each source can be
-are in the [`audiopump` reference](../reference/audiopump.md). To change what
-plays while the pump runs, see
+## Check playback
+
+`out.pumped` prints `True` when the pump is pulling your sample. On a
+build without a pump, the player can pull samples on the interpreter
+thread instead. A pump can also run on the calling thread. Check
+`pump.threaded()` to see whether it has a thread of its own.
+
+Keep calling `service()` in either case. It feeds queued
+outputs, reads files and reports playback errors.
+
+`audiodev.pump.health()` returns the shared pump’s counters, or `None`
+if there is no pump. If `dropped` or `starved` increases, audio was lost.
+If the pump refuses your sample or stops with a fault, `play()` or
+`service()` raises `audiodev.AudioPumpError`. Read `out.pump_refused`
+for the reason.
+
+To switch sources during playback, see
 [Change what plays without a click](change-without-a-click.md).
+If you’re writing a driver or port, see the
+[native `audiopump` reference](../reference/audiopump.md) and
+[how the pump binds to a port](../how-it-works/pump-ports.md).
 
 ## Render on several threads
 
-The pump is one thread pulling one graph. On CPython you can also render on
+On CPython you can render independent graphs on
 as many threads of your own as you like, as long as **no node is used from two
 threads at once**. Give each thread its own synthesizer, effects
 and mixer, and each renders exactly the bytes it would render alone, LFOs
