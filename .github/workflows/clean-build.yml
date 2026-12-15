@@ -516,7 +516,9 @@ jobs:
           path: audiodsp
       - name: Fetch pinned dependencies
         working-directory: audiodsp
-        run: ./scripts/fetch_deps.sh
+        run: |
+          ./scripts/fetch_deps.sh
+          ./scripts/fetch_deps.sh --natmod
       - name: Check out upstream MicroPython v1.29.0
         uses: actions/checkout@v7
         with:
