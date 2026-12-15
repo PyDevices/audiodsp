@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,6 +20,14 @@ void audiodsp_freeverb_process_s16(int16_t *output, const int16_t *input,
     size_t sample_count, uint32_t channel_count, int16_t *comb_buffers,
     uint32_t *comb_indices, int16_t *comb_filters, int16_t *allpass_buffers,
     uint32_t *allpass_indices, double roomsize, double damp, double mix);
+
+// With filtered input, return the bank output before the post-filter and
+// mix, retaining the filtered wheel's wider arithmetic.
+void audiodsp_freeverb_render_s16(int16_t *output, const int16_t *input,
+    size_t sample_count, uint32_t channel_count, int16_t *comb_buffers,
+    uint32_t *comb_indices, int16_t *comb_filters, int16_t *allpass_buffers,
+    uint32_t *allpass_indices, double roomsize, double damp, double mix,
+    bool filtered);
 
 extern const uint16_t audiodsp_freeverb_comb_sizes[8];
 extern const uint16_t audiodsp_freeverb_allpass_sizes[4];

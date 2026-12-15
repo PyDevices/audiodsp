@@ -6810,9 +6810,10 @@ static PyObject *audiodsp_freeverb_s16(PyObject *module, PyObject *args) {
     Py_buffer allpass = {0}, allpass_indices = {0};
     double roomsize, damp, mix;
     unsigned int channel_count = 1;
-    if (!PyArg_ParseTuple(args, "y*w*w*w*w*w*ddd|I:freeverb_s16", &input,
+    int filtered = 0;
+    if (!PyArg_ParseTuple(args, "y*w*w*w*w*w*ddd|Ip:freeverb_s16", &input,
         &comb, &comb_indices, &filters, &allpass, &allpass_indices,
-        &roomsize, &damp, &mix, &channel_count)) return NULL;
+        &roomsize, &damp, &mix, &channel_count, &filtered)) return NULL;
     // One bank of combs and all-passes per channel (6dddbda87).
     const Py_ssize_t banks = channel_count == 2u ? 2 : 1;
     if (input.len % sizeof(int16_t) ||
@@ -6831,10 +6832,10 @@ static PyObject *audiodsp_freeverb_s16(PyObject *module, PyObject *args) {
     }
     PyObject *result = PyBytes_FromStringAndSize(NULL, input.len);
     if (result != NULL) {
-        audiodsp_freeverb_process_s16((int16_t *)PyBytes_AS_STRING(result),
+        audiodsp_freeverb_render_s16((int16_t *)PyBytes_AS_STRING(result),
             input.buf, input.len / sizeof(int16_t), (uint32_t)banks, comb.buf,
             comb_indices.buf, filters.buf, allpass.buf, allpass_indices.buf,
-            roomsize, damp, mix);
+            roomsize, damp, mix, filtered);
     }
     PyBuffer_Release(&input); PyBuffer_Release(&comb);
     PyBuffer_Release(&comb_indices); PyBuffer_Release(&filters);

@@ -9,8 +9,8 @@ const uint16_t audiodsp_freeverb_comb_sizes[8] =
     {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
 const uint16_t audiodsp_freeverb_allpass_sizes[4] = {556, 441, 341, 225};
 
-int16_t audiodsp_freeverb_step(audiodsp_freeverb_bank_t *bank, int16_t sample,
-    int16_t feedback, int16_t damp1, int16_t damp2) {
+static inline int16_t bank_step(audiodsp_freeverb_bank_t *bank, int16_t sample,
+    int16_t feedback, int16_t damp1, int32_t damp2, bool wide) {
     int16_t reverb_input = audiodsp_sat16(sample * 8738, 17);
     int32_t sum = 0;
     for (size_t i = 0; i < 8; i++) {
@@ -25,7 +25,11 @@ int16_t audiodsp_freeverb_step(audiodsp_freeverb_bank_t *bank, int16_t sample,
         if (++index >= audiodsp_freeverb_comb_sizes[i]) index = 0;
         bank->comb_index[i] = index;
     }
-    int16_t effect = audiodsp_sat16(sum * 31457, 17);
+    // Eight loud combs can overflow a 32-bit product. The filtered wheel
+    // used Python integers here. Divide before narrowing, toward zero.
+    int16_t effect = wide
+        ? audiodsp_sat16((int32_t)(((int64_t)sum * 31457) / 131072), 0)
+        : audiodsp_sat16((int32_t)((uint32_t)sum * 31457u), 17);
     for (size_t i = 0; i < 4; i++) {
         int16_t *buffer = bank->allpass[i];
         uint16_t index = bank->allpass_index[i];
@@ -38,15 +42,31 @@ int16_t audiodsp_freeverb_step(audiodsp_freeverb_bank_t *bank, int16_t sample,
     return effect;
 }
 
-void audiodsp_freeverb_process_s16_banks(int16_t *output, const int16_t *input,
+int16_t audiodsp_freeverb_step(audiodsp_freeverb_bank_t *bank, int16_t sample,
+    int16_t feedback, int16_t damp1, int16_t damp2) {
+    return bank_step(bank, sample, feedback, damp1, damp2, false);
+}
+
+static void process_banks(int16_t *output, const int16_t *input,
     size_t sample_count, uint32_t channel_count, audiodsp_freeverb_bank_t *banks,
-    double roomsize, double damp, double mix) {
+    double roomsize, double damp, double mix, bool filtered) {
     if (roomsize < 0) roomsize = 0; else if (roomsize > 1) roomsize = 1;
     if (damp < 0) damp = 0; else if (damp > 1) damp = 1;
     if (mix < 0) mix = 0; else if (mix > 1) mix = 1;
     int16_t feedback = (int16_t)(roomsize * 9175.04) + 22937;
     int16_t damp1 = (int16_t)(damp * 13107.2);
-    int16_t damp2 = (int16_t)(32768 - damp1);
+    // At zero damping the filtered wheel keeps +32768. The native
+    // and unfiltered paths have always narrowed it to -32768.
+    int32_t damp2 = 32768 - damp1;
+    if (filtered) {
+        for (size_t i = 0; i < sample_count; i++) {
+            size_t channel = channel_count == 2u ? i & 1u : 0;
+            int16_t sample = input == NULL ? 0 : input[i];
+            output[i] = bank_step(&banks[channel], sample, feedback,
+                damp1, damp2, true);
+        }
+        return;
+    }
     mix *= 2;
     int16_t dry = (int16_t)((2 - mix < 1 ? 2 - mix : 1) * 32767);
     int16_t wet = (int16_t)((mix < 1 ? mix : 1) * 32767);
@@ -55,7 +75,7 @@ void audiodsp_freeverb_process_s16_banks(int16_t *output, const int16_t *input,
         int16_t sample = input == NULL ? 0 : input[i];
         size_t channel = channel_count == 2u ? i & 1u : 0;
         int16_t effect = audiodsp_freeverb_step(&banks[channel], sample,
-            feedback, damp1, damp2);
+            feedback, damp1, (int16_t)damp2);
         int32_t word = effect * 30;
         word = audiodsp_sat16(sample * dry, 15) +
             audiodsp_sat16(word * wet, 15);
@@ -64,10 +84,18 @@ void audiodsp_freeverb_process_s16_banks(int16_t *output, const int16_t *input,
     }
 }
 
-void audiodsp_freeverb_process_s16(int16_t *output, const int16_t *input,
+void audiodsp_freeverb_process_s16_banks(int16_t *output, const int16_t *input,
+    size_t sample_count, uint32_t channel_count, audiodsp_freeverb_bank_t *banks,
+    double roomsize, double damp, double mix) {
+    process_banks(output, input, sample_count, channel_count, banks,
+        roomsize, damp, mix, false);
+}
+
+void audiodsp_freeverb_render_s16(int16_t *output, const int16_t *input,
     size_t sample_count, uint32_t channel_count, int16_t *comb_buffers,
     uint32_t *comb_indices, int16_t *comb_filters, int16_t *allpass_buffers,
-    uint32_t *allpass_indices, double roomsize, double damp, double mix) {
+    uint32_t *allpass_indices, double roomsize, double damp, double mix,
+    bool filtered) {
     channel_count = channel_count == 2u ? 2u : 1u;
     audiodsp_freeverb_bank_t banks[2];
     for (size_t ch = 0; ch < channel_count; ch++) {
@@ -83,8 +111,8 @@ void audiodsp_freeverb_process_s16(int16_t *output, const int16_t *input,
             banks[ch].allpass_index[i] = (uint16_t)allpass_indices[ch * 4 + i];
         }
     }
-    audiodsp_freeverb_process_s16_banks(output, input, sample_count,
-        channel_count, banks, roomsize, damp, mix);
+    process_banks(output, input, sample_count, channel_count, banks,
+        roomsize, damp, mix, filtered);
     for (size_t ch = 0; ch < channel_count; ch++) {
         for (size_t i = 0; i < 8; i++) {
             comb_indices[ch * 8 + i] = banks[ch].comb_index[i];
@@ -94,4 +122,13 @@ void audiodsp_freeverb_process_s16(int16_t *output, const int16_t *input,
             allpass_indices[ch * 4 + i] = banks[ch].allpass_index[i];
         }
     }
+}
+
+void audiodsp_freeverb_process_s16(int16_t *output, const int16_t *input,
+    size_t sample_count, uint32_t channel_count, int16_t *comb_buffers,
+    uint32_t *comb_indices, int16_t *comb_filters, int16_t *allpass_buffers,
+    uint32_t *allpass_indices, double roomsize, double damp, double mix) {
+    audiodsp_freeverb_render_s16(output, input, sample_count, channel_count,
+        comb_buffers, comb_indices, comb_filters, allpass_buffers,
+        allpass_indices, roomsize, damp, mix, false);
 }
