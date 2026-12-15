@@ -173,13 +173,8 @@ void audiodsp_biquad_f32_config_finish(audiodsp_biquad_f32_config_t *config) {
         return;
     }
 
-    // The cookbook algebra, copied rather than shared: `audiodsp_biquad.c` is
-    // ported CircuitPython and frozen, and what it does after this point --
-    // pick a fixed-point shift and quantize into it -- is the half this
-    // module exists to avoid. What *is* shared is the trig
-    // (audiodsp_trig.c:72), so at one W0 both kernels start from the same sine
-    // and cosine and a comparison between them measures the arithmetic rather
-    // than two different libm builds.
+    // Keep the float filter's angle and trigonometry here. synthio uses
+    // a different polynomial and rounds its coefficients to fixed point.
     const double W0 = (double)config->frequency * (2 * AUDIODSP_PI) /
         (double)config->sample_rate;
     const double Q = (double)config->q;
