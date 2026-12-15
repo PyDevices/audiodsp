@@ -15,7 +15,8 @@ python -m pip install omnipython-audiodsp
 This gets you `audiocore`, `synthio`, `audiomixer`, `audiofilters`,
 `audiodelays`, `audiofreeverb`, `audiospeed`, `audiomp3`, `audioanalysis`,
 `audiospace`, `audiotone`, `audioutility`, `audiovoices`, `audiopump`,
-`audiovorbis`, `audiograph` and the `audiorender` package.
+`audiovorbis`, `audiograph` and the [Python packages](../reference/modules.md#beside-the-core)
+`audiocomponent`, `audiodsp_util` and `audiorender`.
 `audiomp3` decodes with the Helix C decoder a board's firmware compiles, so a
 file decodes to the same bytes here as on a board. The distribution declares no *required*
 runtime dependencies and does not itself publish an `audiodsp` import; its
@@ -63,9 +64,10 @@ include("/home/you/build/audiodsp/manifest.py")
 On unix the manifest to edit is `ports/unix/variants/standard/manifest.py`; on
 esp32 and rp2 it is usually `ports/<port>/boards/manifest.py`, unless your
 board brings its own. Then build the way you always do. The include brings in
-the audiodsp C modules (named with `c_module()`); it freezes no Python and
-brings no `ulab`, which audiodsp doesn't use: a build that wants `ulab` names
-it itself. `fetch_deps.sh` puts the `mp3` decoder under `.deps/`, pinned by
+the audiodsp C modules and freezes [`audiocomponent`](../reference/modules.md#audio-components).
+If your build needs `ulab`, include it separately.
+
+`fetch_deps.sh` puts the `mp3` decoder under `.deps/`, pinned by
 [DEPENDENCIES.lock](../../DEPENDENCIES.lock); the mp3 glue looks there first and
 falls back to a sibling checkout beside this repo. On a unix build, `synthio`, `audiomp3`
 and `audiopump` all import.
@@ -107,6 +109,10 @@ cmake -DAUDIODSP_LEAVE_OUT="audiovorbis" ...  # esp32, rp2
 On every port it can also be an environment variable. A module that another
 one needs stays in, and `AUDIODSP_MODULES` wins when you set both.
 
+To install just the component API on existing firmware without a frozen copy,
+use `mip.install("github:PyDevices/audiodsp/lib/audiocomponent")` after
+`import mip`. This copies only the Python code.
+
 **Older than 1.29?** Manifests there have no `c_module()`, so do not include
 this one; use `USER_C_MODULES`. On esp32 and rp2 point it at this checkout;
 on a Make port point it at the directory that *contains* the checkout, which
@@ -127,7 +133,11 @@ module from this repository's `micropython.mk`:
 make BOARD=... USER_C_MODULES=/path/to/audiodsp
 ```
 
-Run that in a CircuitPython port. Your sounds play through CircuitPython's
+Run that in a CircuitPython port. For the Python component API, copy
+[`lib/audiocomponent/__init__.py`](../../lib/audiocomponent/__init__.py) to
+`/lib/audiocomponent/__init__.py` if your firmware hasn't frozen it.
+
+Your sounds play through CircuitPython's
 own `audiobusio`, `audioio` and `audiopwmio`; `audiocore`, `synthio`,
 `audiomixer` and the effects modules stay CircuitPython's. One module
 differs there: `audiopump` has no pump, only `Ring`, `DriftResampler` and
