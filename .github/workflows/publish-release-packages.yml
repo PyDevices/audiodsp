@@ -176,3 +176,17 @@ jobs:
       version: ${{ needs.publish.outputs.version }}
       pypi-result: ${{ needs.pypi.result }}
     secrets: inherit
+
+  # The library index (lib.omnipython.org) builds audiocomponent from the
+  # tag's source, so boards that install audioeffects or audioinstruments
+  # get the same version the wheel carries. audiovorbis is asked separately,
+  # once its native files are attached (native-vorbis.yml).
+  request-index:
+    needs: publish
+    if: ${{ !inputs.dry-run }}
+    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v34
+    with:
+      release-ref: v${{ needs.publish.outputs.version }}
+      version: ${{ needs.publish.outputs.version }}
+      profile: audiocomponent
+    secrets: inherit
