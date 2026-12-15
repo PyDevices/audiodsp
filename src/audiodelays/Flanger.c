@@ -216,7 +216,7 @@ static audioio_get_buffer_result_t audiodelays_flanger_get_buffer(audiodelays_fl
 
     self->last_buf_idx = !self->last_buf_idx;
 
-    int16_t *word_buffer = (int16_t *)self->buffer[self->last_buf_idx];
+    int16_t *word_buffer = (int16_t *)(void *)self->buffer[self->last_buf_idx];
     int8_t *hword_buffer = self->buffer[self->last_buf_idx];
     uint32_t length = self->buffer_len / (self->base.bits_per_sample / 8);
 
@@ -290,7 +290,7 @@ static audioio_get_buffer_result_t audiodelays_flanger_get_buffer(audiodelays_fl
         } else if (self->base.bits_per_sample == 16 && self->base.samples_signed &&
             !single_channel_output) {
             audiodsp_flanger_process_s16(word_buffer,
-                (int16_t *)self->sample_remaining_buffer, n, self->delay_buffer,
+                (int16_t *)(void *)self->sample_remaining_buffer, n, self->delay_buffer,
                 self->delay_buffer_frames, self->base.channel_count,
                 &self->flanger, delay_min, delay_span, phase_inc, feedback,
                 mix, self->invert, self->mix_ramp);
@@ -299,7 +299,7 @@ static audioio_get_buffer_result_t audiodelays_flanger_get_buffer(audiodelays_fl
         } else {
             int16_t conv_in[SYNTHIO_MAX_DUR * 2];
             int16_t conv_out[SYNTHIO_MAX_DUR * 2];
-            int16_t *sample_src = (int16_t *)self->sample_remaining_buffer;
+            int16_t *sample_src = (int16_t *)(void *)self->sample_remaining_buffer;
             int8_t *sample_hsrc = (int8_t *)self->sample_remaining_buffer;
             for (uint32_t i = 0; i < n; i++) {
                 int32_t sample_word;
