@@ -268,6 +268,24 @@ class EchoFilterTest(unittest.TestCase):
             self.assertEqual(bytes(audiocore.get_buffer(implicit)[1]),
                              bytes(audiocore.get_buffer(explicit)[1]))
 
+    def test_echo_without_gain_preserves_division_by_zero(self):
+        # Echo defaults A to zero. Peaking EQ divides by A, and a low
+        # shelf at 0 Hz with that gain has a zero denominator.
+        import audiodelays
+        import synthio
+        for mode, frequency in ((synthio.FilterMode.PEAKING_EQ, 800),
+                                (synthio.FilterMode.LOW_SHELF, 0)):
+            with self.subTest(mode=mode):
+                echo = audiodelays.Echo(
+                    filter=synthio.Biquad(mode, frequency),
+                    sample_rate=SAMPLE_RATE, channel_count=2)
+                echo.play(alternating())
+                with self.assertRaises(ZeroDivisionError) as expected:
+                    1.0 / 0.0
+                with self.assertRaises(ZeroDivisionError) as actual:
+                    audiocore.get_buffer(echo)
+                self.assertEqual(str(actual.exception), str(expected.exception))
+
     def test_E6_discriminates_a_set_filter(self):
         """E6's control."""
         import audiodelays

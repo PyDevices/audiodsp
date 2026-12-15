@@ -47,6 +47,7 @@
 #include <stdint.h>
 
 #include "shared/audiodsp_level_ramp.h"
+#include "shared/audiodsp_rbj.h"
 
 //: Frames one output block carries. The same 256 audiotone.Dynamics, audioutility.Multiply and
 //: audiospace.FeedbackDelay use, so a chain built out of several of them moves in one block
@@ -67,17 +68,15 @@
 
 // ---------------------------------------------------------------- biquad --
 
-//: Filter shapes, numbered exactly as `synthio.FilterMode` and
-//: `shared/audiodsp_biquad.c` number them, so a caller can hand either kernel
-//: the same integer.
+//: The same mode numbers as synthio.FilterMode.
 typedef enum {
-    AUDIODSP_BIQUAD_F32_LOW_PASS = 0,
-    AUDIODSP_BIQUAD_F32_HIGH_PASS = 1,
-    AUDIODSP_BIQUAD_F32_BAND_PASS = 2,
-    AUDIODSP_BIQUAD_F32_NOTCH = 3,
-    AUDIODSP_BIQUAD_F32_PEAKING_EQ = 4,
-    AUDIODSP_BIQUAD_F32_LOW_SHELF = 5,
-    AUDIODSP_BIQUAD_F32_HIGH_SHELF = 6,
+    AUDIODSP_BIQUAD_F32_LOW_PASS = AUDIODSP_RBJ_LOW_PASS,
+    AUDIODSP_BIQUAD_F32_HIGH_PASS = AUDIODSP_RBJ_HIGH_PASS,
+    AUDIODSP_BIQUAD_F32_BAND_PASS = AUDIODSP_RBJ_BAND_PASS,
+    AUDIODSP_BIQUAD_F32_NOTCH = AUDIODSP_RBJ_NOTCH,
+    AUDIODSP_BIQUAD_F32_PEAKING_EQ = AUDIODSP_RBJ_PEAKING_EQ,
+    AUDIODSP_BIQUAD_F32_LOW_SHELF = AUDIODSP_RBJ_LOW_SHELF,
+    AUDIODSP_BIQUAD_F32_HIGH_SHELF = AUDIODSP_RBJ_HIGH_SHELF,
 } audiodsp_biquad_f32_mode_t;
 
 //: The settable options, in the order the bindings' keyword tables list them.

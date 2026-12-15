@@ -4,6 +4,7 @@
 
 #include "shared/audiodsp_biquad.h"
 
+#include "shared/audiodsp_rbj.h"
 #include "shared/audiodsp_trig.h"
 
 #include <math.h>
@@ -132,55 +133,18 @@ void audiodsp_biquad_cp_configure(audiodsp_biquad_cp_coefficients_t *coefficient
     cp_sincos_t sc;
     cp_fast_sincos(W0, &sc);
     double alpha = sc.s / (2 * Q);
-    double a0, a1, a2, b0, b1, b2;
-    if (mode < 4) {
-        a0 = 1 + alpha; a1 = -2 * sc.c; a2 = 1 - alpha;
-        if (mode == 0) {
-            b2 = b0 = (1 - sc.c) * .5; b1 = 1 - sc.c;
-        } else if (mode == 1) {
-            b2 = b0 = (1 + sc.c) * .5; b1 = -(1 + sc.c);
-        } else if (mode == 2) {
-            b0 = alpha; b1 = 0; b2 = -b0;
-        } else {
-            b0 = 1; b1 = -2 * sc.c; b2 = 1;
-        }
-    } else if (mode == 4) {
-        b0 = 1 + alpha * A; b1 = -2 * sc.c; b2 = 1 - alpha * A;
-        a0 = 1 + alpha / A; a1 = -2 * sc.c; a2 = 1 - alpha / A;
-    } else {
-        double root = fast_sqrt(A);
-        if (mode == 5) {
-            b0 = A * ((A + 1) - (A - 1) * sc.c + 2 * root * alpha);
-            b1 = 2 * A * ((A - 1) - (A + 1) * sc.c);
-            b2 = A * ((A + 1) - (A - 1) * sc.c - 2 * root * alpha);
-            a0 = (A + 1) + (A - 1) * sc.c + 2 * root * alpha;
-            a1 = -2 * ((A - 1) + (A + 1) * sc.c);
-            a2 = (A + 1) + (A - 1) * sc.c - 2 * root * alpha;
-        } else {
-            b0 = A * ((A + 1) + (A - 1) * sc.c + 2 * root * alpha);
-            b1 = -2 * A * ((A - 1) + (A + 1) * sc.c);
-            b2 = A * ((A + 1) + (A - 1) * sc.c - 2 * root * alpha);
-            a0 = (A + 1) - (A - 1) * sc.c + 2 * root * alpha;
-            a1 = 2 * ((A - 1) - (A + 1) * sc.c);
-            a2 = (A + 1) - (A - 1) * sc.c - 2 * root * alpha;
-        }
-    }
-    double recip_a0 = 1 / a0;
+    double root = mode >= AUDIODSP_RBJ_LOW_SHELF ? fast_sqrt(A) : 0;
+    audiodsp_rbj_coefficients_t rbj;
+    audiodsp_rbj_normalize(&rbj, mode, sc.c, alpha, A, root);
 
-    a1 *= recip_a0;
-    a2 *= recip_a0;
-    b0 *= recip_a0;
-    b1 *= recip_a0;
-    b2 *= recip_a0;
-
-    double values[] = {a1, a2, b0, b1, b2};
+    double values[] = {rbj.a1, rbj.a2, rbj.b0, rbj.b1, rbj.b2};
     int shift = cp_choose_shift(values, sizeof(values) / sizeof(values[0]));
     coefficients->shift = shift;
-    coefficients->a1 = cp_scale(a1, shift);
-    coefficients->a2 = cp_scale(a2, shift);
-    coefficients->b0 = cp_scale(b0, shift);
-    coefficients->b1 = cp_scale(b1, shift);
-    coefficients->b2 = cp_scale(b2, shift);
+    coefficients->a1 = cp_scale(rbj.a1, shift);
+    coefficients->a2 = cp_scale(rbj.a2, shift);
+    coefficients->b0 = cp_scale(rbj.b0, shift);
+    coefficients->b1 = cp_scale(rbj.b1, shift);
+    coefficients->b2 = cp_scale(rbj.b2, shift);
 }
 
 // Returns the new feedback state: the output with AUDIODSP_BIQUAD_STATE_SHIFT bits

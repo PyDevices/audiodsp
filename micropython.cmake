@@ -137,6 +137,7 @@ target_sources(usermod_mpaudio INTERFACE
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_multiply.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_suboctave.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_feedback_delay.c
+    ${MPAUDIO_SRC_DIR}/shared/audiodsp_rbj.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_filter_f32.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_shaper.c
     ${MPAUDIO_SRC_DIR}/shared/audiodsp_samplehold.c

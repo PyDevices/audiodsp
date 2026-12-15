@@ -11,6 +11,7 @@
 #include "shared/audiodsp_envelope.h"
 #include "shared/audiodsp_distortion.h"
 #include "shared/audiodsp_biquad.h"
+#include "shared/audiodsp_rbj.h"
 #include "shared/audiodsp_echo.h"
 #include "shared/audiodsp_phaser.h"
 #include "shared/audiodsp_chorus.h"
@@ -668,6 +669,27 @@ static PyType_Spec envelope_state_spec = {
     .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE,
     .slots = envelope_state_slots,
 };
+
+// Echo and Freeverb refine their shelf root in Python double precision.
+static PyObject *audiodsp_rbj_coefficients(PyObject *module, PyObject *args) {
+    int mode;
+    double cosine, alpha, A, root;
+    if (!PyArg_ParseTuple(args, "idddd", &mode, &cosine, &alpha, &A, &root)) {
+        return NULL;
+    }
+    audiodsp_rbj_coefficients_t rbj;
+    if ((mode == AUDIODSP_RBJ_PEAKING_EQ && A == 0) ||
+        audiodsp_rbj_normalize(&rbj, mode, cosine, alpha, A, root) == 0) {
+        // Match the message from Python's float division on this interpreter.
+#if PY_VERSION_HEX >= 0x030e0000
+        PyErr_SetString(PyExc_ZeroDivisionError, "division by zero");
+#else
+        PyErr_SetString(PyExc_ZeroDivisionError, "float division by zero");
+#endif
+        return NULL;
+    }
+    return Py_BuildValue("(ddddd)", rbj.a1, rbj.a2, rbj.b0, rbj.b1, rbj.b2);
+}
 
 // One filter state per channel. A stereo stream filtered through a single
 // state makes each channel's filter memory the other channel's history; see
@@ -6814,6 +6836,7 @@ static PyMethodDef audiodsp_methods[] = {
     {"pitch_bend", audiodsp_pitch_bend_value, METH_VARARGS, NULL},
     {"fnv1a64", audiodsp_fnv1a64, METH_VARARGS, NULL},
     {"distortion_s16", audiodsp_distortion_s16, METH_VARARGS, NULL},
+    {"_rbj_coefficients", audiodsp_rbj_coefficients, METH_VARARGS, NULL},
     {"echo_s16", audiodsp_echo_s16, METH_VARARGS, NULL},
     {"phaser_s16", audiodsp_phaser_s16, METH_VARARGS, NULL},
     {"chorus_s16", audiodsp_chorus_s16, METH_VARARGS, NULL},
