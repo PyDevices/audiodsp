@@ -55,3 +55,14 @@ for tag, channels, max_delay_ms, delay_ms, frames in CASES:
     for index in range(12):
         data = bytes(audiocore.get_buffer(echo)[1])
         print("esl", tag, index, len(data), sum(data), checksum(data))
+
+# A dry 8-bit pull spanning three control runs must advance by bytes.
+for code in ("b", "B"):
+    samples = array(code, ((i * 73) % 256 - (128 if code == "b" else 0) for i in range(600)))
+    echo = delays.Echo(
+        max_delay_ms=1, delay_ms=1, mix=0.0, freq_shift=False,
+        bits_per_sample=8, samples_signed=code == "b", sample_rate=8000,
+        buffer_size=600)
+    echo.play(audiocore.RawSample(samples, sample_rate=8000))
+    if bytes(audiocore.get_buffer(echo)[1]) != bytes(samples):
+        raise AssertionError("dry 8-bit Echo changed the source")

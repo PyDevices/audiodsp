@@ -88,7 +88,7 @@ class Echo(_Effect):
 
     @filter.setter
     def filter(self, value):
-        self._filter_chain = _FilterChain(value, self.channel_count)
+        self._filter_chain = _FilterChain(value)
 
     def _echo_args(self):
         delay_ms = _value(self._delay_ms)
@@ -115,57 +115,18 @@ class Echo(_Effect):
         _advance_blocks(self.sample_rate,
                         len(data) // (self.channel_count * 2))
         delay_samples, rate, decay, mix = self._echo_args()
+        chain = self._filter_chain
+        if chain:
+            chain.tick(self.sample_rate)
         if mix <= 0.01:
-            # Upstream's Echo passes its input straight through at a mix of 0
-            # and holds the line still: nothing is written and the read head
-            # stays put, so a mix brought back plays the repeats the line held
-            # when it went to 0. The native node does the same; this twin used
-            # to run the loop on (audiodsp#218).
-            if self._filter_chain:
-                self._filter_chain.tick(self.sample_rate)
+            # Controls advance while dry, but the line holds its repeats.
             return data
-        if not self._filter_chain:
-            result, self._left_position, self._right_position = _audiodsp.echo_s16(
-                data, self._echo_buffer, self._left_position, self._right_position,
-                delay_samples, self._maximum_samples, rate, decay, mix,
-                self.freq_shift, self.channel_count,
-            )
-            return result
-        self._filter_chain.tick(self.sample_rate)
-        samples = array("h")
-        samples.frombytes(data)
-        output = array("h", (0 for _ in range(len(samples))))
-        delay = self._echo_buffer
-        left, right = self._left_position, self._right_position
-        for index, sample in enumerate(samples):
-            right_channel = self.channel_count == 2 and index % 2 == 1
-            offset = self._maximum_samples if right_channel else 0
-            position = right if right_channel else left
-            if self.freq_shift:
-                echo = delay[(position >> 8) + offset]
-                nxt = position + rate
-                for tap in range(position >> 8, nxt >> 8):
-                    word = int(delay[(tap % delay_samples) + offset] * decay + sample)
-                    delay[(tap % delay_samples) + offset] = self._filter_chain.process(
-                        1 if right_channel else 0, _mix_down(word))
-                position = nxt % (delay_samples << 8)
-            else:
-                echo = delay[position + offset]
-                word = int(echo * decay + sample)
-                delay[position + offset] = self._filter_chain.process(
-                    1 if right_channel else 0, _mix_down(word))
-                position += 1
-                if position >= delay_samples:
-                    position = 0
-            word = int(sample * ((2.0 - mix) if (2.0 - mix) < 1.0 else 1.0)
-                       + echo * (mix if mix < 1.0 else 1.0))
-            output[index] = _mix_down(word)
-            if right_channel:
-                right = position
-            else:
-                left = position
-        self._left_position, self._right_position = left, right
-        return output.tobytes()
+        result, self._left_position, self._right_position = _audiodsp.echo_s16(
+            data, self._echo_buffer, self._left_position, self._right_position,
+            delay_samples, self._maximum_samples, rate, decay, mix,
+            self.freq_shift, self.channel_count, chain.states,
+        )
+        return result
 
 
 class Chorus(_Effect):

@@ -244,6 +244,38 @@ void common_hal_audiodelays_echo_stop(audiodelays_echo_obj_t *self) {
     self->sample = NULL;
 }
 
+// The filtered and format-converting paths calculate in mp_float_t. A
+// single-precision build can truncate a different word than the double fast path.
+static int16_t echo_sample(audiodelays_echo_obj_t *self, int16_t *line,
+    uint32_t length, bool right, int32_t sample, mp_float_t decay, mp_float_t mix,
+    bool tail) {
+    uint32_t *position = right ? &self->echo_buffer_right_pos : &self->echo_buffer_left_pos;
+    audiodsp_echo_cursor_t cursor;
+    int16_t echo = audiodsp_echo_begin(&cursor, line, length, position,
+        self->echo_buffer_rate, self->freq_shift);
+    int16_t *cell;
+    while ((cell = audiodsp_echo_next_cell(&cursor)) != NULL) {
+        int32_t word;
+        if (tail) {
+            // After the source ends, even an 8-bit stream keeps the full
+            // filtered word in the line. There is no knee on the tail.
+            word = (int16_t)(*cell * decay);
+        } else {
+            word = (int32_t)(*cell * decay + sample);
+            word = self->base.bits_per_sample == 16
+                ? audiodsp_echo_mix_down(word) : MIN(MAX(word, -128), 127);
+        }
+        word = audiofilters_process_filter_chain(&self->filter, self->base.channel_count,
+            right, word);
+        *cell = !tail && self->base.bits_per_sample == 8 ? (int8_t)word : (int16_t)word;
+    }
+
+    mp_float_t wet = echo * MIN(mix, MICROPY_FLOAT_CONST(1.0));
+    if (tail) return (int16_t)wet;
+    mp_float_t dry = sample * MIN(MICROPY_FLOAT_CONST(2.0) - mix, MICROPY_FLOAT_CONST(1.0));
+    return audiodsp_echo_mix_down((int32_t)(dry + wet));
+}
+
 audioio_get_buffer_result_t audiodelays_echo_get_buffer(audiodelays_echo_obj_t *self, bool single_channel_output, uint8_t channel,
     uint8_t **buffer, uint32_t *buffer_length) {
 
@@ -253,9 +285,9 @@ audioio_get_buffer_result_t audiodelays_echo_get_buffer(audiodelays_echo_obj_t *
 
     self->last_buf_idx = !self->last_buf_idx;
 
-    int16_t *word_buffer = (int16_t *)self->buffer[self->last_buf_idx];
-    int8_t *hword_buffer = self->buffer[self->last_buf_idx];
-    uint32_t length = self->buffer_len / (self->base.bits_per_sample / 8);
+    uint8_t *output = (uint8_t *)self->buffer[self->last_buf_idx];
+    const uint32_t sample_bytes = self->base.bits_per_sample / 8;
+    uint32_t length = self->buffer_len / sample_bytes;
 
     int16_t *echo_buffer = (int16_t *)self->echo_buffer;
 
@@ -316,193 +348,63 @@ audioio_get_buffer_result_t audiodelays_echo_get_buffer(audiodelays_echo_obj_t *
             }
         }
 
-        if (self->sample == NULL) {
-            if (mix <= MICROPY_FLOAT_CONST(0.01)) { // Mix of 0 is pure sample sound. We have no sample so no sound
-                if (self->base.samples_signed) {
-                    memset(word_buffer, 0, length * (self->base.bits_per_sample / 8));
-                } else {
-                    // For unsigned samples set to the middle which is "quiet"
-                    if (MP_LIKELY(self->base.bits_per_sample == 16)) {
-                        uint16_t *uword_buffer = (uint16_t *)word_buffer;
-                        while (length--) {
-                            *uword_buffer++ = 32768;
-                        }
-                    } else {
-                        memset(hword_buffer, 128, length * (self->base.bits_per_sample / 8));
-                    }
+        // The tail fills the rest of this pull after a single control tick.
+        bool tail = self->sample == NULL;
+        uint32_t count = tail ? length : n;
+        bool wide = self->base.bits_per_sample == 16;
+        if (mix <= MICROPY_FLOAT_CONST(0.01)) {
+            // A dry run parks both heads, including while the source is silent.
+            if (!tail) {
+                memcpy(output, self->sample_remaining_buffer, n * sample_bytes);
+            } else if (self->base.samples_signed) {
+                memset(output, 0, length * sample_bytes);
+            } else if (wide) {
+                for (uint32_t i = 0; i < length; i++) {
+                    ((uint16_t *)output)[i] = 32768;
                 }
             } else {
-                // Since we have no sample we can just iterate over the our entire remaining buffer and finish
-                for (uint32_t i = 0; i < length; i++) {
-                    int16_t echo, word = 0;
-                    uint32_t next_buffer_pos = 0;
-
-                    uint32_t echo_buffer_offset = max_echo_buf_len * ((single_channel_output && channel == 1) || (!single_channel_output && (i % self->base.channel_count) == 1));
-                    uint32_t echo_buffer_pos = echo_buffer_offset ? self->echo_buffer_right_pos : self->echo_buffer_left_pos;
-
-                    if (self->freq_shift) {
-                        echo = echo_buffer[(echo_buffer_pos >> 8) + echo_buffer_offset];
-                        next_buffer_pos = echo_buffer_pos + self->echo_buffer_rate;
-
-                        for (uint32_t j = echo_buffer_pos >> 8; j < next_buffer_pos >> 8; j++) {
-                            word = (int16_t)(echo_buffer[(j % echo_buf_len) + echo_buffer_offset] * decay);
-                            echo_buffer[(j % echo_buf_len) + echo_buffer_offset] = (int16_t)audiofilters_process_filter_chain(
-                                &self->filter, self->base.channel_count, !!echo_buffer_offset, word);
-                        }
+                memset(output, 128, length);
+            }
+        } else if (!tail && wide && self->base.samples_signed &&
+            !single_channel_output && self->filter.objs_len == 0) {
+            audiodsp_echo_positions_t positions = {
+                self->echo_buffer_left_pos, self->echo_buffer_right_pos};
+            audiodsp_echo_process_s16((int16_t *)output, (int16_t *)self->sample_remaining_buffer,
+                n, echo_buffer, echo_buf_len, max_echo_buf_len,
+                self->echo_buffer_rate, decay, mix, self->freq_shift,
+                self->base.channel_count, &positions, NULL, NULL);
+            self->echo_buffer_left_pos = positions.left_position;
+            self->echo_buffer_right_pos = positions.right_position;
+        } else {
+            for (uint32_t i = 0; i < count; i++) {
+                bool right = single_channel_output ? channel == 1
+                    : self->base.channel_count == 2 && i % 2 == 1;
+                int16_t *line = echo_buffer + (right ? max_echo_buf_len : 0);
+                int32_t sample = 0;
+                if (!tail) {
+                    if (wide) {
+                        sample = ((int16_t *)self->sample_remaining_buffer)[i];
                     } else {
-                        echo = echo_buffer[echo_buffer_pos + echo_buffer_offset];
-                        word = (int16_t)(echo * decay);
-                        echo_buffer[echo_buffer_pos++ + echo_buffer_offset] = (int16_t)audiofilters_process_filter_chain(
-                            &self->filter, self->base.channel_count, !!echo_buffer_offset, word);
-                    }
-
-                    word = (int16_t)(echo * MIN(mix, MICROPY_FLOAT_CONST(1.0)));
-
-                    if (MP_LIKELY(self->base.bits_per_sample == 16)) {
-                        word_buffer[i] = word;
-                        if (!self->base.samples_signed) {
-                            word_buffer[i] ^= 0x8000;
-                        }
-                    } else {
-                        hword_buffer[i] = (int8_t)word;
-                        if (!self->base.samples_signed) {
-                            hword_buffer[i] ^= 0x80;
-                        }
-                    }
-
-                    if (self->freq_shift) {
-                        echo_buffer_pos = next_buffer_pos % (echo_buf_len << 8);
-                    } else if (!self->freq_shift && echo_buffer_pos >= echo_buf_len) {
-                        echo_buffer_pos = 0;
-                    }
-
-                    if (echo_buffer_offset) {
-                        self->echo_buffer_right_pos = echo_buffer_pos;
-                    } else {
-                        self->echo_buffer_left_pos = echo_buffer_pos;
+                        uint8_t raw = self->sample_remaining_buffer[i];
+                        sample = (int8_t)(self->base.samples_signed ? raw : raw ^ 0x80);
                     }
                 }
+                int16_t word = echo_sample(self, line, echo_buf_len, right, sample,
+                    decay, mix, tail);
+                if (wide) {
+                    ((int16_t *)output)[i] = self->base.samples_signed ? word : word ^ 0x8000;
+                } else {
+                    output[i] = self->base.samples_signed ? (uint8_t)word : (uint8_t)word ^ 0x80;
+                }
             }
+        }
 
+        if (tail) {
             length = 0;
         } else {
-            int16_t *sample_src = (int16_t *)self->sample_remaining_buffer;
-            int8_t *sample_hsrc = (int8_t *)self->sample_remaining_buffer;
-
-            if (mix <= MICROPY_FLOAT_CONST(0.01)) {
-                for (uint32_t i = 0; i < n; i++) {
-                    if (MP_LIKELY(self->base.bits_per_sample == 16)) {
-                        word_buffer[i] = sample_src[i];
-                    } else {
-                        hword_buffer[i] = sample_hsrc[i];
-                    }
-                }
-            } else {
-                if (self->base.bits_per_sample == 16 && self->base.samples_signed &&
-                    !single_channel_output && self->filter.objs_len == 0) {
-                    audiodsp_echo_positions_t positions = {
-                        self->echo_buffer_left_pos, self->echo_buffer_right_pos};
-                    audiodsp_echo_process_s16(word_buffer, sample_src, n,
-                        echo_buffer, echo_buf_len, max_echo_buf_len,
-                        self->echo_buffer_rate, decay, mix, self->freq_shift,
-                        self->base.channel_count, &positions);
-                    self->echo_buffer_left_pos = positions.left_position;
-                    self->echo_buffer_right_pos = positions.right_position;
-                    goto echo_samples_done;
-                }
-                for (uint32_t i = 0; i < n; i++) {
-                    int32_t sample_word = 0;
-                    if (MP_LIKELY(self->base.bits_per_sample == 16)) {
-                        sample_word = sample_src[i];
-                    } else {
-                        if (self->base.samples_signed) {
-                            sample_word = sample_hsrc[i];
-                        } else {
-                            // Careful: 8-bit unsigned -> 32-bit signed
-                            sample_word = (int8_t)(((uint8_t)sample_hsrc[i]) ^ 0x80);
-                        }
-                    }
-
-                    int32_t echo, word = 0;
-                    uint32_t next_buffer_pos = 0;
-
-                    uint32_t echo_buffer_offset = max_echo_buf_len * ((single_channel_output && channel == 1) || (!single_channel_output && (i % self->base.channel_count) == 1));
-                    uint32_t echo_buffer_pos = echo_buffer_offset ? self->echo_buffer_right_pos : self->echo_buffer_left_pos;
-
-                    if (self->freq_shift) {
-                        echo = echo_buffer[(echo_buffer_pos >> 8) + echo_buffer_offset];
-                        next_buffer_pos = echo_buffer_pos + self->echo_buffer_rate;
-                    } else {
-                        echo = echo_buffer[echo_buffer_pos + echo_buffer_offset];
-                        word = (int32_t)(echo * decay + sample_word);
-                    }
-
-                    if (MP_LIKELY(self->base.bits_per_sample == 16)) {
-                        if (self->freq_shift) {
-                            for (uint32_t j = echo_buffer_pos >> 8; j < next_buffer_pos >> 8; j++) {
-                                word = (int32_t)(echo_buffer[(j % echo_buf_len) + echo_buffer_offset] * decay + sample_word);
-                                word = synthio_mix_down_sample(word, SYNTHIO_MIX_DOWN_SCALE(2));
-                                echo_buffer[(j % echo_buf_len) + echo_buffer_offset] = (int16_t)audiofilters_process_filter_chain(
-                                    &self->filter, self->base.channel_count, !!echo_buffer_offset, word);
-                            }
-                        } else {
-                            word = synthio_mix_down_sample(word, SYNTHIO_MIX_DOWN_SCALE(2));
-                            echo_buffer[echo_buffer_pos++ + echo_buffer_offset] = (int16_t)audiofilters_process_filter_chain(
-                                &self->filter, self->base.channel_count, !!echo_buffer_offset, word);
-                        }
-                    } else {
-                        if (self->freq_shift) {
-                            for (uint32_t j = echo_buffer_pos >> 8; j < next_buffer_pos >> 8; j++) {
-                                word = (int32_t)(echo_buffer[(j % echo_buf_len) + echo_buffer_offset] * decay + sample_word);
-                                // Do not have mix_down for 8 bit so just hard cap samples into 1 byte
-                                word = MIN(MAX(word, -128), 127);
-                                echo_buffer[(j % echo_buf_len) + echo_buffer_offset] = (int8_t)audiofilters_process_filter_chain(
-                                    &self->filter, self->base.channel_count, !!echo_buffer_offset, word);
-                            }
-                        } else {
-                            word = MIN(MAX(word, -128), 127);
-                            echo_buffer[echo_buffer_pos++ + echo_buffer_offset] = (int8_t)audiofilters_process_filter_chain(
-                                &self->filter, self->base.channel_count, !!echo_buffer_offset, word);
-                        }
-                    }
-
-                    word = (int32_t)((sample_word * MIN(MICROPY_FLOAT_CONST(2.0) - mix, MICROPY_FLOAT_CONST(1.0)))
-                        + (echo * MIN(mix, MICROPY_FLOAT_CONST(1.0))));
-                    word = synthio_mix_down_sample(word, SYNTHIO_MIX_DOWN_SCALE(2));
-
-                    if (MP_LIKELY(self->base.bits_per_sample == 16)) {
-                        word_buffer[i] = (int16_t)word;
-                        if (!self->base.samples_signed) {
-                            word_buffer[i] ^= 0x8000;
-                        }
-                    } else {
-                        int8_t mixed = (int16_t)word;
-                        if (self->base.samples_signed) {
-                            hword_buffer[i] = mixed;
-                        } else {
-                            hword_buffer[i] = (uint8_t)mixed ^ 0x80;
-                        }
-                    }
-
-                    if (self->freq_shift) {
-                        echo_buffer_pos = next_buffer_pos % (echo_buf_len << 8);
-                    } else if (!self->freq_shift && echo_buffer_pos >= echo_buf_len) {
-                        echo_buffer_pos = 0;
-                    }
-
-                    if (echo_buffer_offset) {
-                        self->echo_buffer_right_pos = echo_buffer_pos;
-                    } else {
-                        self->echo_buffer_left_pos = echo_buffer_pos;
-                    }
-                }
-            }
-
-echo_samples_done:
             length -= n;
-            word_buffer += n;
-            hword_buffer += n;
-            self->sample_remaining_buffer += (n * (self->base.bits_per_sample / 8));
+            output += n * sample_bytes;
+            self->sample_remaining_buffer += n * sample_bytes;
             self->sample_buffer_length -= n;
         }
     }

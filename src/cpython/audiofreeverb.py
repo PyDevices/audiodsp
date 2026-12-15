@@ -49,7 +49,7 @@ class Freeverb(_Effect):
 
     @pre_filter.setter
     def pre_filter(self, value):
-        self._pre_filter = _FilterChain(value, self.channel_count)
+        self._pre_filter = _FilterChain(value)
 
     @property
     def post_filter(self):
@@ -57,7 +57,7 @@ class Freeverb(_Effect):
 
     @post_filter.setter
     def post_filter(self, value):
-        self._post_filter = _FilterChain(value, self.channel_count)
+        self._post_filter = _FilterChain(value)
 
     def _process_filtered(self, data, roomsize, damp, mix):
         samples = memoryview(data).cast("h")

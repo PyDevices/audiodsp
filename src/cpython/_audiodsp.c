@@ -699,11 +699,13 @@ static PyObject *audiodsp_rbj_coefficients(PyObject *module, PyObject *args) {
 typedef struct {
     PyObject_HEAD
     audiodsp_biquad_state_t state[AUDIODSP_BIQUAD_MAX_CHANNELS];
+    audiodsp_biquad_cp_coefficients_t raw;
 } audiodsp_biquad_state_object_t;
 
 static int biquad_state_init(audiodsp_biquad_state_object_t *self,
     PyObject *args, PyObject *kwargs) {
     if (!PyArg_ParseTuple(args, ":BiquadState")) return -1;
+    self->raw = (audiodsp_biquad_cp_coefficients_t){.shift = AUDIODSP_BIQUAD_CP_DEFAULT_SHIFT};
     memset(self->state, 0, sizeof(self->state));
     return 0;
 }
@@ -716,19 +718,31 @@ static PyObject *biquad_state_reset(audiodsp_biquad_state_object_t *self,
     Py_RETURN_NONE;
 }
 
-// Echo and Freeverb insert one sample at a time, without Filter's mix or knee.
+// Cache the taps once per control tick. A shifted Echo may filter many
+// delay cells for one output sample, without a Python call per write.
+static PyObject *biquad_state_configure_raw(audiodsp_biquad_state_object_t *self,
+    PyObject *values) {
+    audiodsp_biquad_cp_coefficients_t c;
+    if (!PyArg_ParseTuple(values, "iiiiii:_configure_raw",
+        &c.a1, &c.a2, &c.b0, &c.b1, &c.b2, &c.shift)) return NULL;
+    if (c.shift < 1 || c.shift > 30) {
+        PyErr_SetString(PyExc_ValueError, "invalid raw biquad shift");
+        return NULL;
+    }
+    self->raw = c;
+    Py_RETURN_NONE;
+}
+
 static PyObject *biquad_state_process_raw(audiodsp_biquad_state_object_t *self,
     PyObject *args) {
     int channel, input;
-    audiodsp_biquad_cp_coefficients_t c;
-    if (!PyArg_ParseTuple(args, "ii(iiiiii):_process_raw", &channel, &input,
-        &c.a1, &c.a2, &c.b0, &c.b1, &c.b2, &c.shift)) return NULL;
+    if (!PyArg_ParseTuple(args, "ii:_process_raw", &channel, &input)) return NULL;
     if (channel < 0 || channel >= AUDIODSP_BIQUAD_MAX_CHANNELS ||
-        input < INT16_MIN || input > INT16_MAX || c.shift < 1 || c.shift > 30) {
+        input < INT16_MIN || input > INT16_MAX) {
         PyErr_SetString(PyExc_ValueError, "invalid raw biquad parameters");
         return NULL;
     }
-    return PyLong_FromLong(audiodsp_biquad_cp_sample(&c, &self->state[channel], input));
+    return PyLong_FromLong(audiodsp_biquad_cp_sample(&self->raw, &self->state[channel], input));
 }
 
 static PyObject *biquad_state_process(audiodsp_biquad_state_object_t *self,
@@ -820,11 +834,13 @@ static PyObject *biquad_state_process_s16(audiodsp_biquad_state_object_t *self,
 }
 
 AUDIODSP_LOCKED_ARGS(biquad_state_reset, audiodsp_biquad_state_object_t)
+AUDIODSP_LOCKED_ARGS(biquad_state_configure_raw, audiodsp_biquad_state_object_t)
 AUDIODSP_LOCKED_ARGS(biquad_state_process_raw, audiodsp_biquad_state_object_t)
 AUDIODSP_LOCKED_ARGS(biquad_state_process, audiodsp_biquad_state_object_t)
 AUDIODSP_LOCKED_ARGS(biquad_state_process_s16, audiodsp_biquad_state_object_t)
 static PyMethodDef biquad_state_methods[] = {
     {"reset", (PyCFunction)biquad_state_reset_locked, METH_NOARGS, NULL},
+    {"_configure_raw", (PyCFunction)biquad_state_configure_raw_locked, METH_O, NULL},
     {"_process_raw", (PyCFunction)biquad_state_process_raw_locked, METH_VARARGS, NULL},
     {"process_i32", (PyCFunction)biquad_state_process_locked, METH_VARARGS, NULL},
     {"process_s16", (PyCFunction)biquad_state_process_s16_locked, METH_VARARGS, NULL},
@@ -6636,16 +6652,45 @@ static PyObject *audiodsp_distortion_s16(PyObject *module, PyObject *args) {
     return result;
 }
 
+static int16_t echo_filter_cell(void *context, uint8_t channel, int16_t word) {
+    PyObject *stages = context;
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(stages); i++) {
+        audiodsp_biquad_state_object_t *stage =
+            (audiodsp_biquad_state_object_t *)PyTuple_GET_ITEM(stages, i);
+        Py_BEGIN_CRITICAL_SECTION(stage);
+        word = audiodsp_biquad_cp_sample(&stage->raw, &stage->state[channel], word);
+        Py_END_CRITICAL_SECTION();
+    }
+    return word;
+}
+
 static PyObject *audiodsp_echo_s16(PyObject *module, PyObject *args) {
     Py_buffer input = {0}, delay = {0};
     unsigned int left, right, delay_samples, maximum_samples, rate, channels;
     double decay, mix;
     int frequency_shift;
-    if (!PyArg_ParseTuple(args, "y*w*IIIIIddpI:echo_s16", &input, &delay,
+    PyObject *stages = NULL;
+    if (!PyArg_ParseTuple(args, "y*w*IIIIIddpI|O!:echo_s16", &input, &delay,
         &left, &right, &delay_samples, &maximum_samples, &rate, &decay,
-        &mix, &frequency_shift, &channels)) return NULL;
+        &mix, &frequency_shift, &channels, &PyTuple_Type, &stages)) return NULL;
+    if (stages && PyTuple_GET_SIZE(stages)) {
+        audiodsp_state_t *state = PyModule_GetState(module);
+        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(stages); i++) {
+            if (!Py_IS_TYPE(PyTuple_GET_ITEM(stages, i), (PyTypeObject *)state->biquad_state_type)) {
+                PyBuffer_Release(&input);
+                PyBuffer_Release(&delay);
+                PyErr_SetString(PyExc_TypeError, "expected BiquadState");
+                return NULL;
+            }
+        }
+    } else {
+        stages = NULL;
+    }
     if (input.len % sizeof(int16_t) || channels < 1 || channels > 2 ||
         delay_samples < 1 || delay_samples > maximum_samples ||
+        (frequency_shift && (delay_samples << 8) == 0) ||
+        (frequency_shift ? left >> 8 : left) >= delay_samples ||
+        (frequency_shift ? right >> 8 : right) >= delay_samples ||
         delay.len < (Py_ssize_t)((size_t)maximum_samples * channels * sizeof(int16_t))) {
         PyBuffer_Release(&input);
         PyBuffer_Release(&delay);
@@ -6662,7 +6707,7 @@ static PyObject *audiodsp_echo_s16(PyObject *module, PyObject *args) {
     audiodsp_echo_process_s16((int16_t *)PyBytes_AS_STRING(result),
         (const int16_t *)input.buf, input.len / sizeof(int16_t), delay.buf,
         delay_samples, maximum_samples, rate, decay, mix, frequency_shift,
-        (uint8_t)channels, &positions);
+        (uint8_t)channels, &positions, stages ? echo_filter_cell : NULL, stages);
     PyBuffer_Release(&input);
     PyBuffer_Release(&delay);
     return Py_BuildValue("(NII)", result, positions.left_position,
