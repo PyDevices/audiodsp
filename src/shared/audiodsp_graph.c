@@ -8,6 +8,7 @@
 
 #include "shared/audiodsp_graph.h"
 
+#include "shared/audiodsp_biquad_fixed.h"
 #include "shared/audiodsp_freeverb.h"
 #include "shared/audiodsp_graph_overdrive.h"
 
@@ -156,11 +157,8 @@ typedef struct {
     double vactrol;
     // The cutoff the coefficients were made for; 0 before the first.
     double cutoff;
-    // synthio.Biquad's low-pass coefficients, their fractional bits, and its
-    // filter state (`y` with LPG_STATE_SHIFT bits below the sample).
-    int32_t a1, a2, b0, b1, b2;
-    int32_t shift;
-    int32_t x0, x1, y0, y1;
+    audiodsp_biquad_cp_coefficients_t coefficients;
+    audiodsp_biquad_state_t state;
 } graph_lpg_t;
 
 typedef struct {
@@ -1176,7 +1174,7 @@ bool audiodsp_graph_reset(audiodsp_graph_t *graph, uint32_t node) {
         case AUDIODSP_GRAPH_LPG: {
             graph_lpg_t *d = n->data;
             d->vactrol = 0.0;
-            d->x0 = d->x1 = d->y0 = d->y1 = 0;
+            memset(&d->state, 0, sizeof(d->state));
             break;
         }
         case AUDIODSP_GRAPH_MODAL: {
@@ -1256,7 +1254,7 @@ bool audiodsp_graph_reset(audiodsp_graph_t *graph, uint32_t node) {
             d->w_pos = 0u;
             d->horn_phase = 0.0;
             d->drum_phase = 0.0;
-            d->xover.x0 = d->xover.x1 = d->xover.y0 = d->xover.y1 = 0;
+            memset(&d->xover.state, 0, sizeof(d->xover.state));
             break;
         }
 #if AUDIODSP_GRAPH_HAS_OVERDRIVE
@@ -2628,11 +2626,7 @@ static double graph_log2d(double v) {
 #define LPG_LOG2E 1.44269504088896340736
 #define LPG_LOG2_400 8.64385618977472469574
 #define LPG_Q 0.7071
-#define LPG_PI 3.14159265358979323846
 #define LPG_MAX_SHIFT 30
-#define LPG_STATE_SHIFT 12
-#define LPG_STATE_MAX (32767 * (1 << LPG_STATE_SHIFT))
-#define LPG_STATE_MIN (-32768 * (1 << LPG_STATE_SHIFT))
 
 // round(ldexp(v, shift)): half away from zero, as C's round() does, clamped
 // to an int32_t as synthio's biquad_scale_arg_float clamps it.
@@ -2673,52 +2667,21 @@ static int lpg_choose_shift(const double *values, int count) {
     return shift < 1 ? 1 : shift;
 }
 
-// synthio.Biquad's LOW_PASS coefficients at Q 0.7071, as
-// audiodsp_biquad_cp_configure makes them: CircuitPython's reflected
-// fast_sincos, its W0 scale and its per-filter shift. A copy here, without
-// libm, because the CircuitPython build does not link audiodsp_biquad.c.
+// Keep the graph's scaling portable. CircuitPython's small targets lack
+// the double round, ldexp and frexp used by synthio's general filter.
 static void lpg_configure(graph_lpg_t *d, double cutoff, uint32_t sample_rate) {
-    const double reciprocal_sr = 1.0 / sample_rate;
-    const double w0 = cutoff * ((2 * LPG_PI) * reciprocal_sr);
-    const bool negate_cos = w0 > (LPG_PI / 2);
-    double t = negate_cos ? (LPG_PI - w0) : w0;
-    const bool swap = t > (LPG_PI / 4);
-    if (swap) {
-        t = (LPG_PI / 2) - t;
-    }
-    const double t2 = t * t;
-    const double ps = t * (1 + t2 * (-0.16666651 + t2 * (0.0083319786 + t2 * -0.00019495635)));
-    const double pc = 1 + t2 * (-0.5 + t2 * (0.041666647 + t2 * (-0.0013887368 + t2 * 0.000024438452)));
-    const double s = swap ? pc : ps;
-    const double c = negate_cos ? -(swap ? ps : pc) : (swap ? ps : pc);
-    const double alpha = s / (2 * LPG_Q);
-    const double a0 = 1 + alpha;
-    const double reciprocal = 1 / a0;
-    const double a1 = -2 * c * reciprocal;
-    const double a2 = (1 - alpha) * reciprocal;
-    const double b0 = (1 - c) * .5 * reciprocal;
-    const double b1 = (1 - c) * reciprocal;
-    const double values[] = {a1, a2, b0, b1, b0};
+    audiodsp_rbj_coefficients_t rbj;
+    fixed_biquad_normalize(&rbj, AUDIODSP_RBJ_LOW_PASS,
+        fixed_biquad_w0(cutoff, sample_rate), LPG_Q, 1, 0);
+    const double values[] = {rbj.a1, rbj.a2, rbj.b0, rbj.b1, rbj.b2};
     const int shift = lpg_choose_shift(values, 5);
-    d->shift = shift;
-    d->a1 = lpg_scale(a1, shift);
-    d->a2 = lpg_scale(a2, shift);
-    d->b0 = lpg_scale(b0, shift);
-    d->b1 = lpg_scale(b1, shift);
-    d->b2 = lpg_scale(b0, shift);
+    d->coefficients.shift = shift;
+    d->coefficients.a1 = lpg_scale(rbj.a1, shift);
+    d->coefficients.a2 = lpg_scale(rbj.a2, shift);
+    d->coefficients.b0 = lpg_scale(rbj.b0, shift);
+    d->coefficients.b1 = lpg_scale(rbj.b1, shift);
+    d->coefficients.b2 = lpg_scale(rbj.b2, shift);
     d->cutoff = cutoff;
-}
-
-// synthio's biquad_filter_sample: the int64_t sum, rounded to nearest, kept
-// with LPG_STATE_SHIFT bits below the sample and clamped to the sample range.
-static inline int32_t lpg_filter(const graph_lpg_t *d, int32_t input,
-    int32_t x0, int32_t x1, int32_t y0, int32_t y1) {
-    int64_t acc = ((int64_t)d->b0 * input + (int64_t)d->b1 * x0
-        + (int64_t)d->b2 * x1) * (1 << LPG_STATE_SHIFT)
-        - (int64_t)d->a1 * y0 - (int64_t)d->a2 * y1;
-    acc = (acc + ((int64_t)1 << (d->shift - 1))) >> d->shift;
-    return acc > LPG_STATE_MAX ? LPG_STATE_MAX
-        : (acc < LPG_STATE_MIN ? LPG_STATE_MIN : (int32_t)acc);
 }
 
 // LowPassGateCore.render. The vactrol steps once a block toward the manual
@@ -2788,15 +2751,10 @@ static void run_lpg(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         }
     }
     const int32_t knee = 0x0fffffff / (32768 * 2 - 28000);
-    int32_t x0 = d->x0, x1 = d->x1, y0 = d->y0, y1 = d->y1;
+    audiodsp_biquad_state_t history = d->state;
     for (uint32_t i = 0; i < frames; ++i) {
         const int32_t sample = in != NULL ? in[i] : 0;
-        const int32_t y = lpg_filter(d, sample, x0, x1, y0, y1);
-        x1 = x0;
-        x0 = sample;
-        y1 = y0;
-        y0 = y;
-        int32_t w = (y + (1 << (LPG_STATE_SHIFT - 1))) >> LPG_STATE_SHIFT;
+        int32_t w = fixed_biquad_sample(&d->coefficients, &history, sample);
         if (w < -28000) {
             w = (((w + 28000) * knee) >> 16) - 28000;
         } else if (w > 28000) {
@@ -2808,10 +2766,7 @@ static void run_lpg(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         }
         out[i] = sat16(o * level);
     }
-    d->x0 = x0;
-    d->x1 = x1;
-    d->y0 = y0;
-    d->y1 = y1;
+    d->state = history;
 }
 
 // -------------------------------------------------------------- MODAL --
@@ -4003,7 +3958,7 @@ static inline float rotary_cos(float turns) {
 // The fraction of a turn an angle in radians makes, in [0, 1), a quarter
 // turn on: where cos(angle) is the LFO's sine.
 static double rotary_turns(double angle) {
-    double t = angle * (1.0 / (2.0 * LPG_PI)) + 0.25;
+    double t = angle * (1.0 / (2.0 * AUDIODSP_PI)) + 0.25;
     const double whole = (double)(int32_t)t;
     t -= whole > t ? whole - 1.0 : whole;
     return t >= 1.0 ? 0.0 : t;
@@ -4063,7 +4018,7 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
     const float base_d = (float)(0.5 * 0.001 * sr);
     const float h_dop = (float)(0.40 * 0.001 * sr);
     const float d_dop = (float)(0.15 * 0.001 * sr);
-    const double two_pi = 2.0 * LPG_PI;
+    const double two_pi = 2.0 * AUDIODSP_PI;
     const double d_th_horn = two_pi * d->horn_speed * (1.0 / sr);
     const double d_th_drum = -two_pi * d->drum_speed * (1.0 / sr);
     const float horn_turn = (float)rotary_turns(d->horn_phase);
@@ -4072,7 +4027,7 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
     const float drum_step = (float)(d_th_drum * (1.0 / two_pi));
 
     const int32_t knee = 0x0fffffff / (32768 * 2 - 28000);
-    int32_t x0 = d->xover.x0, x1 = d->xover.x1, y0 = d->xover.y0, y1 = d->xover.y1;
+    audiodsp_biquad_state_t history = d->xover.state;
     const uint32_t w_pos = d->w_pos;
     for (uint32_t i = 0; i < frames; ++i) {
         // The tube amplifier, in counts (the wire's scale is a power of two,
@@ -4087,12 +4042,7 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         float clamped = driven > 32767.0f ? 32767.0f : (driven < -32768.0f ? -32768.0f : driven);
         clamped = !(clamped == clamped) ? 0.0f : clamped;
         const int32_t sample = (int32_t)(clamped + (clamped < 0.0f ? -0.5f : 0.5f));
-        const int32_t y = lpg_filter(&d->xover, sample, x0, x1, y0, y1);
-        x1 = x0;
-        x0 = sample;
-        y1 = y0;
-        y0 = y;
-        int32_t w = (y + (1 << (LPG_STATE_SHIFT - 1))) >> LPG_STATE_SHIFT;
+        int32_t w = fixed_biquad_sample(&d->xover.coefficients, &history, sample);
         if (w < -28000) {
             w = (((w + 28000) * knee) >> 16) - 28000;
         } else if (w > 28000) {
@@ -4119,10 +4069,7 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         out[i] = sat16((h_l + d_l) * vol);
         right[i] = sat16((h_r + d_r) * vol);
     }
-    d->xover.x0 = x0;
-    d->xover.x1 = x1;
-    d->xover.y0 = y0;
-    d->xover.y1 = y1;
+    d->xover.state = history;
     d->w_pos = (w_pos + frames) & ROTARY_MASK;
 
     // The angles move on by the block, held to [0, 2 pi) as Python's % holds
