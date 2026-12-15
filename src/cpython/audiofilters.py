@@ -384,12 +384,11 @@ def _cp_biquad_coeffs(biquad, w_scale):
 
 
 class _FilterChain:
-    def __init__(self, filter_in, channel_count):
+    def __init__(self, filter_in):
         items = _filter_items(filter_in)
         self.obj = filter_in
         self.objs = items
         self.states = tuple(_audiodsp.BiquadState() for _ in items)
-        self.coeffs = [(0, 0, 0, 0, 0, 15) for _ in items]
 
     def __bool__(self):
         return bool(self.objs)
@@ -403,12 +402,14 @@ class _FilterChain:
         # `(2 * pi) / sample_rate` differs in the last bits, and rounding the
         # coefficients turns that into different ones. See audiodsp_biquad_cp_w0().
         w_scale = (2.0 * math.pi) * (1.0 / sample_rate)
-        self.coeffs = [_cp_biquad_coeffs(biquad, w_scale)
-                       for biquad in self.objs]
+        # Finish evaluating every control before updating any stage.
+        coeffs = [_cp_biquad_coeffs(biquad, w_scale) for biquad in self.objs]
+        for state, values in zip(self.states, coeffs):
+            state._configure_raw(values)
 
     def process(self, channel, word):
-        for index, state in enumerate(self.states):
-            word = state._process_raw(channel, word, self.coeffs[index])
+        for state in self.states:
+            word = state._process_raw(channel, word)
         return word
 
 

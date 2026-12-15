@@ -268,12 +268,48 @@ class EchoFilterTest(unittest.TestCase):
             self.assertEqual(bytes(audiocore.get_buffer(implicit)[1]),
                              bytes(audiocore.get_buffer(explicit)[1]))
 
+    def test_shift_filters_every_crossed_cell(self):
+        import synthio
+
+        # At three cells per sample, the line should see exactly the writes
+        # of a fixed line fed each sample three times. Read before writing.
+        def render(shift):
+            node = audiodelays.Echo(
+                max_delay_ms=12, delay_ms=4 if shift else 12,
+                freq_shift=shift, sample_rate=8000, buffer_size=128,
+                decay=0.75, mix=1,
+                filter=synthio.Biquad(synthio.FilterMode.LOW_PASS, 850, 0.7))
+            copies = 1 if shift else 3
+            data = array("h", ((i * 7919) % 62000 - 31000
+                               for i in range(512) for _ in range(copies)))
+            node.play(audiocore.RawSample(data, sample_rate=8000))
+            return words(node, 8 * copies)[::copies]
+
+        expected = render(False)
+        self.assertTrue(any(expected))
+        self.assertEqual(render(True), expected)
+
+    def test_echo_ticks_once_per_source_run_even_when_parked(self):
+        import synthio
+
+        node = audiodelays.Echo(
+            max_delay_ms=12, delay_ms=4, freq_shift=True, sample_rate=8000,
+            buffer_size=1200, filter=synthio.Biquad(synthio.FilterMode.LOW_PASS, 850))
+        node.play(alternating(channels=1))
+        for mix in (1, 0, 1):
+            node.mix = mix
+            before = synthio._CLOCK.tick
+            audiocore.get_buffer(node)
+            # 600 mono samples split into two runs of 256 and one of 88.
+            self.assertEqual(synthio._CLOCK.tick - before, 3)
+            self.assertEqual(synthio._CLOCK.seconds, 88 / 8000)
+
     def test_feedback_shelf_keeps_its_double_precision_root(self):
         import audiofilters
         import synthio
 
         shelf = synthio.Biquad(synthio.FilterMode.LOW_SHELF, 40, 0.7, A=1.4)
-        chain = audiofilters._FilterChain(shelf, 2)
+        chain = audiofilters._FilterChain(shelf)
         chain.tick(48000)
         # The first difference from Filter's float refinement is at frame
         # 138, where it gives -11008. Each channel starts with a clean history.
