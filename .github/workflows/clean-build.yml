@@ -73,7 +73,11 @@ jobs:
         # scrolling past in a green log.
         float-impl:
           - name: double
-            cflags: ""
+            # ubuntu-latest's gcc 15 targets x86-64-v3 with FMA, and fused
+            # multiply-adds move the last bit of synthio's doubles away from
+            # CircuitPython's expected output. Plain multiply then add keeps
+            # the unix build bit-identical to the reference.
+            cflags: -ffp-contract=off
             known-divergent: ""
           - name: float
             cflags: -DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_FLOAT
@@ -121,8 +125,6 @@ jobs:
         # USER_C_MODULES += and leave audiodsp out. It names no ulab; nothing
         # here uses one.
         run: |
-          gcc --version | head -1
-          gcc -Q --help=target | grep -E '^\s+-march=|^\s+-mfma '
           make -C micropython/mpy-cross -j2
           make -C micropython/ports/unix submodules
           USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j2 \
