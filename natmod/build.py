@@ -7,8 +7,9 @@
         --out build-natmod audiocore audiotone audiofx=audiospace+audioutility
 
 Each argument is one `.mpy`: a module by its own name, or `name=a+b+c` for one
-file that holds the classes of several. MicroPython's `tools/mpy_ld.py` does the
-last step, so it needs `pyelftools`, and `ar` for the libraries.
+file that holds the classes of several. The builder fetches the pinned native
+build kit. It uses Make for MicroPython's math library and calls MicroPython's
+`tools/mpy_ld.py`, which needs `pyelftools` and `ar`.
 
 For an ESP32-P4 use rv32imafc: rv32imc files also load there, but do their
 float maths in software, about ten times slower.
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import functools
 import hashlib
 import importlib
 import json
@@ -43,6 +45,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SRC = ROOT / "src"
+KIT = ROOT / ".deps" / "natmod-kit" / "natmod"
 
 COMMON = [
     "-std=c99", "-Os", "-DNDEBUG", "-DNO_QSTR", "-DMICROPY_ENABLE_DYNRUNTIME",
@@ -207,9 +210,10 @@ class Toolchain:
         self.cross = cross if cross is not None else prefix
         self.flags = COMMON + flags
         self.includes = [
-            f"-I{HERE}", f"-I{SRC}", f"-I{mpy_dir}", '-DMP_CONFIGFILE="natmod_config.h"',
+            f"-I{KIT}", f"-I{SRC}", f"-I{mpy_dir}", '-DMP_CONFIGFILE="natmod_config.h"',
+            "-DNATMOD_PATCH_TABLES", "-DAUDIODSP_NATIVE_MODULE=1",
             f"-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_{float_impl}",
-            "-include", str(HERE / "natmod_prefix.h")]
+            "-include", str(KIT / "natmod_prefix.h")]
         if mp3_dir is not None:
             self.includes += [f"-I{mp3_dir}"]
             if arch != "x64":
@@ -248,6 +252,7 @@ class Toolchain:
             (needed if kind in "Uw" else defined).add(name)
         return defined, needed
 
+    @functools.cached_property
     def libraries(self):
         """The maths and compiler support libraries, in link order."""
         gcc = [self.tool("gcc"), *self.flags]
@@ -260,22 +265,14 @@ class Toolchain:
         return [self.local_libm(), libgcc]
 
     def local_libm(self):
-        lib = self.work / "libm.a"
-        if not lib.exists():
-            objs = []
-            # Some of its names are ones a hosted math.h also declares.
-            names = self.work / "libm_names.h"
-            names.write_text("#include <math.h>\n" + "".join(
-                f"#define __{f} k_{f}\n" for f in ("sin", "cos", "tan", "signbit", "fpclassify")))
-            lib_dir = self.mpy_dir / "lib"
-            sources = [HERE / "natmod_libm.c", *sorted((lib_dir / "libm_dbl").glob("*.c"))]
-            if self.arch != "x64":
-                sources += sorted((lib_dir / "libm").glob("*.c"))
-            for src in sources:
-                if not src.name.startswith("thumb_"):
-                    objs.append(self.work / "obj" / f"{src.parent.name}-{src.stem}.o")
-                    run([self.tool("gcc"), *self.flags, "-fno-builtin", "-w", "-include", names, "-c", src, "-o", objs[-1]])
-            run([self.tool("ar"), "rcs", lib, *objs])
+        lib = self.work / "natmod-libm.a"
+        # Rebuild once per invocation so switching compilers or flags cannot
+        # reuse an archive made for a different calling convention.
+        jobs = ["-j", str(self.jobs)] if self.jobs is not None else []
+        run(["make", "-B", *jobs, "-f", KIT / "libm.mk",
+             f"NATMOD_DIR={KIT}", f"MPY_DIR={self.mpy_dir}", f"BUILD={self.work}",
+             f"ARCH={self.arch}", f"CC={self.tool('gcc')}", f"CROSS={self.cross}",
+             f"CFLAGS_ARCH={' '.join(self.flags)}", "MKDIR=mkdir", "ECHO=echo", lib])
         return lib
 
 
@@ -285,15 +282,15 @@ class Pool:
     def __init__(self, tools):
         self.tools = tools
         files = [p for p in SRC.rglob("*.c") if not p.relative_to(SRC).as_posix().startswith(LEFT_OUT)]
-        files += [HERE / "natmod_core.c", HERE / "natmod_shims.c"]
+        files += [HERE / "natmod_core.c", KIT / "natmod_shims.c", KIT / "natmod_libc.c"]
         if tools.mp3_dir is not None:
             files += [tools.mp3_dir / s for s in MP3_SOURCES]
 
         def rel(p):
             if SRC in p.parents:
                 return p.relative_to(SRC).as_posix()
-            if HERE in p.parents:
-                return p.relative_to(HERE).as_posix()
+            if p.parent in (HERE, KIT):
+                return p.name
             return f"mp3/{p.name}"
         self.name = {p: rel(p) for p in files}
         self.text, self.defined, self.needed, self.failed = {}, {}, {}, {}
@@ -330,7 +327,7 @@ class Pool:
             if name not in out:
                 for s in syms:
                     owner.setdefault(s, name)
-        todo, used = [f"{m}_module" for m in modules], ["natmod_shims.c"]
+        todo, used = [f"{m}_module" for m in modules], ["natmod_shims.c", "natmod_libc.c"]
         for m in todo:
             if m not in owner:
                 raise BuildError(f"no file defines {m}; these didn't compile:\n" + "\n".join(
@@ -463,13 +460,13 @@ class Module:
             "body": "\n".join(body)}
 
     def link(self, objs, out, script="merge.ld", libs=True, gc=True):
-        cmd = [self.tools.tool("ld"), "-r", "-T", HERE / script, "-o", out]
+        cmd = [self.tools.tool("ld"), "-r", "-T", KIT / script, "-o", out]
         cmd += ["-m", "elf32lriscv"] if self.tools.arch == "rv32imc" else []
         cmd += ["--no-relax"] if self.tools.arch != "x64" else []
         cmd += ["--gc-sections", "-u", "mpy_init"] if gc else []
         cmd += objs
         if libs:
-            cmd += ["--start-group", *self.tools.libraries(), "--end-group"]
+            cmd += ["--start-group", *self.tools.libraries, "--end-group"]
         run(cmd)
         if gc:
             # ld -r --gc-sections drops unused code, and leaves the names only
@@ -550,34 +547,11 @@ class Module:
                 **sizes, "qstrs": len(own), "fixups": len(fixups) // 2, "files": used}
 
     def check_relocations(self, path):
-        """Settle two kinds of address that mpy_ld gets wrong."""
-        from elftools.elf.elffile import ELFFile
-
-        data = bytearray(path.read_bytes())
-        with open(path, "rb") as f:
-            elf = ELFFile(f)
-            symbols = list(elf.get_section_by_name(".symtab").iter_symbols())
-            whole = {s["st_shndx"]: i for i, s in enumerate(symbols) if s["st_info"]["type"] == "STT_SECTION"}
-            if self.tools.arch == "rv32imc":
-                for s in elf.iter_sections():
-                    if s.name == ".rela.text":
-                        for r in s.iter_relocations():
-                            if r["r_info_type"] == 26:  # R_RISCV_HI20
-                                raise BuildError(f"{self.name}: the code at {r['r_offset']:#x} needs "
-                                                 f"{symbols[r['r_info_sym']].name} at a fixed address")
-            literal = elf.get_section_by_name(".literal")
-            relocations = elf.get_section_by_name(".rela.literal")
-            for i, r in enumerate(relocations.iter_relocations() if literal else ()):
-                # A pointer part-way into a global table. mpy_ld only takes
-                # one that counts from the start of the section.
-                at = literal["sh_offset"] + r["r_offset"]
-                offset, symbol = int.from_bytes(data[at:at + 4], "little"), symbols[r["r_info_sym"]]
-                if offset and symbol["st_info"]["type"] != "STT_SECTION":
-                    data[at:at + 4] = (offset + symbol["st_value"]).to_bytes(4, "little")
-                    info = whole[symbol["st_shndx"]] << 8 | r["r_info_type"]
-                    entry = relocations["sh_offset"] + i * relocations["sh_entsize"]
-                    data[entry + 4:entry + 8] = info.to_bytes(4, "little")
-        path.write_bytes(data)
+        """Check the final link using the kit's relocation rules."""
+        try:
+            importlib.import_module("merge_link").check_relocations(path)
+        except ValueError as error:
+            raise BuildError(f"{self.name}: {error}") from error
 
     def check_registers(self, path):
         """Refuse RISC-V code that would change a float its caller is holding."""
@@ -661,6 +635,8 @@ def main():
     if unknown:
         p.error("unsupported native modules: %s. Use one of %s. See docs/reference/modules.md for renamed imports."
                 % (", ".join(sorted(unknown)), ", ".join(NATIVE_MODULES)))
+    run(["bash", ROOT / "scripts" / "fetch_deps.sh", "--natmod"])
+    sys.path.insert(0, str(KIT))
     out = args.out.resolve() / args.arch
     work = out / "work"
     (work / "obj").mkdir(parents=True, exist_ok=True)
