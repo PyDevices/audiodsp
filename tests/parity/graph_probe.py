@@ -9,9 +9,9 @@
     graph_probe.py --fault dropped   # a node left out of the chain: must FAIL
     graph_probe.py --fault ignored   # a parameter set where no node reads it: must FAIL
 
-It runs unchanged on CPython, MicroPython and CircuitPython, and needs
-nothing but the module and ``array``. verify_graph.py is the comparison
-between them.
+It runs unchanged on CPython, MicroPython and CircuitPython. The biquad
+check also needs audiocore and audiotone. verify_graph.py compares the
+renders across interpreters.
 
 What it holds the runner to:
 
@@ -42,6 +42,9 @@ try:
 except ImportError:
     print("GRAPH SKIPPED: no audiograph here")
     sys.exit(0)
+
+import audiocore
+import audiotone
 
 FAULT = None
 if "--fault" in sys.argv:
@@ -183,6 +186,33 @@ def check_filter():
     _, chain = voice(8000.0)  # the node in the chain, whatever the fault did
     got = g.get(chain, ag.LADDER_CUTOFF_HZ)
     check(abs(got - 150.0) < 1e-3, "get: the chain's cutoff reads %.1f after set(150)" % got)
+
+
+def check_biquad():
+    """Compare the graph with audiotone through a live change in each mode."""
+    levels = (12000, -8000, 0, 6000)
+    samples = array("h", [level for level in levels for _ in range(FRAMES)])
+    for mode in range(7):
+        g = new_graph(channel_count=1, buffers=2, nodes=3)
+        src, dst = g.buffer(), g.buffer()
+        const = g.add(ag.CONST, ag.ALWAYS, (), src)
+        node = g.add(ag.BIQUAD, ag.ALWAYS, (src,), dst)
+        g.add(ag.OUT, ag.ALWAYS, (dst,), None)
+        g.set(node, ag.BIQUAD_MODE, mode)
+        g.set(node, ag.BIQUAD_Q, 2.0)
+        g.set(node, ag.BIQUAD_GAIN_DB, 6.0)
+        tone = audiotone.Biquad(mode=mode, Q=2.0, gain_db=6.0,
+                                sample_rate=RATE, channel_count=1, buffer_size=2 * FRAMES)
+        tone.play(audiocore.RawSample(samples, sample_rate=RATE))
+        out = ints(FRAMES)
+        for block, level in enumerate(levels):
+            if block == 1:
+                g.set(node, ag.BIQUAD_FREQUENCY, 3500.0)
+                tone.frequency = 3500.0
+            g.set(const, 0, level)
+            g.run(out, 0)
+            check(bytes(out) == bytes(audiocore.get_buffer(tone)[1]),
+                  "BIQUAD differs from audiotone in mode %d block %d" % (mode, block))
 
 
 # -- 3. envelopes, sounding groups, and a masked group's silence ----------------
@@ -327,7 +357,7 @@ def check_refusals():
     refuses("a short read buffer", lambda: g.read(b, ints(3)))
 
 
-for step in (check_wiring, check_filter, check_groups, check_ramp, check_output, check_refusals):
+for step in (check_wiring, check_filter, check_biquad, check_groups, check_ramp, check_output, check_refusals):
     step()
 
 if failures:
