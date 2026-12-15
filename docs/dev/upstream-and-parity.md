@@ -83,13 +83,13 @@ for every row. Agreement can't see a change that moves all three targets
 together; the traits can, because they are measured against arithmetic rather
 than against our own last answer.
 
-`verify_mixdown_knee` is the only gate whose material crosses the mix-down
-limiter's +/-28000 knee, so it is the only one that can see a synthio voice
-ceiling change. It sees one of the ceiling's five sites, `max_polyphony` in
-`src/cpython/synthio.py`, because that is the only one the CPython target reads;
-`tests/test_voice_ceiling_consistency.py` guards against a half-applied change.
-Its above-knee half is enforced against this port, not the oracle: the port is
-built at 64 voices and the pinned oracle at the same ceiling it ships.
+`verify_mixdown_knee` plays loud chords on `audiovoices.Synthesizer` to
+cross the mix-down limiter's ±28000 knee. Above it, the output depends on
+`max_polyphony` in `src/cpython/audiovoices.py`. The gate compares all the
+samples' digests with the port's stored output and the below-knee rows
+with the oracle's capture. The pinned oracle also has 64 voices. Use
+`mixdown_knee_probe.py --stock` to run the same material on its `synthio`.
+`tests/test_voice_ceiling_consistency.py` checks the other build paths.
 
 ### Two kinds of golden
 

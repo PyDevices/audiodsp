@@ -24,7 +24,7 @@
 [a-z0-9]+\.[A-Za-z0-9]+\.(bits_per_sample|channel_count)
 
 # The same, for the other attributes the CPython wrappers set on the instance.
-audiovoices\.Sampler\.voice|audiomixer\.Mixer\.voice|synthio\.Biquad\.mode|synthio\.LFO\.waveform|synthio\.Synthesizer\.(blocks|refused)
+audiovoices\.Sampler\.voice|audiomixer\.Mixer\.voice|synthio\.Biquad\.mode|synthio\.LFO\.waveform|(synthio|audiovoices)\.Synthesizer\.(blocks|refused)
 
 # CPython builds these four enumerations on enum.Enum and MicroPython builds
 # them as plain classes with the same members. The members and their names match.

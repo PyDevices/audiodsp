@@ -130,6 +130,8 @@ class CSources:
             r"MP_DEFINE_CONST_DICT\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)", text))
         self.types = {}
         for args in re.findall(r"MP_DEFINE_CONST_OBJ_TYPE\s*\((.*?)\)\s*;", text, flags=re.S):
+            # A conditional slot can put #endif before the next slot name.
+            args = re.sub(r"^[ \t]*#.*$", "", args, flags=re.M)
             parts = [a.strip() for a in args.split(",")]
             info = {"name": parts[1].replace("MP_QSTR_", "")}
             slots = parts[3:]

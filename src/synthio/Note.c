@@ -12,9 +12,11 @@
 #include <math.h>
 #include <string.h>
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 #include "cp_compat/argcheck.h"
 #include "cp_compat/objproperty.h"
 #include "cp_compat/util.h"
+#endif
 #include "synthio/Note.h"
 #include "shared/audiodsp_synth_dsp.h"
 #include "synthio/__init__.h"
@@ -23,6 +25,7 @@
 
 // --- from shared-module/synthio/Note.c ------------------------------------
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 mp_float_t common_hal_synthio_note_get_frequency(synthio_note_obj_t *self) {
     return self->frequency;
 }
@@ -37,7 +40,10 @@ mp_obj_t common_hal_synthio_note_get_filter_obj(synthio_note_obj_t *self) {
     return self->filter_obj;
 }
 
-void common_hal_synthio_note_set_filter(synthio_note_obj_t *self, mp_obj_t filter_in) {
+#endif
+
+static void note_set_filter(synthio_note_obj_t *self, mp_obj_t filter_in) {
+    mp_obj_t render_filter = filter_in;
     // audiodsp extension (#11): also accept a tuple/list of Biquads - a
     // serial cascade of up to SYNTHIO_NOTE_MAX_FILTER_STAGES stages.
     if (filter_in != mp_const_none && !mp_obj_is_type(filter_in, &synthio_biquad_type_obj)) {
@@ -55,15 +61,21 @@ void common_hal_synthio_note_set_filter(synthio_note_obj_t *self, mp_obj_t filte
                         MP_QSTR_filter, MP_QSTR_Biquad, mp_obj_get_type(items[i])->name);
                 }
             }
+            // Keep the caller's list for the getter, but freeze the stage order for playback.
+            if (mp_obj_is_type(filter_in, &mp_type_list)) {
+                render_filter = mp_obj_new_tuple(len, items);
+            }
         } else {
             mp_raise_TypeError_varg(
                 MP_ERROR_TEXT("%q must be of type %q, not %q"),
                 MP_QSTR_filter, MP_QSTR_Biquad, mp_obj_get_type(filter_in)->name);
         }
     }
+    ((audiovoices_note_obj_t *)self)->render_filter = render_filter;
     self->filter_obj = filter_in;
 }
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 mp_float_t common_hal_synthio_note_get_ring_frequency(synthio_note_obj_t *self) {
     return self->ring_frequency;
 }
@@ -193,11 +205,11 @@ void synthio_note_recalculate(synthio_note_obj_t *self, int32_t sample_rate) {
     }
 }
 
-void synthio_note_start(synthio_note_obj_t *self, int32_t sample_rate) {
+#endif
+
+void audiodsp_note_start(synthio_note_obj_t *self, int32_t sample_rate) {
     synthio_note_recalculate(self, sample_rate);
-    for (size_t i = 0; i < SYNTHIO_NOTE_MAX_FILTER_STAGES; i++) {
-        synthio_biquad_filter_reset(&self->filter_state[i]);
-    }
+    audiodsp_note_reset_filters(self);
 }
 
 // Perform a pitch bend operation
@@ -217,7 +229,7 @@ static uint32_t pitch_bend(uint32_t frequency_scaled, int32_t bend_value) {
 #define ONE MICROPY_FLOAT_CONST(1.)
 #define ALMOST_ONE (MICROPY_FLOAT_CONST(32767.) / 32768)
 
-uint32_t synthio_note_step(synthio_note_obj_t *self, int32_t sample_rate, int16_t dur, int16_t loudness[2]) {
+uint32_t audiodsp_note_step(synthio_note_obj_t *self, int32_t sample_rate, int16_t dur, int16_t loudness[2]) {
     int panning = synthio_block_slot_get_scaled(&self->panning, -ALMOST_ONE, ALMOST_ONE);
     // panning > 0 attenuates the LEFT channel, matching audiomixer.Mixer.
     // CircuitPython 10.3.0 flipped this (shared-module/synthio/Note.c); before
@@ -269,7 +281,7 @@ static mp_obj_t synthio_note_make_new(const mp_obj_type_t *type_in, size_t n_arg
     mp_arg_val_t args[MP_ARRAY_SIZE(note_properties)];
     mp_arg_parse_all_kw_array(n_args, n_kw, all_args, MP_ARRAY_SIZE(note_properties), note_properties, args);
 
-    synthio_note_obj_t *self = mp_obj_malloc(synthio_note_obj_t, &synthio_note_type);
+    audiovoices_note_obj_t *self = mp_obj_malloc(audiovoices_note_obj_t, type_in);
     mp_obj_t self_obj = MP_OBJ_FROM_PTR(self);
 
     properties_construct_helper(self_obj, note_properties, args, MP_ARRAY_SIZE(note_properties));
@@ -281,15 +293,15 @@ static mp_obj_t synthio_note_get_frequency(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return mp_obj_new_float(common_hal_synthio_note_get_frequency(self));
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_frequency_obj, synthio_note_get_frequency);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_frequency_obj, synthio_note_get_frequency);
 
 static mp_obj_t synthio_note_set_frequency(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_frequency(self, mp_obj_get_float(arg));
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_frequency_obj, synthio_note_set_frequency);
-MP_PROPERTY_GETSET(synthio_note_frequency_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_frequency_obj, synthio_note_set_frequency);
+static MP_PROPERTY_GETSET(synthio_note_frequency_obj,
     (mp_obj_t)&synthio_note_get_frequency_obj,
     (mp_obj_t)&synthio_note_set_frequency_obj);
 
@@ -297,15 +309,15 @@ static mp_obj_t synthio_note_get_filter(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_filter_obj(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_filter_obj, synthio_note_get_filter);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_filter_obj, synthio_note_get_filter);
 
 static mp_obj_t synthio_note_set_filter(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
-    common_hal_synthio_note_set_filter(self, arg);
+    note_set_filter(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_filter_obj, synthio_note_set_filter);
-MP_PROPERTY_GETSET(synthio_note_filter_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_filter_obj, synthio_note_set_filter);
+static MP_PROPERTY_GETSET(synthio_note_filter_obj,
     (mp_obj_t)&synthio_note_get_filter_obj,
     (mp_obj_t)&synthio_note_set_filter_obj);
 
@@ -313,15 +325,15 @@ static mp_obj_t synthio_note_get_panning(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_panning(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_panning_obj, synthio_note_get_panning);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_panning_obj, synthio_note_get_panning);
 
 static mp_obj_t synthio_note_set_panning(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_panning(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_panning_obj, synthio_note_set_panning);
-MP_PROPERTY_GETSET(synthio_note_panning_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_panning_obj, synthio_note_set_panning);
+static MP_PROPERTY_GETSET(synthio_note_panning_obj,
     (mp_obj_t)&synthio_note_get_panning_obj,
     (mp_obj_t)&synthio_note_set_panning_obj);
 
@@ -329,15 +341,15 @@ static mp_obj_t synthio_note_get_amplitude(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_amplitude(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_amplitude_obj, synthio_note_get_amplitude);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_amplitude_obj, synthio_note_get_amplitude);
 
 static mp_obj_t synthio_note_set_amplitude(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_amplitude(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_amplitude_obj, synthio_note_set_amplitude);
-MP_PROPERTY_GETSET(synthio_note_amplitude_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_amplitude_obj, synthio_note_set_amplitude);
+static MP_PROPERTY_GETSET(synthio_note_amplitude_obj,
     (mp_obj_t)&synthio_note_get_amplitude_obj,
     (mp_obj_t)&synthio_note_set_amplitude_obj);
 
@@ -345,15 +357,15 @@ static mp_obj_t synthio_note_get_bend(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_bend(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_bend_obj, synthio_note_get_bend);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_bend_obj, synthio_note_get_bend);
 
 static mp_obj_t synthio_note_set_bend(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_bend(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_bend_obj, synthio_note_set_bend);
-MP_PROPERTY_GETSET(synthio_note_bend_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_bend_obj, synthio_note_set_bend);
+static MP_PROPERTY_GETSET(synthio_note_bend_obj,
     (mp_obj_t)&synthio_note_get_bend_obj,
     (mp_obj_t)&synthio_note_set_bend_obj);
 
@@ -361,15 +373,15 @@ static mp_obj_t synthio_note_get_waveform(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_waveform_obj(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_waveform_obj, synthio_note_get_waveform);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_waveform_obj, synthio_note_get_waveform);
 
 static mp_obj_t synthio_note_set_waveform(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_waveform(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_waveform_obj, synthio_note_set_waveform);
-MP_PROPERTY_GETSET(synthio_note_waveform_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_waveform_obj, synthio_note_set_waveform);
+static MP_PROPERTY_GETSET(synthio_note_waveform_obj,
     (mp_obj_t)&synthio_note_get_waveform_obj,
     (mp_obj_t)&synthio_note_set_waveform_obj);
 
@@ -377,15 +389,15 @@ static mp_obj_t synthio_note_get_waveform_loop_start(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_waveform_loop_start(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_waveform_loop_start_obj, synthio_note_get_waveform_loop_start);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_waveform_loop_start_obj, synthio_note_get_waveform_loop_start);
 
 static mp_obj_t synthio_note_set_waveform_loop_start(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_waveform_loop_start(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_waveform_loop_start_obj, synthio_note_set_waveform_loop_start);
-MP_PROPERTY_GETSET(synthio_note_waveform_loop_start_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_waveform_loop_start_obj, synthio_note_set_waveform_loop_start);
+static MP_PROPERTY_GETSET(synthio_note_waveform_loop_start_obj,
     (mp_obj_t)&synthio_note_get_waveform_loop_start_obj,
     (mp_obj_t)&synthio_note_set_waveform_loop_start_obj);
 
@@ -393,15 +405,15 @@ static mp_obj_t synthio_note_get_waveform_loop_end(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_waveform_loop_end(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_waveform_loop_end_obj, synthio_note_get_waveform_loop_end);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_waveform_loop_end_obj, synthio_note_get_waveform_loop_end);
 
 static mp_obj_t synthio_note_set_waveform_loop_end(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_waveform_loop_end(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_waveform_loop_end_obj, synthio_note_set_waveform_loop_end);
-MP_PROPERTY_GETSET(synthio_note_waveform_loop_end_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_waveform_loop_end_obj, synthio_note_set_waveform_loop_end);
+static MP_PROPERTY_GETSET(synthio_note_waveform_loop_end_obj,
     (mp_obj_t)&synthio_note_get_waveform_loop_end_obj,
     (mp_obj_t)&synthio_note_set_waveform_loop_end_obj);
 
@@ -409,15 +421,15 @@ static mp_obj_t synthio_note_get_envelope(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_envelope_obj(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_envelope_obj, synthio_note_get_envelope);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_envelope_obj, synthio_note_get_envelope);
 
 static mp_obj_t synthio_note_set_envelope(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_envelope(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_envelope_obj, synthio_note_set_envelope);
-MP_PROPERTY_GETSET(synthio_note_envelope_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_envelope_obj, synthio_note_set_envelope);
+static MP_PROPERTY_GETSET(synthio_note_envelope_obj,
     (mp_obj_t)&synthio_note_get_envelope_obj,
     (mp_obj_t)&synthio_note_set_envelope_obj);
 
@@ -425,15 +437,15 @@ static mp_obj_t synthio_note_get_ring_frequency(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return mp_obj_new_float(common_hal_synthio_note_get_ring_frequency(self));
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_frequency_obj, synthio_note_get_ring_frequency);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_frequency_obj, synthio_note_get_ring_frequency);
 
 static mp_obj_t synthio_note_set_ring_frequency(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_ring_frequency(self, mp_obj_get_float(arg));
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_frequency_obj, synthio_note_set_ring_frequency);
-MP_PROPERTY_GETSET(synthio_note_ring_frequency_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_frequency_obj, synthio_note_set_ring_frequency);
+static MP_PROPERTY_GETSET(synthio_note_ring_frequency_obj,
     (mp_obj_t)&synthio_note_get_ring_frequency_obj,
     (mp_obj_t)&synthio_note_set_ring_frequency_obj);
 
@@ -441,15 +453,15 @@ static mp_obj_t synthio_note_get_ring_bend(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_ring_bend(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_bend_obj, synthio_note_get_ring_bend);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_bend_obj, synthio_note_get_ring_bend);
 
 static mp_obj_t synthio_note_set_ring_bend(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_ring_bend(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_bend_obj, synthio_note_set_ring_bend);
-MP_PROPERTY_GETSET(synthio_note_ring_bend_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_bend_obj, synthio_note_set_ring_bend);
+static MP_PROPERTY_GETSET(synthio_note_ring_bend_obj,
     (mp_obj_t)&synthio_note_get_ring_bend_obj,
     (mp_obj_t)&synthio_note_set_ring_bend_obj);
 
@@ -457,15 +469,15 @@ static mp_obj_t synthio_note_get_ring_waveform(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_ring_waveform_obj(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_waveform_obj, synthio_note_get_ring_waveform);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_waveform_obj, synthio_note_get_ring_waveform);
 
 static mp_obj_t synthio_note_set_ring_waveform(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_ring_waveform(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_waveform_obj, synthio_note_set_ring_waveform);
-MP_PROPERTY_GETSET(synthio_note_ring_waveform_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_waveform_obj, synthio_note_set_ring_waveform);
+static MP_PROPERTY_GETSET(synthio_note_ring_waveform_obj,
     (mp_obj_t)&synthio_note_get_ring_waveform_obj,
     (mp_obj_t)&synthio_note_set_ring_waveform_obj);
 
@@ -473,15 +485,15 @@ static mp_obj_t synthio_note_get_ring_waveform_loop_start(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_ring_waveform_loop_start(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_waveform_loop_start_obj, synthio_note_get_ring_waveform_loop_start);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_waveform_loop_start_obj, synthio_note_get_ring_waveform_loop_start);
 
 static mp_obj_t synthio_note_set_ring_waveform_loop_start(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_ring_waveform_loop_start(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_waveform_loop_start_obj, synthio_note_set_ring_waveform_loop_start);
-MP_PROPERTY_GETSET(synthio_note_ring_waveform_loop_start_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_waveform_loop_start_obj, synthio_note_set_ring_waveform_loop_start);
+static MP_PROPERTY_GETSET(synthio_note_ring_waveform_loop_start_obj,
     (mp_obj_t)&synthio_note_get_ring_waveform_loop_start_obj,
     (mp_obj_t)&synthio_note_set_ring_waveform_loop_start_obj);
 
@@ -489,15 +501,15 @@ static mp_obj_t synthio_note_get_ring_waveform_loop_end(mp_obj_t self_in) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return common_hal_synthio_note_get_ring_waveform_loop_end(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_waveform_loop_end_obj, synthio_note_get_ring_waveform_loop_end);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_note_get_ring_waveform_loop_end_obj, synthio_note_get_ring_waveform_loop_end);
 
 static mp_obj_t synthio_note_set_ring_waveform_loop_end(mp_obj_t self_in, mp_obj_t arg) {
     synthio_note_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_synthio_note_set_ring_waveform_loop_end(self, arg);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_waveform_loop_end_obj, synthio_note_set_ring_waveform_loop_end);
-MP_PROPERTY_GETSET(synthio_note_ring_waveform_loop_end_obj,
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_note_set_ring_waveform_loop_end_obj, synthio_note_set_ring_waveform_loop_end);
+static MP_PROPERTY_GETSET(synthio_note_ring_waveform_loop_end_obj,
     (mp_obj_t)&synthio_note_get_ring_waveform_loop_end_obj,
     (mp_obj_t)&synthio_note_set_ring_waveform_loop_end_obj);
 
@@ -524,12 +536,26 @@ static const mp_rom_map_elem_t synthio_note_locals_dict_table[] = {
 };
 static MP_DEFINE_CONST_DICT(synthio_note_locals_dict, synthio_note_locals_dict_table);
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 MP_DEFINE_CONST_OBJ_TYPE(
     synthio_note_type,
     MP_QSTR_Note,
     MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
     make_new, synthio_note_make_new,
     attr, cp_compat_attr,
+    locals_dict, &synthio_note_locals_dict,
+    print, note_print
+    );
+#endif
+
+MP_DEFINE_CONST_OBJ_TYPE(
+    audiovoices_note_type,
+    MP_QSTR_Note,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, synthio_note_make_new,
+#ifndef AUDIODSP_CIRCUITPYTHON
+    attr, cp_compat_attr,
+#endif
     locals_dict, &synthio_note_locals_dict,
     print, note_print
     );

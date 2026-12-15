@@ -8,3 +8,7 @@ audiopump\.Tap\.(play|stop|playing)
 
 # The function table native effects modules look up, not for Python callers.
 audiocore\._api
+
+# Native audiovoices imports these shared types from synthio.mpy.
+synthio\._voice_note
+synthio\._voice_synth

@@ -21,6 +21,7 @@ import math
 import unittest
 
 import audiocore
+import audiovoices
 import synthio
 
 SINE = array.array("h", [int(28000 * math.sin(2 * math.pi * i / 256))
@@ -32,16 +33,18 @@ def sounding(synth):
 
 
 class PressSemantics(unittest.TestCase):
+    synth_type = synthio.Synthesizer
+
     def _synth(self):
-        return synthio.Synthesizer(sample_rate=48000, channel_count=1)
+        return self.synth_type(sample_rate=48000, channel_count=1)
 
     def test_refuses_when_full(self):
         s = self._synth()
         notes = [synthio.Note(100.0 + 50 * i, waveform=SINE, amplitude=0.05)
-                 for i in range(synthio.Synthesizer.max_polyphony + 7)]
+                 for i in range(s.max_polyphony + 7)]
         for n in notes:
             s.press(n)
-        self.assertEqual(len(s.pressed), synthio.Synthesizer.max_polyphony)
+        self.assertEqual(len(s.pressed), s.max_polyphony)
         # the FIRST max_polyphony notes survive; the excess was refused
         self.assertIn(100.0, sounding(s))
         self.assertNotIn(notes[-1].frequency, sounding(s))
@@ -49,11 +52,11 @@ class PressSemantics(unittest.TestCase):
     def test_at_cap_repress_evicts_nothing(self):
         s = self._synth()
         notes = [synthio.Note(100.0 + 50 * i, waveform=SINE, amplitude=0.05)
-                 for i in range(synthio.Synthesizer.max_polyphony)]
+                 for i in range(s.max_polyphony)]
         for n in notes:
             s.press(n)
         s.press(notes[7])
-        self.assertEqual(len(s.pressed), synthio.Synthesizer.max_polyphony)
+        self.assertEqual(len(s.pressed), s.max_polyphony)
         self.assertIn(notes[0], s.pressed)
 
     def test_repress_keeps_phase_and_reattacks_from_level(self):
@@ -98,14 +101,19 @@ class FilterCascade(unittest.TestCase):
     def _noise_render(self, filt, blocks=40):
         noise = array.array("h", [((i * 12347) % 30001) - 15000
                                   for i in range(8192)])
-        s = synthio.Synthesizer(sample_rate=48000, channel_count=1)
-        n = synthio.Note(48000 / 8192.0, waveform=noise, amplitude=0.8,
-                         filter=filt)
+        s = audiovoices.Synthesizer(sample_rate=48000, channel_count=1)
+        n = audiovoices.Note(48000 / 8192.0, waveform=noise, amplitude=0.8,
+                             filter=filt)
         s.press(n)
         out = bytearray()
         for _ in range(blocks):
             out.extend(bytes(audiocore.get_buffer(s)[1]))
         return bytes(out)
+
+    def test_empty_filter_bypasses_the_cascade(self):
+        plain = self._noise_render(None)
+        self.assertEqual(self._noise_render([]), plain)
+        self.assertEqual(self._noise_render(()), plain)
 
     def test_single_element_tuple_matches_single_filter(self):
         one = self._noise_render(
@@ -132,13 +140,27 @@ class FilterCascade(unittest.TestCase):
         two = hf_energy(self._noise_render((b(), b())))
         self.assertLess(two, one // 2)
 
+    def test_shared_biquads_have_independent_history_on_each_note(self):
+        def filters():
+            return [synthio.Biquad(synthio.FilterMode.LOW_PASS, 2000.0, Q=0.707)
+                    for _ in range(4)]
+
+        def render(shared):
+            synth = audiovoices.Synthesizer(sample_rate=48000)
+            chain = filters()
+            synth.press(audiovoices.Note(220, filter=chain))
+            synth.press(audiovoices.Note(330, filter=chain if shared else filters()))
+            return b"".join(bytes(audiocore.get_buffer(synth)[1]) for _ in range(4))
+
+        self.assertEqual(render(True), render(False))
+
     def test_validation(self):
         b = synthio.Biquad(synthio.FilterMode.LOW_PASS, 2000.0, Q=0.707)
         with self.assertRaises(ValueError):
-            synthio.Note(100.0, filter=(b, b, b, b, b))
+            audiovoices.Note(100.0, filter=(b, b, b, b, b))
         with self.assertRaises(TypeError):
-            synthio.Note(100.0, filter=(b, "nope"))
-        synthio.Note(100.0, filter=(b, b, b, b))  # four stages: fine
+            audiovoices.Note(100.0, filter=(b, "nope"))
+        audiovoices.Note(100.0, filter=(b, b, b, b))  # four stages: fine
 
 
 class RefusedCountTest(unittest.TestCase):
@@ -152,7 +174,7 @@ class RefusedCountTest(unittest.TestCase):
     """
 
     def _synth(self):
-        return synthio.Synthesizer(sample_rate=8000, channel_count=1)
+        return audiovoices.Synthesizer(sample_rate=8000, channel_count=1)
 
     def test_it_starts_at_zero_and_stays_there_while_there_is_room(self):
         synth = self._synth()
@@ -186,6 +208,10 @@ class RefusedCountTest(unittest.TestCase):
         synth.release_all()
         self.assertEqual(synth.refused, before)
         self.assertEqual(before, 3)
+
+
+class ExtendedPressSemantics(PressSemantics):
+    synth_type = audiovoices.Synthesizer
 
 
 if __name__ == "__main__":

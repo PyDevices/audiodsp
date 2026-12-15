@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The one gate that can see a synthio voice-ceiling change (audiodsp#27).
+"""The one gate that can see a change to the audiovoices ceiling (audiodsp#27).
 
 WHAT THIS COVERS THAT THE OTHER FOUR CANNOT
 ===========================================
@@ -17,40 +17,32 @@ four. `mixdown_knee_probe.py`'s material crosses the +/-28000 knee, where
 sample, so its output moves when the ceiling moves.
 
 Scope, stated narrowly on purpose: the CPython target reads exactly ONE
-of the ceiling's five sites, `src/cpython/synthio.py`'s
+of the ceiling's six sites, `src/cpython/audiovoices.py`'s
 `Synthesizer.max_polyphony`, which it hands to `_audiodsp.mixdown_i32` as
 the limiter divisor. That is the only site this gate observes. The
 header, `micropython.mk` and `micropython.cmake` copies are read by no CI
 gate at all, so `tests/test_voice_ceiling_consistency.py` is still the
 guard against a half-applied change. What this gate adds is the other
-failure: a ceiling moved CONSISTENTLY across all five sites, which that
+failure: a ceiling moved CONSISTENTLY across all six sites, which that
 test passes by construction and which silently changes the audio.
 
 WHAT IS ENFORCED AGAINST WHAT -- read this before trusting the word
 "oracle" anywhere near this file
 ================================================================
 
-Check (a), the gate proper: the probe's full stdout must equal
-`stdout` in the golden. `stdout` is THIS PORT's output, not the
-CircuitPython oracle's, and above the knee the two cannot agree. The
-port ships CIRCUITPY_SYNTHIO_MAX_CHANNELS=64 and the pinned oracle is
-built at 14; SYNTHIO_MIX_DOWN_SCALE is 129 at 64 and 623 at 14, and it
-scales every sample past the knee. So no material can be both above the
-knee and oracle-identical. The above-knee half of this gate is therefore
-NOT oracle-enforced, and nothing here should be described as if it were.
-That divergence is the ceiling and nothing else, and it is written
-down: docs/dev/upstream-record.md, "The ceiling later moved 14 -> 64, which
-gives up that alignment above the knee".
+Check (a) compares the probe's full stdout with `stdout` in the golden.
+The stored CircuitPython reference used 64 voices too. A stock unix
+coverage build at 14 uses a different limiter above the knee.
 
 Check (b), the anti-launder tripwire, and the only check here that
 survives a re-capture: the ceiling this interpreter actually reports
-(`synthio.Synthesizer.max_polyphony`) must equal `port_max_polyphony` in
+(`audiovoices.Synthesizer.max_polyphony`) must equal `port_max_polyphony` in
 the golden. Re-capture `stdout` under a changed ceiling and check (a)
 goes green again -- but (b) goes red, because the golden still declares
 the old number. Getting green then requires editing `port_max_polyphony`
 too, which puts the ceiling change on one visible, reviewable line of the
 diff instead of hiding it inside ten changed digests. This was measured,
-not assumed: with `src/cpython/synthio.py`'s ceiling set to 24 and
+not assumed: with `src/cpython/audiovoices.py`'s ceiling set to 24 and
 `stdout` re-captured, (a) passed and (b) failed.
 
 Check (c), narrow and worth having anyway: the below_knee lines of the
@@ -68,15 +60,15 @@ REPRODUCING THE PLANTED FAULT (there is a trap here)
 ====================================================
 
 Edit `max_polyphony = 64` to some other two-digit number in
-`src/cpython/synthio.py` and run this gate; it must exit non-zero. Then
-`git checkout -- src/cpython/synthio.py` and run it again; it must be
+`src/cpython/audiovoices.py` and run this gate; it must exit non-zero. Then
+`git checkout -- src/cpython/audiovoices.py` and run it again; it must be
 green. **Delete `src/cpython/__pycache__` between those steps.** `= 64`
 and `= 24` are the same byte length, and CPython validates a cached .pyc
 on (source mtime, source size) -- so a plant and a revert inside the same
 second leave a stale .pyc that passes validation, and the gate then
 reports the planted fault's numbers against a source that says 64. That
 looked exactly like a broken revert here on 2026-09-06 and was not one.
-Check `python -c "import synthio; print(synthio.Synthesizer.max_polyphony)"`
+Check `python -c "import audiovoices; print(audiovoices.Synthesizer.max_polyphony)"`
 after each step rather than trusting the file.
 
 CAPTURING
@@ -138,7 +130,7 @@ if "--capture-reference" in sys.argv:
     index = sys.argv.index("--capture-reference")
     name, binary = sys.argv[index + 1], sys.argv[index + 2]
     binary_path = Path(binary).resolve()
-    output = run([str(binary_path), str(PROBE)])
+    output = run([str(binary_path), str(PROBE), "--stock"])
     fixture[f"{name}_stdout"] = output.decode().splitlines()
     fixture[f"{name}_binary_sha256"] = hashlib.sha256(
         binary_path.read_bytes()).hexdigest()
@@ -179,8 +171,8 @@ if actual != expected:
         f"{REFERENCE_MACHINE})",
         f"  digest  {digest}",
         "",
-        "  This gate exists to notice a change to the synthio voice "
-        "ceiling -- src/cpython/synthio.py's max_polyphony, the divisor "
+        "  This gate exists to notice a change to the audiovoices voice "
+        "ceiling -- src/cpython/audiovoices.py's max_polyphony, the divisor "
         "handed to _audiodsp.mixdown_i32. If you changed it, that is what "
         "you are looking at. If you did not, something moved the "
         "above-knee limiter arithmetic.",
@@ -209,14 +201,14 @@ if actual != expected:
 # module docstring.
 ceiling = subprocess.run(
     [sys.executable, "-c",
-     "import synthio; print(synthio.Synthesizer.max_polyphony)"],
+     "import audiovoices; print(audiovoices.Synthesizer.max_polyphony)"],
     cwd=ROOT, env=os.environ.copy(), capture_output=True, check=False,
 )
 if ceiling.returncode or not ceiling.stdout.strip().isdigit():
     sys.stderr.buffer.write(ceiling.stdout)
     sys.stderr.buffer.write(ceiling.stderr)
     raise SystemExit(
-        "could not read synthio.Synthesizer.max_polyphony from this build; "
+        "could not read audiovoices.Synthesizer.max_polyphony from this build; "
         "the gate cannot confirm which voice ceiling produced the output "
         "above, so it is not reporting a pass.")
 declared = fixture["port_max_polyphony"]

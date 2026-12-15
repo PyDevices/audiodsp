@@ -12,10 +12,15 @@
 #include "audiosampler/Sampler.h"
 #include "audiosampler/SamplerVoice.h"
 #include "cp_compat/audiodsp_build.h"
+#include "audiovoices/voices.h"
 
 static const mp_rom_map_elem_t audiovoices_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_audiovoices) },
     AUDIODSP_BUILD_GLOBALS,
+    #ifndef AUDIODSP_NATIVE_MODULE
+    { MP_ROM_QSTR(MP_QSTR_Note), MP_ROM_PTR(&audiovoices_note_type) },
+    { MP_ROM_QSTR(MP_QSTR_Synthesizer), MP_ROM_PTR(&audiovoices_synthesizer_type) },
+    #endif
 
     { MP_ROM_QSTR(MP_QSTR_Sampler), MP_ROM_PTR(&audiosampler_sampler_type) },
     { MP_ROM_QSTR(MP_QSTR_SamplerVoice),

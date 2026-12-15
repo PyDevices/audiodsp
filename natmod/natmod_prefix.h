@@ -9,6 +9,7 @@
 #define NATMOD_PREFIX_H
 
 #define MICROPY_PY_ARRAY (1)
+#define AUDIODSP_NATIVE_MODULE (1)
 
 // What build.py fills in when the module is imported.
 extern const void *natmod_objs[];

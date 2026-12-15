@@ -14,11 +14,27 @@
 
 #include "py/obj.h"
 
+#include "audiovoices/voices.h"
+
+#define SYNTHIO_NOTE_MAX_FILTER_STAGES (4)
+
+#ifdef AUDIODSP_CIRCUITPYTHON
+#include "synthio/__init__.h"
+
+// Keep the native Note as the prefix. A stock note has only stage zero.
+typedef struct {
+    synthio_note_obj_t note;
+    mp_obj_t render_filter;
+    biquad_filter_state extra[SYNTHIO_NOTE_MAX_FILTER_STAGES - 1];
+} audiovoices_note_obj_t;
+
+static inline biquad_filter_state *note_filter_state(synthio_note_obj_t *note, size_t stage) {
+    return stage ? &((audiovoices_note_obj_t *)note)->extra[stage - 1] : &note->filter_state;
+}
+#else
 #include "synthio/Biquad.h"
 #include "synthio/LFO.h"
 #include "synthio/__init__.h"
-
-#define SYNTHIO_NOTE_MAX_FILTER_STAGES (4)
 
 typedef struct synthio_note_obj {
     mp_obj_base_t base;
@@ -28,6 +44,7 @@ typedef struct synthio_note_obj {
     mp_float_t frequency, ring_frequency;
     mp_obj_t waveform_obj, envelope_obj, ring_waveform_obj;
     mp_obj_t filter_obj;
+    mp_obj_t render_filter;
 
     // Serial filter cascade (audiodsp extension, issue #11): Note.filter
     // accepts a Biquad or a tuple/list of up to
@@ -62,7 +79,6 @@ mp_float_t common_hal_synthio_note_get_frequency(synthio_note_obj_t *self);
 void common_hal_synthio_note_set_frequency(synthio_note_obj_t *self, mp_float_t value);
 
 mp_obj_t common_hal_synthio_note_get_filter_obj(synthio_note_obj_t *self);
-void common_hal_synthio_note_set_filter(synthio_note_obj_t *self, mp_obj_t biquad);
 
 mp_obj_t common_hal_synthio_note_get_panning(synthio_note_obj_t *self);
 void common_hal_synthio_note_set_panning(synthio_note_obj_t *self, mp_obj_t value);
@@ -101,5 +117,28 @@ mp_obj_t common_hal_synthio_note_get_envelope_obj(synthio_note_obj_t *self);
 void common_hal_synthio_note_set_envelope(synthio_note_obj_t *self, mp_obj_t value);
 
 void synthio_note_recalculate(synthio_note_obj_t *self, int32_t sample_rate);
-uint32_t synthio_note_step(synthio_note_obj_t *self, int32_t sample_rate, int16_t dur, int16_t loudness[2]);
-void synthio_note_start(synthio_note_obj_t *self, int32_t sample_rate);
+typedef synthio_note_obj_t audiovoices_note_obj_t;
+
+static inline biquad_filter_state *note_filter_state(synthio_note_obj_t *note, size_t stage) {
+    return &note->filter_state[stage];
+}
+#endif
+
+static inline void audiodsp_note_reset_filters(synthio_note_obj_t *note) {
+    size_t count = SYNTHIO_NOTE_MAX_FILTER_STAGES;
+    #ifdef AUDIODSP_CIRCUITPYTHON
+    if (note->base.type == &synthio_note_type) {
+        count = 1;
+    }
+    #endif
+    for (size_t i = 0; i < count; i++) {
+        synthio_biquad_filter_reset(note_filter_state(note, i));
+    }
+}
+
+static inline bool synthio_is_note(mp_obj_t obj) {
+    return mp_obj_is_type(obj, &synthio_note_type) || mp_obj_is_type(obj, &audiovoices_note_type);
+}
+
+uint32_t audiodsp_note_step(synthio_note_obj_t *self, int32_t sample_rate, int16_t dur, int16_t loudness[2]);
+void audiodsp_note_start(synthio_note_obj_t *self, int32_t sample_rate);

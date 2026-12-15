@@ -22,6 +22,7 @@ import array
 import unittest
 from unittest import mock
 
+import audiovoices
 import synthio
 
 _ENVELOPE = synthio.Envelope(
@@ -40,6 +41,8 @@ def _mixed_down_zeros(synth, channels):
 
 
 class SilentRenderTest(unittest.TestCase):
+    synth_type = synthio.Synthesizer
+
     def _count_mixdowns(self):
         real = synthio._audiodsp.mixdown_i32
         spy = mock.Mock(side_effect=real)
@@ -47,7 +50,7 @@ class SilentRenderTest(unittest.TestCase):
 
     def test_idle_synth_is_silence_without_a_mixdown(self):
         for channels in (1, 2):
-            synth = synthio.Synthesizer(sample_rate=48000, channel_count=channels)
+            synth = self.synth_type(sample_rate=48000, channel_count=channels)
             patch, spy = self._count_mixdowns()
             with patch:
                 blocks = [_block(synth) for _ in range(8)]
@@ -58,12 +61,12 @@ class SilentRenderTest(unittest.TestCase):
             self.assertEqual(spy.call_count, 0, "silent block took the slow path")
 
     def test_single_channel_output_matches(self):
-        synth = synthio.Synthesizer(sample_rate=48000, channel_count=2)
+        synth = self.synth_type(sample_rate=48000, channel_count=2)
         self.assertEqual(_block(synth, single_channel_output=True),
                          _mixed_down_zeros(synth, 1))
 
     def test_finished_note_falls_back_to_the_fast_path(self):
-        synth = synthio.Synthesizer(
+        synth = self.synth_type(
             sample_rate=48000, channel_count=1, envelope=_ENVELOPE)
         synth.press(synthio.Note(
             frequency=110.0, waveform=array.array("h", [32767] * 64)))
@@ -90,10 +93,14 @@ class SilentRenderTest(unittest.TestCase):
 
     def test_blocks_still_advance_on_a_silent_block(self):
         """The shortcut skips voices, not the clock that LFOs read."""
-        synth = synthio.Synthesizer(sample_rate=48000)
+        synth = self.synth_type(sample_rate=48000)
         before = synthio._CLOCK.tick
         _block(synth)
         self.assertEqual(synthio._CLOCK.tick, before + 1)
+
+
+class ExtendedSilentRenderTest(SilentRenderTest):
+    synth_type = audiovoices.Synthesizer
 
 
 if __name__ == "__main__":

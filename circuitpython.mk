@@ -54,6 +54,11 @@ AUDIODSP_CP_SOURCES += \
 ifneq ($(filter audiopump,$(AUDIODSP_CP_SELECTED)),)
 AUDIODSP_CP_SOURCES += $(AUDIODSP_CP_SRC)/audiopump/audiopump_tap.c
 endif
+ifneq ($(filter audiovoices,$(AUDIODSP_CP_SELECTED)),)
+AUDIODSP_CP_SOURCES += $(addprefix $(AUDIODSP_CP_SRC)/, \
+    synthio/__init__.c synthio/Note.c synthio/Synthesizer.c \
+    shared/audiodsp_envelope.c shared/audiodsp_pump_lock.c)
+endif
 CFLAGS_USERMOD += -DAUDIODSP_CIRCUITPYTHON=1
 ifneq ($(MPAUDIO_LEFT_OUT),)
 CFLAGS_USERMOD += $(addprefix -DAUDIODSP_WITHOUT_,$(addsuffix =1,$(shell echo $(MPAUDIO_LEFT_OUT) | tr a-z A-Z)))

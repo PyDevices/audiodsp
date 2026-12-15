@@ -14,12 +14,14 @@
 
 #include <stdint.h>
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 #include "cp_compat/argcheck.h"
 #include "cp_compat/context_manager_helpers.h"
 #include "cp_compat/enum.h"
 #include "cp_compat/objproperty.h"
 #include "cp_compat/util.h"
 #include "synthio/LFO.h"
+#endif
 #include "synthio/Note.h"
 #include "synthio/Synthesizer.h"
 #include "synthio/__init__.h"
@@ -30,7 +32,7 @@
 
 // --- from shared-module/synthio/Synthesizer.c -----------------------------
 
-void common_hal_synthio_synthesizer_construct(synthio_synthesizer_obj_t *self,
+static void common_hal_synthio_synthesizer_construct(synthio_synthesizer_obj_t *self,
     uint32_t sample_rate, int channel_count, mp_obj_t waveform_obj,
     mp_obj_t envelope_obj) {
 
@@ -38,7 +40,7 @@ void common_hal_synthio_synthesizer_construct(synthio_synthesizer_obj_t *self,
     self->blocks = mp_obj_new_list(0, NULL);
 }
 
-void common_hal_synthio_synthesizer_deinit(synthio_synthesizer_obj_t *self) {
+static void common_hal_synthio_synthesizer_deinit(synthio_synthesizer_obj_t *self) {
     // The whole body. mark_deinit is not the damage; the pointer
     // nulling AFTER it is -- the funnel's guard has already let a
     // pull in by then, and the pull writes into a buffer that has
@@ -48,12 +50,12 @@ void common_hal_synthio_synthesizer_deinit(synthio_synthesizer_obj_t *self) {
     audiodsp_pump_lock_release();
 }
 
-void synthio_synthesizer_reset_buffer(synthio_synthesizer_obj_t *self,
+static void synthio_synthesizer_reset_buffer(synthio_synthesizer_obj_t *self,
     bool single_channel_output, uint8_t channel) {
     synthio_synth_reset_buffer(&self->synth, single_channel_output, channel);
 }
 
-audioio_get_buffer_result_t synthio_synthesizer_get_buffer(synthio_synthesizer_obj_t *self,
+static audioio_get_buffer_result_t synthio_synthesizer_get_buffer(synthio_synthesizer_obj_t *self,
     bool single_channel_output, uint8_t channel, uint8_t **buffer, uint32_t *buffer_length) {
     if (audiosample_deinited(&self->synth.base)) {
         *buffer_length = 0;
@@ -97,7 +99,7 @@ audioio_get_buffer_result_t synthio_synthesizer_get_buffer(synthio_synthesizer_o
     return GET_BUFFER_MORE_DATA;
 }
 
-void common_hal_synthio_synthesizer_release_all(synthio_synthesizer_obj_t *self) {
+void audiodsp_synthesizer_release_all(synthio_synthesizer_obj_t *self) {
     for (size_t i = 0; i < CIRCUITPY_SYNTHIO_MAX_CHANNELS; i++) {
         if (self->synth.span.note_obj[i] != SYNTHIO_SILENCE) {
             synthio_span_change_note(&self->synth, self->synth.span.note_obj[i], SYNTHIO_SILENCE);
@@ -106,7 +108,7 @@ void common_hal_synthio_synthesizer_release_all(synthio_synthesizer_obj_t *self)
 }
 
 static bool is_note(mp_obj_t note_in) {
-    return mp_obj_is_small_int(note_in) || mp_obj_is_type(note_in, &synthio_note_type);
+    return mp_obj_is_small_int(note_in) || synthio_is_note(note_in);
 }
 
 static mp_obj_t validate_note(mp_obj_t note_in) {
@@ -114,14 +116,14 @@ static mp_obj_t validate_note(mp_obj_t note_in) {
         mp_arg_validate_int_range(mp_obj_get_int(note_in), 0, 127, MP_QSTR_note);
     } else {
         const mp_obj_type_t *note_type = mp_obj_get_type(note_in);
-        if (note_type != &synthio_note_type) {
+        if (!synthio_is_note(note_in)) {
             mp_raise_TypeError_varg(MP_ERROR_TEXT("%q must be of type %q or %q, not %q"), MP_QSTR_note, MP_QSTR_int, MP_QSTR_Note, note_type->name);
         }
     }
     return note_in;
 }
 
-void common_hal_synthio_synthesizer_release(synthio_synthesizer_obj_t *self, mp_obj_t to_release) {
+static void common_hal_synthio_synthesizer_release(synthio_synthesizer_obj_t *self, mp_obj_t to_release) {
     if (is_note(to_release)) {
         synthio_span_change_note(&self->synth, validate_note(to_release), SYNTHIO_SILENCE);
         return;
@@ -135,11 +137,11 @@ void common_hal_synthio_synthesizer_release(synthio_synthesizer_obj_t *self, mp_
     }
 }
 
-void common_hal_synthio_synthesizer_press(synthio_synthesizer_obj_t *self, mp_obj_t to_press) {
+static void common_hal_synthio_synthesizer_press(synthio_synthesizer_obj_t *self, mp_obj_t to_press) {
     if (is_note(to_press)) {
         if (!mp_obj_is_small_int(to_press)) {
             synthio_note_obj_t *note = MP_OBJ_TO_PTR(to_press);
-            synthio_note_start(note, self->synth.base.sample_rate);
+            audiodsp_note_start(note, self->synth.base.sample_rate);
         }
         synthio_span_change_note(&self->synth, SYNTHIO_SILENCE, validate_note(to_press));
         return;
@@ -152,13 +154,13 @@ void common_hal_synthio_synthesizer_press(synthio_synthesizer_obj_t *self, mp_ob
         note_obj = validate_note(note_obj);
         if (!mp_obj_is_small_int(note_obj)) {
             synthio_note_obj_t *note = MP_OBJ_TO_PTR(note_obj);
-            synthio_note_start(note, self->synth.base.sample_rate);
+            audiodsp_note_start(note, self->synth.base.sample_rate);
         }
         synthio_span_change_note(&self->synth, SYNTHIO_SILENCE, note_obj);
     }
 }
 
-void common_hal_synthio_synthesizer_retrigger(synthio_synthesizer_obj_t *self, mp_obj_t to_retrigger) {
+static void common_hal_synthio_synthesizer_retrigger(synthio_synthesizer_obj_t *self, mp_obj_t to_retrigger) {
     if (mp_obj_is_type(to_retrigger, &synthio_lfo_type)) {
         synthio_lfo_obj_t *lfo = MP_OBJ_TO_PTR(mp_arg_validate_type(to_retrigger, &synthio_lfo_type, MP_QSTR_retrigger));
         common_hal_synthio_lfo_retrigger(lfo);
@@ -174,7 +176,7 @@ void common_hal_synthio_synthesizer_retrigger(synthio_synthesizer_obj_t *self, m
     }
 }
 
-mp_obj_t common_hal_synthio_synthesizer_get_pressed_notes(synthio_synthesizer_obj_t *self) {
+static mp_obj_t common_hal_synthio_synthesizer_get_pressed_notes(synthio_synthesizer_obj_t *self) {
     int count = 0;
     for (int chan = 0; chan < CIRCUITPY_SYNTHIO_MAX_CHANNELS; chan++) {
         if (self->synth.span.note_obj[chan] != SYNTHIO_SILENCE && SYNTHIO_NOTE_IS_PLAYING(&self->synth, chan)) {
@@ -190,18 +192,18 @@ mp_obj_t common_hal_synthio_synthesizer_get_pressed_notes(synthio_synthesizer_ob
     return MP_OBJ_FROM_PTR(result);
 }
 
-envelope_state_e common_hal_synthio_synthesizer_note_info(synthio_synthesizer_obj_t *self, mp_obj_t note, mp_float_t *vol_out) {
+static envelope_state_e common_hal_synthio_synthesizer_note_info(synthio_synthesizer_obj_t *self, mp_obj_t note, mp_float_t *vol_out) {
     for (int chan = 0; chan < CIRCUITPY_SYNTHIO_MAX_CHANNELS; chan++) {
         if (self->synth.span.note_obj[chan] == note) {
             *vol_out = self->synth.envelope_state[chan].level / MICROPY_FLOAT_CONST(32767.);
-            return self->synth.envelope_state[chan].state;
+            return (envelope_state_e)self->synth.envelope_state[chan].state;
         }
     }
     return (envelope_state_e) - 1;
 }
 
 
-mp_obj_t common_hal_synthio_synthesizer_get_blocks(synthio_synthesizer_obj_t *self) {
+static mp_obj_t common_hal_synthio_synthesizer_get_blocks(synthio_synthesizer_obj_t *self) {
     return self->blocks;
 }
 
@@ -218,7 +220,7 @@ static mp_obj_t synthio_synthesizer_make_new(const mp_obj_type_t *type, size_t n
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all_kw_array(n_args, n_kw, all_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
 
-    synthio_synthesizer_obj_t *self = mp_obj_malloc(synthio_synthesizer_obj_t, &synthio_synthesizer_type);
+    synthio_synthesizer_obj_t *self = mp_obj_malloc(synthio_synthesizer_obj_t, type);
     common_hal_synthio_synthesizer_construct(self,
         mp_arg_validate_int_min(args[ARG_sample_rate].u_int, 1, MP_QSTR_sample_rate),
         args[ARG_channel_count].u_int,
@@ -277,7 +279,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(synthio_synthesizer_change_obj, 1, synthio_syn
 static mp_obj_t synthio_synthesizer_release_all_then_press(mp_obj_t self_in, mp_obj_t press) {
     synthio_synthesizer_obj_t *self = MP_OBJ_TO_PTR(self_in);
     check_for_deinit(self);
-    common_hal_synthio_synthesizer_release_all(self);
+    audiodsp_synthesizer_release_all(self);
     common_hal_synthio_synthesizer_press(self, press);
     return mp_const_none;
 }
@@ -286,7 +288,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(synthio_synthesizer_release_all_then_press_obj,
 static mp_obj_t synthio_synthesizer_release_all(mp_obj_t self_in) {
     synthio_synthesizer_obj_t *self = MP_OBJ_TO_PTR(self_in);
     check_for_deinit(self);
-    common_hal_synthio_synthesizer_release_all(self);
+    audiodsp_synthesizer_release_all(self);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_release_all_obj, synthio_synthesizer_release_all);
@@ -303,7 +305,7 @@ static mp_obj_t synthio_synthesizer_obj_get_envelope(mp_obj_t self_in) {
     check_for_deinit(self);
     return synthio_synth_envelope_get(&self->synth);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_envelope_obj, synthio_synthesizer_obj_get_envelope);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_envelope_obj, synthio_synthesizer_obj_get_envelope);
 
 static mp_obj_t synthio_synthesizer_obj_set_envelope(mp_obj_t self_in, mp_obj_t envelope) {
     synthio_synthesizer_obj_t *self = MP_OBJ_TO_PTR(self_in);
@@ -311,9 +313,9 @@ static mp_obj_t synthio_synthesizer_obj_set_envelope(mp_obj_t self_in, mp_obj_t 
     synthio_synth_envelope_set(&self->synth, envelope);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_synthesizer_set_envelope_obj, synthio_synthesizer_obj_set_envelope);
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_synthesizer_set_envelope_obj, synthio_synthesizer_obj_set_envelope);
 
-MP_PROPERTY_GETSET(synthio_synthesizer_envelope_obj,
+static MP_PROPERTY_GETSET(synthio_synthesizer_envelope_obj,
     (mp_obj_t)&synthio_synthesizer_get_envelope_obj,
     (mp_obj_t)&synthio_synthesizer_set_envelope_obj);
 
@@ -322,9 +324,9 @@ static mp_obj_t synthio_synthesizer_obj_get_pressed(mp_obj_t self_in) {
     check_for_deinit(self);
     return common_hal_synthio_synthesizer_get_pressed_notes(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_pressed_obj, synthio_synthesizer_obj_get_pressed);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_pressed_obj, synthio_synthesizer_obj_get_pressed);
 
-MP_PROPERTY_GETTER(synthio_synthesizer_pressed_obj,
+static MP_PROPERTY_GETTER(synthio_synthesizer_pressed_obj,
     (mp_obj_t)&synthio_synthesizer_get_pressed_obj);
 
 //|     refused: int
@@ -348,10 +350,10 @@ static mp_obj_t synthio_synthesizer_obj_get_refused(mp_obj_t self_in) {
     check_for_deinit(self);
     return mp_obj_new_int_from_uint(self->synth.refused);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_refused_obj,
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_refused_obj,
     synthio_synthesizer_obj_get_refused);
 
-MP_PROPERTY_GETTER(synthio_synthesizer_refused_obj,
+static MP_PROPERTY_GETTER(synthio_synthesizer_refused_obj,
     (mp_obj_t)&synthio_synthesizer_get_refused_obj);
 
 static mp_obj_t synthio_synthesizer_obj_note_info(mp_obj_t self_in, mp_obj_t note) {
@@ -362,16 +364,16 @@ static mp_obj_t synthio_synthesizer_obj_note_info(mp_obj_t self_in, mp_obj_t not
     mp_obj_t items[] = { cp_enum_find(&synthio_note_state_type, state), mp_obj_new_float(vol) };
     return mp_obj_new_tuple(2, items);
 }
-MP_DEFINE_CONST_FUN_OBJ_2(synthio_synthesizer_note_info_obj, synthio_synthesizer_obj_note_info);
+static MP_DEFINE_CONST_FUN_OBJ_2(synthio_synthesizer_note_info_obj, synthio_synthesizer_obj_note_info);
 
 static mp_obj_t synthio_synthesizer_obj_get_blocks(mp_obj_t self_in) {
     synthio_synthesizer_obj_t *self = MP_OBJ_TO_PTR(self_in);
     check_for_deinit(self);
     return common_hal_synthio_synthesizer_get_blocks(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_blocks_obj, synthio_synthesizer_obj_get_blocks);
+static MP_DEFINE_CONST_FUN_OBJ_1(synthio_synthesizer_get_blocks_obj, synthio_synthesizer_obj_get_blocks);
 
-MP_PROPERTY_GETTER(synthio_synthesizer_blocks_obj,
+static MP_PROPERTY_GETTER(synthio_synthesizer_blocks_obj,
     (mp_obj_t)&synthio_synthesizer_get_blocks_obj);
 
 static const mp_rom_map_elem_t synthio_synthesizer_locals_dict_table[] = {
@@ -403,12 +405,26 @@ static const audiosample_p_t synthio_synthesizer_proto = {
     .get_buffer = (audiosample_get_buffer_fun)synthio_synthesizer_get_buffer,
 };
 
+#ifndef AUDIODSP_CIRCUITPYTHON
 MP_DEFINE_CONST_OBJ_TYPE(
     synthio_synthesizer_type,
     MP_QSTR_Synthesizer,
     MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
     make_new, synthio_synthesizer_make_new,
     attr, cp_compat_attr,
+    locals_dict, &synthio_synthesizer_locals_dict,
+    protocol, &synthio_synthesizer_proto
+    );
+#endif
+
+MP_DEFINE_CONST_OBJ_TYPE(
+    audiovoices_synthesizer_type,
+    MP_QSTR_Synthesizer,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, synthio_synthesizer_make_new,
+#ifndef AUDIODSP_CIRCUITPYTHON
+    attr, cp_compat_attr,
+#endif
     locals_dict, &synthio_synthesizer_locals_dict,
     protocol, &synthio_synthesizer_proto
     );

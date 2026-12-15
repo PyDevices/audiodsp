@@ -159,9 +159,8 @@ PROBES = (
     # and MicroPython ran CircuitPython's Q15, 11 LSB apart by the eighth
     # sample of an 800 Hz low-pass. Comparing the interpreters is what sees it.
     ("biquad_component_probe.py", "audiofilters",
-     {"circuitpython": "this probe also covers Note.filter cascades, which "
-                       "are this port's extension and which CircuitPython "
-                       "refuses, and its biquads are CircuitPython main's "
+     {"circuitpython": "the stock oracle lacks audiovoices.Note cascades. "
+                       "Its biquads are CircuitPython main's "
                        "(ae47a3f15d), ahead of the pinned 11.0.0-alpha.2. "
                        "See docs/dev/upstream-and-parity.md"},
      None),
