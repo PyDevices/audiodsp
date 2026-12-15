@@ -36,10 +36,11 @@ mixer.voice[1].level = 1.0      # walks up over the same frames
 CircuitPython holds a level change until the voice's next zero crossing. That
 keeps a single waveform clean, but it doesn't help a crossfade: the dry and wet
 voices cross zero at different moments, and a voice with a DC offset may not
-cross at all. Left at 0, the default, the Mixer is CircuitPython's.
+cross at all. At the default of 0, level changes wait for a zero crossing.
 
-**On CircuitPython:** `level_ramp` doesn't exist. Fade with many small level
-moves instead.
+CircuitPython's own `audiomixer.Mixer` has no `level_ramp`. Use
+[`audioutility.Mixer`](../reference/mixing-and-routing.md#mixer-voices)
+for ramps on all three runtimes.
 
 ### Ramp a Flanger's mix
 
@@ -54,7 +55,9 @@ flanger.mix = 1.0               # walks up over the next 960 frames
 
 The default is 0, which behaves as CircuitPython does.
 
-**On CircuitPython:** `mix_ramp` doesn't exist.
+CircuitPython's own `audiodelays.Flanger` has no `mix_ramp`. Use
+[`audiospace.Flanger`](../reference/filters-and-effects.md#audiospace)
+for ramps on all three runtimes.
 
 ### Give a note a steeper filter
 

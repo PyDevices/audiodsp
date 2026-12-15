@@ -7,6 +7,8 @@
 from types import TracebackType
 from typing import Protocol, Self, Sequence
 
+_BlockInput = float | object | None
+
 __version__: str
 """The audiodsp package version."""
 __revision__: str
@@ -20,6 +22,53 @@ class _AudioSample(Protocol):
     def bits_per_sample(self) -> int: ...
     @property
     def channel_count(self) -> int: ...
+
+class Flanger:
+    """Sweep a short delay with the same controls as `audiodelays.Flanger`.
+
+    Set `mix_ramp` to smooth changes in the balance between dry and delayed audio.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_delay_ms: int = 10,
+        min_delay_ms: _BlockInput = ...,
+        rate: _BlockInput = ...,
+        depth: _BlockInput = ...,
+        feedback: _BlockInput = ...,
+        mix: _BlockInput = ...,
+        invert: bool = False,
+        buffer_size: int = 512,
+        sample_rate: int = 8000,
+        bits_per_sample: int = 16,
+        samples_signed: bool = True,
+        channel_count: int = 1,
+    ) -> None: ...
+    min_delay_ms: _BlockInput
+    rate: _BlockInput
+    depth: _BlockInput
+    feedback: _BlockInput
+    mix: _BlockInput
+    mix_ramp: int
+    """Frames per linear change of `mix`, from 0 to 96000. At 0 (the default)
+    a change takes effect on the next block. The first block after construction
+    or reset always uses the current mix immediately."""
+    invert: bool
+    sample_rate: int
+    @property
+    def bits_per_sample(self) -> int: ...
+    @property
+    def channel_count(self) -> int: ...
+    @property
+    def lfo_value(self) -> float: ...
+    @property
+    def playing(self) -> bool: ...
+    def play(self, sample: _AudioSample, *, loop: bool = False) -> Self: ...
+    def stop(self) -> None: ...
+    def deinit(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
 
 class FeedbackDelay:
     """A delay with a processed feedback loop.

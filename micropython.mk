@@ -454,4 +454,17 @@ SRC_USERMOD_C := $(filter-out $(addprefix $(MPAUDIO_SRC_DIR)/,$(addsuffix /%,$(M
 CFLAGS_USERMOD += $(addprefix -DAUDIODSP_WITHOUT_,$(addsuffix =1,$(shell echo $(MPAUDIO_LEFT_OUT) | tr a-z A-Z)))
 endif
 
+# Keep the ramp renderers even when the stock modules are omitted.
+ifneq ($(filter audioutility,$(MPAUDIO_MODULES)),)
+ifneq ($(filter audiomixer,$(MPAUDIO_LEFT_OUT)),)
+SRC_USERMOD_C += $(MPAUDIO_SRC_DIR)/audiomixer/Mixer.c \
+    $(MPAUDIO_SRC_DIR)/audiomixer/MixerVoice.c
+endif
+endif
+ifneq ($(filter audiospace,$(MPAUDIO_MODULES)),)
+ifneq ($(filter audiodelays,$(MPAUDIO_LEFT_OUT)),)
+SRC_USERMOD_C += $(MPAUDIO_SRC_DIR)/audiodelays/Flanger.c
+endif
+endif
+
 endif # not CircuitPython

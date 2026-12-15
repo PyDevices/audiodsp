@@ -11,8 +11,9 @@ over 20 ms instead of stepping, so turning it in one call doesn't click: the
 and `audioutility.Multiply`, the Waveshaper's `post_gain` and the Dynamics node's
 `makeup_db`. A node that
 hasn't played yet, or has just been reset, takes its levels at once.
-`audiodelays.Flanger` walks its `mix` the same way once you set its
-`mix_ramp` to a number of frames; it is 0 by default, as in CircuitPython.
+`audiospace.Flanger` takes the same arguments as `audiodelays.Flanger`.
+Set `mix_ramp` to the number of frames a change of `mix` should take.
+The default is 0, so a change takes effect on the next block.
 
 ## `audiotone`
 

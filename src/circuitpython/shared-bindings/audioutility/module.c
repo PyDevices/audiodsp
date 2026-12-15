@@ -9,6 +9,7 @@
 #include "py/runtime.h"
 
 #include "audioutility/buffer.h"
+#include "audiomixer/Mixer.h"
 #include "cp_compat/audiodsp_build.h"
 #include "shared-bindings/audiomath/Multiply.h"
 #include "shared-bindings/audiomath/SubOctave.h"
@@ -90,6 +91,7 @@ static const mp_rom_map_elem_t audioutility_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_GET_BUFFER_MORE_DATA), MP_ROM_INT(GET_BUFFER_MORE_DATA) },
     { MP_ROM_QSTR(MP_QSTR_GET_BUFFER_ERROR), MP_ROM_INT(GET_BUFFER_ERROR) },
 
+    { MP_ROM_QSTR(MP_QSTR_Mixer), MP_ROM_PTR(&audioutility_mixer_type) },
     { MP_ROM_QSTR(MP_QSTR_MidSide), MP_ROM_PTR(&audioroute_midside_type) },
     { MP_ROM_QSTR(MP_QSTR_Port), MP_ROM_PTR(&audioroute_port_type) },
     { MP_ROM_QSTR(MP_QSTR_Splitter), MP_ROM_PTR(&audioroute_splitter_type) },

@@ -117,13 +117,16 @@ def tank(rate, channels, mix):
                           max_predelay_ms=10.0, decay=0.5, mix=mix)
 
 
+def _flanger(factory, rate, channels, mix):
+    return factory(max_delay_ms=10, min_delay_ms=2.0, rate=0.5,
+                   depth=0.5, feedback=0.4, mix=mix,
+                   sample_rate=rate, channel_count=channels,
+                   buffer_size=512 * channels)
+
+
 def flanger(rate, channels, mix, ramp=None):
-    """A Flanger walking its mix over 20 ms, or with `ramp` given, over
-    that many frames."""
-    node = audiodelays.Flanger(max_delay_ms=10, min_delay_ms=2.0, rate=0.5,
-                               depth=0.5, feedback=0.4, mix=mix,
-                               sample_rate=rate, channel_count=channels,
-                               buffer_size=512 * channels)
+    """Ramp over 20 ms unless given a frame count."""
+    node = _flanger(audiospace.Flanger, rate, channels, mix)
     node.mix_ramp = (rate * 20 + 500) // 1000 if ramp is None else ramp
     return node
 
@@ -161,7 +164,7 @@ def render(node, rate, channels, moves=None, reset_at=None):
     interleaved, and how many frames came before each pull."""
     # Flanger, like CircuitPython's effects, takes loop=; audiodsp's own
     # nodes take only the source, as they do on MicroPython.
-    if isinstance(node, audiodelays.Flanger):
+    if isinstance(node, (audiodelays.Flanger, audiospace.Flanger)):
         node.play(tone(rate, channels), loop=True)
     else:
         node.play(tone(rate, channels))
@@ -237,10 +240,11 @@ class NodeLevelRamps(unittest.TestCase):
             for channels in (1, 2):
                 with self.subTest(rate=rate, channels=channels):
                     held, starts = render(
-                        flanger(rate, channels, 0.0, ramp=0), rate,
-                        channels)
-                    there, _ = render(flanger(rate, channels, 1.0, ramp=0),
-                                      rate, channels)
+                        _flanger(audiodelays.Flanger, rate, channels, 0.0),
+                        rate, channels)
+                    there, _ = render(
+                        _flanger(audiodelays.Flanger, rate, channels, 1.0),
+                        rate, channels)
                     moved, _ = render(
                         flanger(rate, channels, 0.0, ramp=0), rate,
                         channels, (MOVE_AT, lambda node: _attr("mix")(
@@ -250,6 +254,8 @@ class NodeLevelRamps(unittest.TestCase):
                     self.assertEqual(moved[at:], there[at:])
 
     def test_mix_ramp_takes_0_to_96000_frames(self):
+        self.assertIsNot(audiospace.Flanger, audiodelays.Flanger)
+        self.assertEqual(audiospace.Flanger().mix_ramp, 0)
         node = flanger(48000, 1, 0.5)
         self.assertEqual(node.mix_ramp, 960)
         node.mix_ramp = 96000

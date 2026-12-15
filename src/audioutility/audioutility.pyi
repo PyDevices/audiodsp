@@ -29,6 +29,52 @@ class _AudioSample(Protocol):
     @property
     def channel_count(self) -> int: ...
 
+class _MixerVoice(Protocol):
+    @property
+    def playing(self) -> bool: ...
+    level: float | object
+    panning: float | object
+    loop: bool
+    def play(self, sample: _AudioSample, *, loop: bool = False) -> None: ...
+    def stop(self, voice: int = 0) -> None: ...
+    def end(self) -> None: ...
+
+class Mixer:
+    """Mix sources with the same arguments and voices as `audiomixer.Mixer`.
+
+    Set `level_ramp` to smooth each voice's level and panning changes.
+    """
+
+    def __init__(
+        self,
+        *,
+        voice_count: int = 2,
+        buffer_size: int = 1024,
+        channel_count: int = 2,
+        bits_per_sample: int = 16,
+        samples_signed: bool = True,
+        sample_rate: int = 8000,
+    ) -> None: ...
+    level_ramp: int
+    """Frames per level or pan change, from 0 (the default) to 16777216.
+    At 0 the mixer waits for a zero crossing. A positive value gives a
+    linear ramp, one step per stereo frame or pair of mono frames. The
+    first level plays without a ramp. A new move starts at the current level."""
+    @property
+    def voice(self) -> tuple[_MixerVoice, ...]: ...
+    @property
+    def playing(self) -> bool: ...
+    sample_rate: int
+    @property
+    def bits_per_sample(self) -> int: ...
+    @property
+    def channel_count(self) -> int: ...
+    def play(self, sample: _AudioSample, *, voice: int = 0, loop: bool = False) -> Self: ...
+    def stop_voice(self, voice: int = 0) -> None: ...
+    def deinit(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
+
 class Splitter:
     """Fans one source out to parallel branches.
 

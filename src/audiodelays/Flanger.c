@@ -18,17 +18,12 @@
 #include <math.h>
 #include <string.h>
 
-#include "cp_compat/argcheck.h"
-#include "cp_compat/context_manager_helpers.h"
-#include "cp_compat/objproperty.h"
-
 #include "py/runtime.h"
 #include "shared/audiodsp_flanger.h"
-#include "shared/audiodsp_pump_lock.h"
 
 // --- shared-module (DSP engine) -------------------------------------------
 
-void common_hal_audiodelays_flanger_construct(audiodelays_flanger_obj_t *self, uint32_t max_delay_ms,
+static void common_hal_audiodelays_flanger_construct(audiodelays_flanger_obj_t *self, uint32_t max_delay_ms,
     mp_obj_t min_delay_ms, mp_obj_t rate, mp_obj_t depth, mp_obj_t feedback, mp_obj_t mix, bool invert,
     uint32_t buffer_size, uint8_t bits_per_sample,
     bool samples_signed, uint8_t channel_count, uint32_t sample_rate) {
@@ -96,11 +91,7 @@ void common_hal_audiodelays_flanger_construct(audiodelays_flanger_obj_t *self, u
     self->mix_ramp = 0;
 }
 
-bool common_hal_audiodelays_flanger_deinited(audiodelays_flanger_obj_t *self) {
-    return self->delay_buffer == NULL;
-}
-
-void common_hal_audiodelays_flanger_deinit(audiodelays_flanger_obj_t *self) {
+static void common_hal_audiodelays_flanger_deinit(audiodelays_flanger_obj_t *self) {
     // The whole body. mark_deinit is not the damage; the pointer
     // nulling AFTER it is -- the funnel's guard has already let a
     // pull in by then, and the pull writes into a buffer that has
@@ -118,60 +109,60 @@ void common_hal_audiodelays_flanger_deinit(audiodelays_flanger_obj_t *self) {
     audiodsp_pump_lock_release();
 }
 
-mp_obj_t common_hal_audiodelays_flanger_get_min_delay_ms(audiodelays_flanger_obj_t *self) {
+static mp_obj_t common_hal_audiodelays_flanger_get_min_delay_ms(audiodelays_flanger_obj_t *self) {
     return self->min_delay_ms.obj;
 }
 
-void common_hal_audiodelays_flanger_set_min_delay_ms(audiodelays_flanger_obj_t *self, mp_obj_t min_delay_ms) {
+static void common_hal_audiodelays_flanger_set_min_delay_ms(audiodelays_flanger_obj_t *self, mp_obj_t min_delay_ms) {
     synthio_block_assign_slot(min_delay_ms, &self->min_delay_ms, MP_QSTR_min_delay_ms);
 }
 
-mp_obj_t common_hal_audiodelays_flanger_get_rate(audiodelays_flanger_obj_t *self) {
+static mp_obj_t common_hal_audiodelays_flanger_get_rate(audiodelays_flanger_obj_t *self) {
     return self->rate.obj;
 }
 
-void common_hal_audiodelays_flanger_set_rate(audiodelays_flanger_obj_t *self, mp_obj_t rate) {
+static void common_hal_audiodelays_flanger_set_rate(audiodelays_flanger_obj_t *self, mp_obj_t rate) {
     synthio_block_assign_slot(rate, &self->rate, MP_QSTR_rate);
 }
 
-mp_obj_t common_hal_audiodelays_flanger_get_depth(audiodelays_flanger_obj_t *self) {
+static mp_obj_t common_hal_audiodelays_flanger_get_depth(audiodelays_flanger_obj_t *self) {
     return self->depth.obj;
 }
 
-void common_hal_audiodelays_flanger_set_depth(audiodelays_flanger_obj_t *self, mp_obj_t depth) {
+static void common_hal_audiodelays_flanger_set_depth(audiodelays_flanger_obj_t *self, mp_obj_t depth) {
     synthio_block_assign_slot(depth, &self->depth, MP_QSTR_depth);
 }
 
-mp_obj_t common_hal_audiodelays_flanger_get_feedback(audiodelays_flanger_obj_t *self) {
+static mp_obj_t common_hal_audiodelays_flanger_get_feedback(audiodelays_flanger_obj_t *self) {
     return self->feedback.obj;
 }
 
-void common_hal_audiodelays_flanger_set_feedback(audiodelays_flanger_obj_t *self, mp_obj_t feedback) {
+static void common_hal_audiodelays_flanger_set_feedback(audiodelays_flanger_obj_t *self, mp_obj_t feedback) {
     synthio_block_assign_slot(feedback, &self->feedback, MP_QSTR_feedback);
 }
 
-mp_obj_t common_hal_audiodelays_flanger_get_mix(audiodelays_flanger_obj_t *self) {
+static mp_obj_t common_hal_audiodelays_flanger_get_mix(audiodelays_flanger_obj_t *self) {
     return self->mix.obj;
 }
 
-void common_hal_audiodelays_flanger_set_mix(audiodelays_flanger_obj_t *self, mp_obj_t arg) {
+static void common_hal_audiodelays_flanger_set_mix(audiodelays_flanger_obj_t *self, mp_obj_t arg) {
     synthio_block_assign_slot(arg, &self->mix, MP_QSTR_mix);
 }
 
-mp_float_t common_hal_audiodelays_flanger_get_lfo_value(audiodelays_flanger_obj_t *self) {
+static mp_float_t common_hal_audiodelays_flanger_get_lfo_value(audiodelays_flanger_obj_t *self) {
     return (mp_float_t)audiodsp_flanger_triangle(self->flanger.lfo_phase[0]) /
         MICROPY_FLOAT_CONST(65535.0);
 }
 
-bool common_hal_audiodelays_flanger_get_invert(audiodelays_flanger_obj_t *self) {
+static bool common_hal_audiodelays_flanger_get_invert(audiodelays_flanger_obj_t *self) {
     return self->invert;
 }
 
-void common_hal_audiodelays_flanger_set_invert(audiodelays_flanger_obj_t *self, bool invert) {
+static void common_hal_audiodelays_flanger_set_invert(audiodelays_flanger_obj_t *self, bool invert) {
     self->invert = invert;
 }
 
-void audiodelays_flanger_reset_buffer(audiodelays_flanger_obj_t *self,
+static void audiodelays_flanger_reset_buffer(audiodelays_flanger_obj_t *self,
     bool single_channel_output,
     uint8_t channel) {
     (void)single_channel_output;
@@ -185,11 +176,11 @@ void audiodelays_flanger_reset_buffer(audiodelays_flanger_obj_t *self,
     audiodsp_flanger_mix_ramp_clear(&self->flanger);
 }
 
-bool common_hal_audiodelays_flanger_get_playing(audiodelays_flanger_obj_t *self) {
+static bool common_hal_audiodelays_flanger_get_playing(audiodelays_flanger_obj_t *self) {
     return self->sample != NULL;
 }
 
-void common_hal_audiodelays_flanger_play(audiodelays_flanger_obj_t *self, mp_obj_t sample, bool loop) {
+static void common_hal_audiodelays_flanger_play(audiodelays_flanger_obj_t *self, mp_obj_t sample, bool loop) {
     audiosample_must_match(&self->base, sample, false);
 
     // Prime the new source into locals FIRST, outside the lock. This pull can
@@ -214,11 +205,11 @@ void common_hal_audiodelays_flanger_play(audiodelays_flanger_obj_t *self, mp_obj
     audiodsp_pump_lock_release();
 }
 
-void common_hal_audiodelays_flanger_stop(audiodelays_flanger_obj_t *self) {
+static void common_hal_audiodelays_flanger_stop(audiodelays_flanger_obj_t *self) {
     self->sample = NULL;
 }
 
-audioio_get_buffer_result_t audiodelays_flanger_get_buffer(audiodelays_flanger_obj_t *self, bool single_channel_output, uint8_t channel,
+static audioio_get_buffer_result_t audiodelays_flanger_get_buffer(audiodelays_flanger_obj_t *self, bool single_channel_output, uint8_t channel,
     uint8_t **buffer, uint32_t *buffer_length) {
     (void)single_channel_output;
     (void)channel;
@@ -390,7 +381,7 @@ static mp_obj_t audiodelays_flanger_make_new(const mp_obj_type_t *type, size_t n
         mp_raise_ValueError(MP_ERROR_TEXT("bits_per_sample must be 8 or 16"));
     }
 
-    audiodelays_flanger_obj_t *self = mp_obj_malloc(audiodelays_flanger_obj_t, &audiodelays_flanger_type);
+    audiodelays_flanger_obj_t *self = mp_obj_malloc(audiodelays_flanger_obj_t, type);
     common_hal_audiodelays_flanger_construct(self, max_delay_ms, args[ARG_min_delay_ms].u_obj, args[ARG_rate].u_obj, args[ARG_depth].u_obj, args[ARG_feedback].u_obj, args[ARG_mix].u_obj, args[ARG_invert].u_bool, args[ARG_buffer_size].u_int, bits_per_sample, args[ARG_samples_signed].u_bool, channel_count, sample_rate);
 
     return MP_OBJ_FROM_PTR(self);
@@ -423,80 +414,80 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiodelays_flanger___exit___obj, 4, 
 static mp_obj_t audiodelays_flanger_obj_get_min_delay_ms(mp_obj_t self_in) {
     return common_hal_audiodelays_flanger_get_min_delay_ms(self_in);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_min_delay_ms_obj, audiodelays_flanger_obj_get_min_delay_ms);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_min_delay_ms_obj, audiodelays_flanger_obj_get_min_delay_ms);
 
 static mp_obj_t audiodelays_flanger_obj_set_min_delay_ms(mp_obj_t self_in, mp_obj_t min_delay_ms_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_set_min_delay_ms(self, min_delay_ms_in);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_min_delay_ms_obj, audiodelays_flanger_obj_set_min_delay_ms);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_min_delay_ms_obj, audiodelays_flanger_obj_set_min_delay_ms);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_min_delay_ms_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_min_delay_ms_obj,
     (mp_obj_t)&audiodelays_flanger_get_min_delay_ms_obj,
     (mp_obj_t)&audiodelays_flanger_set_min_delay_ms_obj);
 
 static mp_obj_t audiodelays_flanger_obj_get_rate(mp_obj_t self_in) {
     return common_hal_audiodelays_flanger_get_rate(self_in);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_rate_obj, audiodelays_flanger_obj_get_rate);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_rate_obj, audiodelays_flanger_obj_get_rate);
 
 static mp_obj_t audiodelays_flanger_obj_set_rate(mp_obj_t self_in, mp_obj_t rate_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_set_rate(self, rate_in);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_rate_obj, audiodelays_flanger_obj_set_rate);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_rate_obj, audiodelays_flanger_obj_set_rate);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_rate_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_rate_obj,
     (mp_obj_t)&audiodelays_flanger_get_rate_obj,
     (mp_obj_t)&audiodelays_flanger_set_rate_obj);
 
 static mp_obj_t audiodelays_flanger_obj_get_depth(mp_obj_t self_in) {
     return common_hal_audiodelays_flanger_get_depth(self_in);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_depth_obj, audiodelays_flanger_obj_get_depth);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_depth_obj, audiodelays_flanger_obj_get_depth);
 
 static mp_obj_t audiodelays_flanger_obj_set_depth(mp_obj_t self_in, mp_obj_t depth_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_set_depth(self, depth_in);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_depth_obj, audiodelays_flanger_obj_set_depth);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_depth_obj, audiodelays_flanger_obj_set_depth);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_depth_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_depth_obj,
     (mp_obj_t)&audiodelays_flanger_get_depth_obj,
     (mp_obj_t)&audiodelays_flanger_set_depth_obj);
 
 static mp_obj_t audiodelays_flanger_obj_get_feedback(mp_obj_t self_in) {
     return common_hal_audiodelays_flanger_get_feedback(self_in);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_feedback_obj, audiodelays_flanger_obj_get_feedback);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_feedback_obj, audiodelays_flanger_obj_get_feedback);
 
 static mp_obj_t audiodelays_flanger_obj_set_feedback(mp_obj_t self_in, mp_obj_t feedback_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_set_feedback(self, feedback_in);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_feedback_obj, audiodelays_flanger_obj_set_feedback);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_feedback_obj, audiodelays_flanger_obj_set_feedback);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_feedback_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_feedback_obj,
     (mp_obj_t)&audiodelays_flanger_get_feedback_obj,
     (mp_obj_t)&audiodelays_flanger_set_feedback_obj);
 
 static mp_obj_t audiodelays_flanger_obj_get_mix(mp_obj_t self_in) {
     return common_hal_audiodelays_flanger_get_mix(self_in);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_mix_obj, audiodelays_flanger_obj_get_mix);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_mix_obj, audiodelays_flanger_obj_get_mix);
 
 static mp_obj_t audiodelays_flanger_obj_set_mix(mp_obj_t self_in, mp_obj_t mix_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_set_mix(self, mix_in);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_mix_obj, audiodelays_flanger_obj_set_mix);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_mix_obj, audiodelays_flanger_obj_set_mix);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_mix_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_mix_obj,
     (mp_obj_t)&audiodelays_flanger_get_mix_obj,
     (mp_obj_t)&audiodelays_flanger_set_mix_obj);
 
@@ -508,7 +499,7 @@ static mp_obj_t audiodelays_flanger_obj_get_mix_ramp(mp_obj_t self_in) {
     check_for_deinit(self);
     return mp_obj_new_int_from_uint(self->mix_ramp);
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_mix_ramp_obj, audiodelays_flanger_obj_get_mix_ramp);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_mix_ramp_obj, audiodelays_flanger_obj_get_mix_ramp);
 
 static mp_obj_t audiodelays_flanger_obj_set_mix_ramp(mp_obj_t self_in, mp_obj_t frames_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
@@ -518,9 +509,9 @@ static mp_obj_t audiodelays_flanger_obj_set_mix_ramp(mp_obj_t self_in, mp_obj_t 
     self->mix_ramp = (uint32_t)frames;
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_mix_ramp_obj, audiodelays_flanger_obj_set_mix_ramp);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_mix_ramp_obj, audiodelays_flanger_obj_set_mix_ramp);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_mix_ramp_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_mix_ramp_obj,
     (mp_obj_t)&audiodelays_flanger_get_mix_ramp_obj,
     (mp_obj_t)&audiodelays_flanger_set_mix_ramp_obj);
 
@@ -528,16 +519,16 @@ static mp_obj_t audiodelays_flanger_obj_get_invert(mp_obj_t self_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     return mp_obj_new_bool(common_hal_audiodelays_flanger_get_invert(self));
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_invert_obj, audiodelays_flanger_obj_get_invert);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_invert_obj, audiodelays_flanger_obj_get_invert);
 
 static mp_obj_t audiodelays_flanger_obj_set_invert(mp_obj_t self_in, mp_obj_t invert_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_set_invert(self, mp_obj_is_true(invert_in));
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_invert_obj, audiodelays_flanger_obj_set_invert);
+static MP_DEFINE_CONST_FUN_OBJ_2(audiodelays_flanger_set_invert_obj, audiodelays_flanger_obj_set_invert);
 
-MP_PROPERTY_GETSET(audiodelays_flanger_invert_obj,
+static MP_PROPERTY_GETSET(audiodelays_flanger_invert_obj,
     (mp_obj_t)&audiodelays_flanger_get_invert_obj,
     (mp_obj_t)&audiodelays_flanger_set_invert_obj);
 
@@ -546,9 +537,9 @@ static mp_obj_t audiodelays_flanger_obj_get_lfo_value(mp_obj_t self_in) {
     check_for_deinit(self);
     return mp_obj_new_float(common_hal_audiodelays_flanger_get_lfo_value(self));
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_lfo_value_obj, audiodelays_flanger_obj_get_lfo_value);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_lfo_value_obj, audiodelays_flanger_obj_get_lfo_value);
 
-MP_PROPERTY_GETTER(audiodelays_flanger_lfo_value_obj,
+static MP_PROPERTY_GETTER(audiodelays_flanger_lfo_value_obj,
     (mp_obj_t)&audiodelays_flanger_get_lfo_value_obj);
 
 static mp_obj_t audiodelays_flanger_obj_get_playing(mp_obj_t self_in) {
@@ -556,9 +547,9 @@ static mp_obj_t audiodelays_flanger_obj_get_playing(mp_obj_t self_in) {
     check_for_deinit(self);
     return mp_obj_new_bool(common_hal_audiodelays_flanger_get_playing(self));
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_playing_obj, audiodelays_flanger_obj_get_playing);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_get_playing_obj, audiodelays_flanger_obj_get_playing);
 
-MP_PROPERTY_GETTER(audiodelays_flanger_playing_obj,
+static MP_PROPERTY_GETTER(audiodelays_flanger_playing_obj,
     (mp_obj_t)&audiodelays_flanger_get_playing_obj);
 
 static mp_obj_t audiodelays_flanger_obj_play(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
@@ -577,14 +568,14 @@ static mp_obj_t audiodelays_flanger_obj_play(size_t n_args, const mp_obj_t *pos_
 
     return MP_OBJ_FROM_PTR(self);
 }
-MP_DEFINE_CONST_FUN_OBJ_KW(audiodelays_flanger_play_obj, 1, audiodelays_flanger_obj_play);
+static MP_DEFINE_CONST_FUN_OBJ_KW(audiodelays_flanger_play_obj, 1, audiodelays_flanger_obj_play);
 
 static mp_obj_t audiodelays_flanger_obj_stop(mp_obj_t self_in) {
     audiodelays_flanger_obj_t *self = MP_OBJ_TO_PTR(self_in);
     common_hal_audiodelays_flanger_stop(self);
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_stop_obj, audiodelays_flanger_obj_stop);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiodelays_flanger_stop_obj, audiodelays_flanger_obj_stop);
 
 static const mp_rom_map_elem_t audiodelays_flanger_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&audiodelays_flanger_deinit_obj) },
@@ -606,6 +597,7 @@ static const mp_rom_map_elem_t audiodelays_flanger_locals_dict_table[] = {
 };
 static MP_DEFINE_CONST_DICT(audiodelays_flanger_locals_dict, audiodelays_flanger_locals_dict_table);
 
+#if !AUDIODSP_CIRCUITPYTHON
 // What is behind this node, for audiosample_find_type()'s walk.
 // audiodsp#112: the pump refuses a file-backed source at handover,
 // and the protocol had no way to look past the tail.
@@ -613,14 +605,18 @@ static mp_obj_t audiodelays_flanger_sources(mp_obj_t self_in, uint8_t index) {
     return index == 0 ? ((audiodelays_flanger_obj_t *)MP_OBJ_TO_PTR(self_in))->sample
                       : MP_OBJ_NULL;
 }
+#endif
 
 static const audiosample_p_t audiodelays_flanger_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
     .reset_buffer = (audiosample_reset_buffer_fun)audiodelays_flanger_reset_buffer,
     .get_buffer = (audiosample_get_buffer_fun)audiodelays_flanger_get_buffer,
+#if !AUDIODSP_CIRCUITPYTHON
     .sources = audiodelays_flanger_sources,
+#endif
 };
 
+#if !AUDIODSP_CIRCUITPYTHON && !defined(AUDIODSP_WITHOUT_AUDIODELAYS)
 MP_DEFINE_CONST_OBJ_TYPE(
     audiodelays_flanger_type,
     MP_QSTR_Flanger,
@@ -630,3 +626,18 @@ MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &audiodelays_flanger_locals_dict,
     protocol, &audiodelays_flanger_proto
     );
+#endif
+
+#ifndef AUDIODSP_WITHOUT_AUDIOSPACE
+MP_DEFINE_CONST_OBJ_TYPE(
+    audiospace_flanger_type,
+    MP_QSTR_Flanger,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, audiodelays_flanger_make_new,
+#if !AUDIODSP_CIRCUITPYTHON
+    attr, cp_compat_attr,
+#endif
+    locals_dict, &audiodelays_flanger_locals_dict,
+    protocol, &audiodelays_flanger_proto
+    );
+#endif

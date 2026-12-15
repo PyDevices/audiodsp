@@ -40,15 +40,16 @@ How it walks, in [`src/shared/audiodsp_flanger.c`](../../src/shared/audiodsp_fla
 Recutting its lines keeps a walk under way.
 
 [`tests/test_cpython_node_level_ramps.py`](../../tests/test_cpython_node_level_ramps.py)
-holds both walks' shape on the CPython twin, and `node_level_ramp_probe.py`
-holds MicroPython and CPython to the same bytes through `verify_dsp.py`, with the Flanger's `mix_ramp` in `flanger_level_ramp_probe.py`, which CircuitPython sits out.
+checks the shape of the ramps on CPython. `verify_dsp.py` compares the bytes
+on all three runtimes with `node_level_ramp_probe.py` and, for
+`audiospace.Flanger`, `flanger_level_ramp_probe.py`.
 
 ## A level ramp on Mixer voices
 
 `audiomixer.Mixer.level_ramp` is new here; CircuitPython's Mixer doesn't have
 it. Set it to a number of frames and a voice's level or pan move walks from
 the old level to the new one in a straight line over that many frames. Left
-at 0, the default, the Mixer is CircuitPython's to the byte.
+at 0, the default, the mixer waits for a zero crossing.
 
 ```python
 mixer.level_ramp = 960          # 20 ms at 48 kHz
@@ -71,8 +72,7 @@ How it walks, in [`src/audiomixer/Mixer.c`](../../src/audiomixer/Mixer.c):
   Mixer, two frames in a mono one. The level is held as Q15 shifted up 15
   more bits, so a step smaller than one Q15 unit still adds up, and the last
   step lands exactly on the level asked for.
-- A voice's first level, the one it starts at, lands as CircuitPython's does.
-  The walk starts from the next move, so a fresh Mixer's first block is the
+- The ramp starts with the second level, so a fresh Mixer's first block is the
   same bytes with the ramp on or off.
 - A move made during a walk starts a new walk from where the level stands.
 - Level and pan are read once per stretch, as before. A level driven by a
@@ -81,9 +81,8 @@ How it walks, in [`src/audiomixer/Mixer.c`](../../src/audiomixer/Mixer.c):
 
 The CPython twin walks one int16 pair at a time, which is the same word.
 [`tests/test_cpython_audiomixer_level_ramp.py`](../../tests/test_cpython_audiomixer_level_ramp.py)
-holds the walk's shape, and `mixer_level_ramp_probe.py` holds MicroPython and
-CPython to the same bytes through `verify_dsp.py`. CircuitPython doesn't run
-it, because its Mixer has no `level_ramp`.
+checks the shape of the ramp. `verify_dsp.py` runs `mixer_level_ramp_probe.py`
+with `audioutility.Mixer` to compare the bytes on all three runtimes.
 
 ## `audiovoices`: a sample player, because a Mixer voice cannot change pitch
 
