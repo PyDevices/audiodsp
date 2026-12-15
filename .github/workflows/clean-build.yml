@@ -191,6 +191,21 @@ jobs:
           fi
           MICROPYPATH=audiodsp "$MP" "$PROBE"
 
+      - name: The audio component contract on MicroPython
+        run: |
+          MP=./micropython/ports/unix/build-standard/micropython
+          PROBE=audiodsp/tests/parity/audiocomponent_probe.py
+          MICROPYPATH=audiodsp/lib "$MP" "$PROBE"
+
+      - name: The component probe rejects a mismatched sample rate
+        run: |
+          MP=./micropython/ports/unix/build-standard/micropython
+          PROBE=audiodsp/tests/parity/audiocomponent_probe.py
+          if MICROPYPATH=audiodsp/lib "$MP" "$PROBE" --fault; then
+            echo "the component probe accepted the wrong sample rate" >&2
+            exit 1
+          fi
+
       # MP3 looping: a rewound file decodes its second lap exactly like its
       # first. CPython runs it too, among every probe in test-cpython.yml. The
       # PASS line is required, not just the exit code, so a skip can't pass.

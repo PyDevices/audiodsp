@@ -4,6 +4,8 @@
 
 """Exercise the component API on a board interpreter with lib on its path."""
 
+import sys
+
 import audiocomponent as ac
 
 
@@ -17,6 +19,8 @@ class Instrument(ac.Component):
 
 
 unit = Instrument(Output())
+if "--fault" in sys.argv:
+    unit._sample_rate = 16000
 assert unit.sample_rate == unit.output.sample_rate == 8000
 assert unit.channel_count == 1 and unit.patch_index == 0
 assert unit.transport() == (False, 0.0, 120.0, 4, 4)

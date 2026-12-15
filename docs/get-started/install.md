@@ -64,7 +64,7 @@ include("/home/you/build/audiodsp/manifest.py")
 On unix the manifest to edit is `ports/unix/variants/standard/manifest.py`; on
 esp32 and rp2 it is usually `ports/<port>/boards/manifest.py`, unless your
 board brings its own. Then build the way you always do. The include brings in
-the audiodsp C modules and freezes [`audiocomponent`](../reference/modules.md#audio-components).
+the audiodsp C modules and freezes no Python.
 If your build needs `ulab`, include it separately.
 
 `fetch_deps.sh` puts the `mp3` decoder under `.deps/`, pinned by
@@ -109,7 +109,7 @@ cmake -DAUDIODSP_LEAVE_OUT="audiovorbis" ...  # esp32, rp2
 On every port it can also be an environment variable. A module that another
 one needs stays in, and `AUDIODSP_MODULES` wins when you set both.
 
-To install just the component API on existing firmware without a frozen copy,
+To install [`audiocomponent`](../reference/modules.md#audio-components),
 use `mip.install("github:PyDevices/audiodsp/lib/audiocomponent")` after
 `import mip`. This copies only the Python code.
 
@@ -135,7 +135,7 @@ make BOARD=... USER_C_MODULES=/path/to/audiodsp
 
 Run that in a CircuitPython port. For the Python component API, copy
 [`lib/audiocomponent/__init__.py`](../../lib/audiocomponent/__init__.py) to
-`/lib/audiocomponent/__init__.py` if your firmware hasn't frozen it.
+`/lib/audiocomponent/__init__.py`.
 
 Your sounds play through CircuitPython's
 own `audiobusio`, `audioio` and `audiopwmio`; `audiocore`, `synthio`,
