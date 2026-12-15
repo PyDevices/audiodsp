@@ -54,8 +54,10 @@ The sampler's former `MAX_VOICES` is `SAMPLER_MAX_VOICES` (128). The shared
 
 ## Beside the core
 
-Two pure-Python modules sit beside the CircuitPython-compatible core:
+Three Python packages ship with the core.
 
+- **[`lib/audiocomponent/`](https://github.com/PyDevices/audiodsp/tree/main/lib/audiocomponent)** gives a host
+  [one interface for instruments and effects](#audio-components) on all three interpreters.
 - **[`lib/audiodsp_util/`](https://github.com/PyDevices/audiodsp/tree/main/lib/audiodsp_util)** — `float32(value)` and `float32_bits(value)`,
   `struct` and nothing else. A Python float is the interpreter's own width:
   a double here, a **single** on every board. So a setting written in Python
@@ -73,8 +75,32 @@ Two pure-Python modules sit beside the CircuitPython-compatible core:
 
 Instruments and effects built on these modules are in their own libraries,
 [audioinstruments](https://github.com/PyDevices/audioinstruments) and
-[audioeffects](https://github.com/PyDevices/audioeffects), which also define
-the component contract they share. `audiorender` drives any component that
-speaks that contract and doesn't need either library installed. What stays the
+[audioeffects](https://github.com/PyDevices/audioeffects). `audiorender` can
+drive a compatible instrument without either library installed. What stays the
 same across releases, for audiodsp and for them, is in
 [Sound stability](../how-it-works/sound-stability.md).
+
+## Audio components
+
+Use `audiocomponent.ComponentProtocol` in a type stub or a `TYPE_CHECKING`
+block to accept either an instrument or an effect. Read `output`,
+`sample_rate` and `channel_count` to connect it. `latency_samples` and
+`tail_samples` count frames. A tail of `None` has no known bound.
+`capabilities` lists the features the component advertises.
+
+Use `get_macro` and `set_macro` for continuous controls on the 0–127 scale.
+`program_change` selects a patch and ignores unknown programs. A
+`patch_index` of `None` means custom settings. Send `pitch_bend`,
+`control_change`, `channel_pressure` and `poly_pressure` in MIDI units.
+Call `transport_changed` when the host clock changes, `reset` to restore
+initial settings and `deinit` when you finish.
+
+To implement a component, subclass `audiocomponent.Component`. Pass it a
+borrowed output node and an optional clock. The default `static_transport`
+returns `(False, 0.0, 120.0, 4, 4)`. The base has patch zero and no
+macros. It ignores valid bend, controller and pressure messages. Override
+the handlers you use.
+`midi_value`, `midi_channel`, `pitch_bend`, `check_note_id`,
+`check_sample_position` and `program_index` reject invalid integers with
+`ValueError`. `bounded_midi` preserves fractions, clamps to 0–127 and
+maps NaN to zero.
