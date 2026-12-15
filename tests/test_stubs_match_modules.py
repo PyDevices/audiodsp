@@ -18,8 +18,8 @@ the MicroPython half is skipped. A name that only some ports carry is listed in 
 On CPython the modules are Python wrappers around one extension and add
 helpers of their own, and an attribute set in ``__init__`` is not in the
 class, so the comparison is one way: everything the stub declares for a module
-must exist, and so must every class and method it declares. Attributes and
-properties are checked on MicroPython.
+must exist, and so must every class and method it declares, except for
+``PORT_ONLY`` entries. Attributes and properties are checked on MicroPython.
 
 What counts as a name: anything that does not start with an underscore, and
 ``__enter__``, ``__exit__``, ``__version__`` and ``__revision__``. Type aliases
@@ -48,8 +48,11 @@ KEPT_DUNDERS = ("__enter__", "__exit__")
 MODULE_DUNDERS = ("__version__", "__revision__")
 
 # Declared in a stub, absent from a MicroPython build that lacks the port
-# feature. Each is a "Module.Class.name" and says why.
+# feature. Each entry names a class or a class member and its build flag.
 PORT_ONLY = {
+    "audioutility.I2SOut": "AUDIODSP_I2SOUT_TYPE",
+    "audioutility.AudioOut": "AUDIODSP_AUDIOOUT_TYPE",
+    "audioutility.I2SIn": "AUDIODSP_I2SIN_TYPE",
     # Only where machine.USBDevice streams isochronous endpoints.
     "audiopump.Ring.from_usb": "MP_USBD_HAS_SINK",
 }
@@ -164,6 +167,8 @@ def compare_micropython(module, stub, real):
     for name in sorted(present - declared):
         problems.append("%s: the module has %s and the stub does not" % (module, name))
     for cls, want in sorted(stub["classes"].items()):
+        if cls not in present and module + "." + cls in PORT_ONLY:
+            continue
         have = set(real["classes"].get(cls, ()))
         if cls in stub["tuples"]:
             have = (have - set(TUPLE_METHODS)) | set(real["fields"].get(cls, ()))
@@ -179,7 +184,7 @@ def compare_cpython(module, stub):
     problems = []
     mod = importlib.import_module(module)
     for name in sorted(stub["names"]):
-        if not hasattr(mod, name):
+        if not hasattr(mod, name) and module + "." + name not in PORT_ONLY:
             problems.append("%s: the stub declares %s and the module does not" % (module, name))
     for cls, methods in sorted(stub["methods"].items()):
         value = getattr(mod, cls, None)

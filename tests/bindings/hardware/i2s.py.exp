@@ -1,0 +1,5 @@
+audiobusio.I2SOut deinit pause paused play playing resume stop
+audioi2sin.I2SIn bit_depth bits_per_sample channel_count deinit overflow record sample_rate samples_signed
+audioutility.I2SOut deinit pause paused play playing pump_frame_bytes resume retarget sink_timeouts starved status stop
+audioutility.I2SIn bit_depth bits_per_sample channel_count deinit overflow record sample_rate samples_signed
+AudioOut False

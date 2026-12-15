@@ -157,6 +157,27 @@ jobs:
         if: matrix.float-impl.name == 'double'
         run: timeout 90 python3 audiodsp/tests/run_bindings.py micropython circuitpython
 
+      - name: The standalone module omits hardware drivers
+        run: timeout 90 python3 audiodsp/tests/run_bindings.py micropython --hardware-profile standalone
+      # Keep audioif out of the standalone binary. This driver revision still
+      # provides its extended types under the original C symbols.
+      - name: Check out the Unix audio drivers
+        if: matrix.float-impl.name == 'double'
+        uses: actions/checkout@v7
+        with:
+          repository: PyDevices/omnipython-builds
+          ref: 7aa31c74cc5348a58c2f5d368d9144485d78c533
+          path: drivers
+          sparse-checkout: modules/audioif
+      - name: Require the I2S bindings on a Unix build with audioif
+        if: matrix.float-impl.name == 'double'
+        run: |
+          USER_C_MODULES="$GITHUB_WORKSPACE/drivers/modules/audioif" make -C micropython/ports/unix -j2 \
+            BUILD=build-hardware FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py" \
+            CFLAGS_EXTRA="-ffp-contract=off -DAUDIODSP_I2SOUT_TYPE=audiobusio_i2sout_type -DAUDIODSP_I2SIN_TYPE=audioi2sin_i2sin_type"
+          MICROPY_MICROPYTHON="$GITHUB_WORKSPACE/micropython/ports/unix/build-hardware/micropython" \
+            timeout 90 python3 audiodsp/tests/run_bindings.py micropython --hardware-profile unix
+
       # The DSP nodes' real gate: every interpreter must render them
       # identically, which needs two interpreters, which is why it lives here
       # and not in test-cpython.yml. There is no stored digest to match - the
@@ -191,6 +212,15 @@ jobs:
         run: |
           cd audiodsp
           MICROPYTHON="$GITHUB_WORKSPACE/micropython/ports/unix/build-standard/micropython" \
+            ./.ci-venv/bin/python -m unittest -v tests/test_stubs_match_modules.py
+          timeout 30 ./.ci-venv/bin/python tests/bindings/hardware/standalone.py | \
+            diff -u tests/bindings/hardware/standalone.py.exp -
+
+      - name: The hardware stubs match the linked drivers
+        if: matrix.float-impl.name == 'double'
+        run: |
+          cd audiodsp
+          MICROPYTHON="$GITHUB_WORKSPACE/micropython/ports/unix/build-hardware/micropython" \
             ./.ci-venv/bin/python -m unittest -v tests/test_stubs_match_modules.py
 
       # The native half of the deinit surface. Nothing else in CI runs on a

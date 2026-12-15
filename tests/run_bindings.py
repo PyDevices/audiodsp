@@ -5,6 +5,11 @@
 """Run the binding tests with MicroPython's own unix test runner.
 
     python3 tests/run_bindings.py ../micropython ../circuitpython
+    python3 tests/run_bindings.py ../micropython --hardware-profile i2s
+
+Select a hardware profile to run only its required cases. Use MICROPY_MICROPYTHON
+for another unix binary or --test-instance for a board. Add --raw to
+require the stock outputs to match the beta tables exactly.
 
 Use MicroPython v1.29.0 built as in clean-build.yml and CircuitPython
 11.0.0-beta.0 for its tests only. Add --raw to see the unmodified upstream
@@ -93,16 +98,35 @@ KNOWN_BINDINGS = {
 }
 
 
-def surface_output(name: str, reference: list[str]) -> list[str]:
+# Select by build configuration. Probing for available modules would turn
+# a missing driver into a pass. The unix PDMIn placeholder has no methods.
+HARDWARE_PROFILES = {
+    "standalone": ("standalone",),
+    "unix": ("i2s", "unix_streams"),
+    "i2s": ("i2s",),
+    "i2s-pdm": ("i2s", "pdm"),
+    "dac-pdm": ("dac", "pdm"),
+}
+
+# The stock output tables still carry these names while callers migrate.
+# Keep the .exp rows at 77d5ccfb and require the full utility surface too.
+OUTPUT_EXTRAS = "pump_frame_bytes retarget sink_timeouts starved status"
+KNOWN_HARDWARE = {
+    "i2s": {"audiobusio.I2SOut": OUTPUT_EXTRAS},
+    "dac": {"audioio.AudioOut": OUTPUT_EXTRAS},
+}
+
+
+def surface_output(name: str, reference: list[str], differences: dict[str, str]) -> list[str]:
     """Apply only the named differences to a copy of the beta rows."""
-    changes = KNOWN_BINDINGS[name].copy()
+    changes = differences.copy()
     rows = reference.copy()
     for index, line in enumerate(reference):
         label, _, value = line.partition(" ")
         if label in changes:
             change = changes.pop(label)
-            if name == "classes":
-                change = " ".join(sorted([*value.split(), change]))
+            if name == "classes" or name in KNOWN_HARDWARE:
+                change = " ".join(sorted([*value.split(), *change.split()]))
             elif change == value:
                 sys.exit(f"{label} already matches the reference")
             rows[index] = f"{label} {change}"
@@ -154,32 +178,33 @@ def signed_buffer(node):
     return prepared
 
 
-def check_results(cases: list[Path], results: Path) -> int:
+def check_results(cases: list[Path], results: Path, sound: dict[str, str],
+                  bindings: dict[str, dict[str, str]]) -> int:
     """Reject new failures, skips, changed output and unexpected passes."""
     records = json.loads((results / "_results.json").read_text())["results"]
     expected = {p.stem: "pass" for p in cases}
-    expected.update(dict.fromkeys(KNOWN.keys() | KNOWN_BINDINGS.keys(), "fail"))
+    expected.update(dict.fromkeys(sound.keys() | bindings.keys(), "fail"))
     actual = {Path(path).stem: status for path, status, _ in records}
     errors = 0
     for name in sorted(actual.keys() | expected.keys()):
         if actual.get(name) != expected.get(name):
             print(f"{name} expected {expected.get(name)}, got {actual.get(name)}")
-        elif name in KNOWN:
+        elif name in sound:
             output, = results.glob(f"*_{name}.py.out")
-            if hashlib.sha256(output.read_bytes()).hexdigest() == KNOWN[name]:
+            if hashlib.sha256(output.read_bytes()).hexdigest() == sound[name]:
                 continue
             print(f"{name} differs from the known output")
-        elif name not in KNOWN_BINDINGS:
+        elif name not in bindings:
             continue
         if actual.get(name) == "fail":
             output, = results.glob(f"*_{name}.py.out")
             exp = next((p.with_name(p.name + ".exp") for p in cases if p.stem == name), None)
             got = output.read_text(errors="replace").splitlines()
             want = exp.read_text(errors="replace").splitlines() if exp and exp.exists() else []
-            if name in KNOWN_BINDINGS:
-                want = surface_output(name, want)
+            if name in bindings:
+                want = surface_output(name, want, bindings[name])
                 if got == want:
-                    changes = KNOWN_BINDINGS[name]
+                    changes = bindings[name]
                     labels = [f"{cls}.{attr}" for cls, attr in changes.items()] if name == "classes" else changes
                     print(f"{name} known differences: {', '.join(labels)}")
                     continue
@@ -188,40 +213,61 @@ def check_results(cases: list[Path], results: Path) -> int:
         errors += 1
     if errors:
         return 1
-    exact = len(cases) - len(KNOWN) - len(KNOWN_BINDINGS)
-    print(f"{exact} exact matches, {len(KNOWN)} sound differences unchanged, "
-          f"{sum(map(len, KNOWN_BINDINGS.values()))} known binding rows unchanged")
+    exact = len(cases) - len(sound) - len(bindings)
+    if sound:
+        print(f"{exact} exact matches, {len(sound)} sound differences unchanged, "
+              f"{sum(map(len, bindings.values()))} known binding rows unchanged")
+    else:
+        print("Hardware profile passed:", ", ".join(case.stem for case in cases))
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("micropython", type=Path)
-    parser.add_argument("circuitpython", type=Path)
+    parser.add_argument("circuitpython", type=Path, nargs="?")
+    parser.add_argument("--hardware-profile", choices=HARDWARE_PROFILES)
+    parser.add_argument("--test-instance", default="unix")
     parser.add_argument("--raw", action="store_true")
     args = parser.parse_args()
-    upstream = args.circuitpython.resolve() / "tests"
-    cases = sorted(p for p in (upstream / "circuitpython").glob("*.py")
-                   if p.stem.startswith(("audio", "synth", "miditrack", "wavefile", "issue9705")))
-    if len(cases) != 48:
-        sys.exit(f"Expected 48 audio tests from CircuitPython 11.0.0-beta.0, found {len(cases)}")
     with tempfile.TemporaryDirectory() as tmp:
         results = Path(tmp) / "results"
-        if not args.raw:
-            cases = prepare(upstream, Path(tmp) / "circuitpython", cases)
-            cases.extend(sorted(LOCAL.glob("*.py")))
+        if args.hardware_profile:
+            if args.circuitpython:
+                parser.error("hardware profiles run separately from the upstream tests")
+            names = HARDWARE_PROFILES[args.hardware_profile]
+            cases = [LOCAL / "hardware" / f"{name}.py" for name in names]
+            bindings = {} if args.raw else {
+                name: KNOWN_HARDWARE[name] for name in names if name in KNOWN_HARDWARE
+            }
+            sound = {}
+            options = ["-t", args.test_instance]
+            env = os.environ
+        else:
+            if not args.circuitpython or args.test_instance != "unix":
+                parser.error("supply the CircuitPython checkout for unix or select --hardware-profile")
+            upstream = args.circuitpython.resolve() / "tests"
+            cases = sorted(p for p in (upstream / "circuitpython").glob("*.py")
+                           if p.stem.startswith(("audio", "synth", "miditrack", "wavefile", "issue9705")))
+            if len(cases) != 48:
+                sys.exit(f"Expected 48 audio tests from CircuitPython 11.0.0-beta.0, found {len(cases)}")
+            if not args.raw:
+                cases = prepare(upstream, Path(tmp) / "circuitpython", cases)
+                cases.extend(sorted(LOCAL.glob("*.py")))
+            sound, bindings = KNOWN, KNOWN_BINDINGS
+            options = ["--keep-path", "-j2"]
+            env = dict(os.environ, MICROPYPATH=str(upstream / "testlib"))
         for case in cases:
             if not Path(str(case) + ".exp").is_file():
                 sys.exit(f"Missing {case}.exp")
         run = subprocess.run(
-            [sys.executable, args.micropython / "tests/run-tests.py", "--keep-path",
-             "-j2", "-r", results, *cases],
-            env=dict(os.environ, MICROPYPATH=str(upstream / "testlib")), timeout=60,
+            [sys.executable, args.micropython / "tests/run-tests.py", *options, "-r", results, *cases],
+            env=env, timeout=60,
         )
-        if args.raw or run.returncode not in (0, 1):
+        if (args.raw and not args.hardware_profile) or run.returncode not in (0, 1):
             return run.returncode
 
-        return check_results(cases, results)
+        return check_results(cases, results, sound, bindings)
 
 
 if __name__ == "__main__":
