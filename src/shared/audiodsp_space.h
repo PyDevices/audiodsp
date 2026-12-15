@@ -19,6 +19,31 @@ static inline float space_clampf(float value, float low, float high) {
     return value;
 }
 
+// Clamp the offset in the caller. Tank can read back length - 1 frames,
+// while FeedbackDelay stops at length - 2. FeedbackDelay computes the
+// position once for both stereo lanes.
+typedef struct {
+    uint32_t near_frame;
+    uint32_t far_frame;
+    float fraction;
+} space_tap_t;
+
+static inline space_tap_t space_tap_position(uint32_t write, uint32_t length,
+    float offset) {
+    const uint32_t whole = (uint32_t)offset;
+    space_tap_t tap;
+    tap.fraction = offset - (float)whole;
+    tap.near_frame = (write + length - whole) % length;
+    tap.far_frame = (tap.near_frame + length - 1u) % length;
+    return tap;
+}
+
+static inline float space_read_tap(const int16_t *lane, const space_tap_t *tap) {
+    const float near_sample = (float)lane[tap->near_frame];
+    return near_sample +
+        tap->fraction * ((float)lane[tap->far_frame] - near_sample);
+}
+
 // 1 - exp(-2*pi*fc/fs): the one-pole coefficient for the loop filters. Zero
 // means "no filter", which is why a cutoff of zero has to fall out here
 // rather than being special-cased in the loop.
