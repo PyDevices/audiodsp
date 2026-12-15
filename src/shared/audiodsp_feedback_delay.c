@@ -425,31 +425,10 @@ static float recirculated(float sent, float own, float other,
     return (float)(int32_t)back;
 }
 
-// One read position on the line: which two neighbours to interpolate between,
-// and how far. Pulled out of the loop body so the pitch shifter's two taps and
-// the plain read are the same arithmetic rather than two copies of it.
-typedef struct {
-    uint32_t near_frame;
-    uint32_t far_frame;
-    float fraction;
-} feedback_delay_tap_t;
-
-static feedback_delay_tap_t tap_for(
-    const audiodsp_feedback_delay_state_t *state, uint32_t length,
-    float offset) {
+static space_tap_t tap_for(const audiodsp_feedback_delay_state_t *state,
+    uint32_t length, float offset) {
     offset = space_clampf(offset, 1.0f, (float)length - 2.0f);
-    const uint32_t whole = (uint32_t)offset;
-    feedback_delay_tap_t tap;
-    tap.fraction = offset - (float)whole;
-    tap.near_frame = (state->write_frame + length - whole) % length;
-    tap.far_frame = (tap.near_frame + length - 1u) % length;
-    return tap;
-}
-
-static float read_tap(const int16_t *lane, const feedback_delay_tap_t *tap) {
-    const float near_sample = (float)lane[tap->near_frame];
-    return near_sample +
-        tap->fraction * ((float)lane[tap->far_frame] - near_sample);
+    return space_tap_position(state->write_frame, length, offset);
 }
 
 static void feedback_delay_run(
@@ -907,8 +886,8 @@ static void feedback_delay_run(
             }
         }
     }
-    feedback_delay_tap_t near_tap = { 0u, 0u, 0.0f };
-    feedback_delay_tap_t far_tap = { 0u, 0u, 0.0f };
+    space_tap_t near_tap = { 0u, 0u, 0.0f };
+    space_tap_t far_tap = { 0u, 0u, 0.0f };
     float near_gain = 1.0f;
     float far_gain = 0.0f;
     // The last frame's tap per channel, for the damping landing below.
@@ -1095,10 +1074,10 @@ static void feedback_delay_run(
         const uint32_t channels = config->channel_count == 1u ? 1u : 2u;
         for (uint32_t channel = 0; channel < channels; ++channel) {
             const int16_t *lane = state->line + (size_t)channel * length;
-            float delayed = read_tap(lane, &near_tap);
+            float delayed = space_read_tap(lane, &near_tap);
             if (shift_path) {
                 delayed = delayed * near_gain +
-                    read_tap(lane, &far_tap) * far_gain;
+                    space_read_tap(lane, &far_tap) * far_gain;
             }
 
             float value = delayed;
