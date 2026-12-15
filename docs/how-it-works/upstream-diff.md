@@ -61,6 +61,9 @@ The default is 0, which behaves as CircuitPython does.
 `audiovoices.Note.filter` accepts a single `synthio.Biquad`, a tuple or
 list of up to four, or `None`. The stages run in order, with separate
 state for each stage on each note. An empty sequence bypasses the filter.
+Reading `filter` gives you the original object. If you edit a list, assign
+it again to change the cascade. You can still adjust each Biquad as the
+note plays.
 
 Use `audiovoices.Synthesizer` to play these notes. CircuitPython's own
 `synthio.Note` takes one filter. The MicroPython and CPython ports still

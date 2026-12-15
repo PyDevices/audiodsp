@@ -43,6 +43,7 @@ mp_obj_t common_hal_synthio_note_get_filter_obj(synthio_note_obj_t *self) {
 #endif
 
 static void note_set_filter(synthio_note_obj_t *self, mp_obj_t filter_in) {
+    mp_obj_t render_filter = filter_in;
     // audiodsp extension (#11): also accept a tuple/list of Biquads - a
     // serial cascade of up to SYNTHIO_NOTE_MAX_FILTER_STAGES stages.
     if (filter_in != mp_const_none && !mp_obj_is_type(filter_in, &synthio_biquad_type_obj)) {
@@ -60,12 +61,17 @@ static void note_set_filter(synthio_note_obj_t *self, mp_obj_t filter_in) {
                         MP_QSTR_filter, MP_QSTR_Biquad, mp_obj_get_type(items[i])->name);
                 }
             }
+            // Keep the caller's list for the getter, but freeze the stage order for playback.
+            if (mp_obj_is_type(filter_in, &mp_type_list)) {
+                render_filter = mp_obj_new_tuple(len, items);
+            }
         } else {
             mp_raise_TypeError_varg(
                 MP_ERROR_TEXT("%q must be of type %q, not %q"),
                 MP_QSTR_filter, MP_QSTR_Biquad, mp_obj_get_type(filter_in)->name);
         }
     }
+    ((audiovoices_note_obj_t *)self)->render_filter = render_filter;
     self->filter_obj = filter_in;
 }
 

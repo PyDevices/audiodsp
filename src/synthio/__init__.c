@@ -203,7 +203,12 @@ static mp_obj_t synthio_synth_get_note_filter(mp_obj_t note_obj) {
     }
     if (!mp_obj_is_small_int(note_obj)) {
         synthio_note_obj_t *note = MP_OBJ_TO_PTR(note_obj);
-        return note->filter_obj;
+        #ifdef AUDIODSP_CIRCUITPYTHON
+        if (note->base.type == &synthio_note_type) {
+            return note->filter_obj;
+        }
+        #endif
+        return ((audiovoices_note_obj_t *)note)->render_filter;
     }
     return mp_const_none;
 }
@@ -254,19 +259,12 @@ void synthio_synth_synthesize(synthio_synth_t *synth, uint8_t **bufptr, uint32_t
         mp_obj_t filter_obj = synthio_synth_get_note_filter(note_obj);
         if (filter_obj != mp_const_none) {
             synthio_note_obj_t *note = MP_OBJ_TO_PTR(note_obj);
-            if (mp_obj_is_type(filter_obj, &mp_type_tuple) || mp_obj_is_type(filter_obj, &mp_type_list)) {
+            if (mp_obj_is_type(filter_obj, &mp_type_tuple)) {
                 // audiodsp extension (#11): serial cascade, one state per stage
                 size_t n_stages;
                 mp_obj_t *stages;
                 mp_obj_get_array(filter_obj, &n_stages, &stages);
-                if (n_stages > SYNTHIO_NOTE_MAX_FILTER_STAGES) {
-                    n_stages = SYNTHIO_NOTE_MAX_FILTER_STAGES;
-                }
                 for (size_t s = 0; s < n_stages; s++) {
-                    // A list can change after the setter validated it.
-                    if (!mp_obj_is_type(stages[s], &synthio_biquad_type_obj)) {
-                        continue;
-                    }
                     common_hal_synthio_biquad_tick(stages[s]);
                     synthio_biquad_filter_samples(stages[s], note_filter_state(note, s), tmp_buffer32, dur);
                 }

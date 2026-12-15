@@ -195,9 +195,25 @@ for stages in (1, 2, 3, 4):
     for index in range(4):
         data = bytes(audiocore.get_buffer(synth)[1])
         if index == 0:
+            first_block = data
             words = tuple(int.from_bytes(data[pos:pos + 2], "little")
                           for pos in range(0, 24, 2))
             print("note_filter_samples", stages,
                   tuple(w - 65536 if w >= 32768 else w for w in words))
         print("note_filter", stages, index, len(data), sum(data),
               checksum(data))
+
+    # A later edit to the caller's list must leave the assigned cascade intact.
+    if stages == 2:
+        for use_constructor in (True, False):
+            chain = list(stack)
+            probe = voices.Note(220.0, amplitude=float32(0.6),
+                                filter=chain if use_constructor else None)
+            if not use_constructor:
+                probe.filter = chain
+            chain[1] = None
+            assert probe.filter is chain
+            replay = voices.Synthesizer(sample_rate=RATE, channel_count=2)
+            replay.press(probe)
+            assert bytes(audiocore.get_buffer(replay)[1]) == first_block
+            replay.deinit()

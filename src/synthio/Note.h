@@ -24,6 +24,7 @@
 // Keep the native Note as the prefix. A stock note has only stage zero.
 typedef struct {
     synthio_note_obj_t note;
+    mp_obj_t render_filter;
     biquad_filter_state extra[SYNTHIO_NOTE_MAX_FILTER_STAGES - 1];
 } audiovoices_note_obj_t;
 
@@ -43,6 +44,7 @@ typedef struct synthio_note_obj {
     mp_float_t frequency, ring_frequency;
     mp_obj_t waveform_obj, envelope_obj, ring_waveform_obj;
     mp_obj_t filter_obj;
+    mp_obj_t render_filter;
 
     // Serial filter cascade (audiodsp extension, issue #11): Note.filter
     // accepts a Biquad or a tuple/list of up to

@@ -285,17 +285,22 @@ class Note:
 
     @filter.setter
     def filter(self, value):
-        if value is not None and not isinstance(value, Biquad):
-            if isinstance(value, (tuple, list)):
-                if len(value) > 4:
-                    raise ValueError("filter cascade too long")
-                for stage in value:
-                    if not isinstance(stage, Biquad):
-                        raise TypeError("filter must be of type Biquad, not %s"
-                                        % type(stage).__name__)
-            else:
-                raise TypeError("filter must be of type Biquad, not %s"
-                                % type(value).__name__)
+        if value is None:
+            stages = ()
+        elif isinstance(value, Biquad):
+            stages = (value,)
+        elif isinstance(value, (tuple, list)):
+            stages = tuple(value)
+            if len(stages) > 4:
+                raise ValueError("filter cascade too long")
+            for stage in stages:
+                if not isinstance(stage, Biquad):
+                    raise TypeError("filter must be of type Biquad, not %s"
+                                    % type(stage).__name__)
+        else:
+            raise TypeError("filter must be of type Biquad, not %s"
+                            % type(value).__name__)
+        self._filter_stages = stages
         self._filter = value
 
     def _reset_filter(self):
@@ -644,15 +649,13 @@ class Synthesizer(_AudioSample):
                         ring_dds_rate, ring_start, ring_end,
                     )
 
-            if note.filter is not None:
-                stages = (note.filter,) if isinstance(note.filter, Biquad) else tuple(note.filter)
-                for stage, state in zip(stages, note._filter_states):
-                    amplitude = 1.0 if stage.A is None else _value(stage.A)
-                    voice_data = state.process_i32(
-                        voice_data, stage.mode.value,
-                        _value(stage.frequency), _value(stage.Q),
-                        amplitude, self.sample_rate,
-                    )
+            for stage, state in zip(note._filter_stages, note._filter_states):
+                amplitude = 1.0 if stage.A is None else _value(stage.A)
+                voice_data = state.process_i32(
+                    voice_data, stage.mode.value,
+                    _value(stage.frequency), _value(stage.Q),
+                    amplitude, self.sample_rate,
+                )
             # The loudness this note last actually rendered at. A change waits
             # for a zero crossing (CircuitPython 10.3.0); at the end of the
             # block the kernel forces active to pending, so what carries into

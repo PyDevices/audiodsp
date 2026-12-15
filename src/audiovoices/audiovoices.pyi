@@ -59,7 +59,12 @@ class Note:
     ) -> None: ...
     frequency: float
     filter: _Filter
-    """A single Biquad or up to four in series, with separate state per stage."""
+    """A single Biquad or up to four in series, with separate state per stage.
+
+    Reading `filter` returns the object you assigned. If you edit a list,
+    assign it again to apply the new stages. Changes to the Biquads themselves
+    take effect as the note plays.
+    """
     panning: _BlockInput
     amplitude: _BlockInput
     bend: _BlockInput
