@@ -7,8 +7,6 @@
 from types import TracebackType
 from typing import Final, Protocol, Self
 
-from audiomixer import _MixerVoice
-
 __version__: str
 """The audiodsp package version."""
 __revision__: str
@@ -30,6 +28,16 @@ class _AudioSample(Protocol):
     def bits_per_sample(self) -> int: ...
     @property
     def channel_count(self) -> int: ...
+
+class _MixerVoice(Protocol):
+    @property
+    def playing(self) -> bool: ...
+    level: float | object
+    panning: float | object
+    loop: bool
+    def play(self, sample: _AudioSample, *, loop: bool = False) -> None: ...
+    def stop(self, voice: int = 0) -> None: ...
+    def end(self) -> None: ...
 
 class Mixer:
     """Mix sources with the same arguments and voices as `audiomixer.Mixer`.
