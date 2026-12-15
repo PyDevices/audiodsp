@@ -15,13 +15,12 @@ A setting that takes a `synthio.BlockInput` can be a number, or a
 `synthio.LFO` or `synthio.Math` that is read once a block.
 """
 
+from synthio import Biquad as _Biquad
 from types import TracebackType
 from typing import Protocol, Self, Union
 
 _BlockInput = Union[float, object, None]
 """A number, or a `synthio.LFO` or `synthio.Math` read once a block."""
-_Biquad = object
-"""A `synthio.Biquad`."""
 
 class _AudioSample(Protocol):
     @property
@@ -47,7 +46,7 @@ class Filter:
     """A chain of biquad filters.
 
     Args:
-        filter: A `synthio.Biquad`, or a sequence of them that run one after
+        filter: A `synthio.Biquad`, or a tuple of them that run one after
             another, or None for a wire. The same object is returned from
             the `filter` property.
         mix: How much of the filtered signal goes out: 0 is the dry signal
@@ -67,7 +66,7 @@ class Filter:
     def __init__(
         self,
         *,
-        filter: _Biquad | tuple[_Biquad, ...] | list[_Biquad] | None = None,
+        filter: _Biquad | tuple[_Biquad, ...] | None = None,
         mix: _BlockInput = 1,
         buffer_size: int = 512,
         sample_rate: int = 8000,
@@ -91,7 +90,7 @@ class Filter:
     @property
     def playing(self) -> bool:
         """True while a source is playing through the filter."""
-    filter: _Biquad | tuple[_Biquad, ...] | list[_Biquad] | None
+    filter: _Biquad | tuple[_Biquad, ...] | None
     """The biquad or biquads applied to the signal."""
     mix: _BlockInput
     """How much of the filtered signal goes out, 0 to 1."""

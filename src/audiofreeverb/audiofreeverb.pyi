@@ -10,13 +10,12 @@ line lengths are fixed in the code. To choose your own network, see
 arguments on every port.
 """
 
+from synthio import Biquad as _Biquad
 from types import TracebackType
 from typing import Protocol, Self, Union
 
 _BlockInput = Union[float, object, None]
 """A number, or a `synthio.LFO` or `synthio.Math` read once a block."""
-_Biquad = object
-"""A `synthio.Biquad`."""
 
 class _AudioSample(Protocol):
     @property
@@ -34,7 +33,7 @@ class Freeverb:
             `synthio.BlockInput`.
         damp: How quickly the high frequencies die away, 0 to 1. The default
             is 0.5. A `synthio.BlockInput`.
-        pre_filter: A `synthio.Biquad`, or a sequence of them, run on the
+        pre_filter: A `synthio.Biquad`, or a tuple of them, run on the
             signal before the reverb. None for none.
         post_filter: The same, run after the reverb.
         mix: How much of the reverberated signal goes out, 0 to 1. The default
@@ -57,8 +56,8 @@ class Freeverb:
         *,
         roomsize: _BlockInput = ...,
         damp: _BlockInput = ...,
-        pre_filter: _Biquad | tuple[_Biquad, ...] | list[_Biquad] | None = None,
-        post_filter: _Biquad | tuple[_Biquad, ...] | list[_Biquad] | None = None,
+        pre_filter: _Biquad | tuple[_Biquad, ...] | None = None,
+        post_filter: _Biquad | tuple[_Biquad, ...] | None = None,
         mix: _BlockInput = ...,
         buffer_size: int = 512,
         sample_rate: int = 8000,
@@ -86,9 +85,9 @@ class Freeverb:
     """The size of the room, 0 to 1."""
     damp: _BlockInput
     """How quickly the high frequencies die away, 0 to 1."""
-    pre_filter: _Biquad | tuple[_Biquad, ...] | list[_Biquad] | None
+    pre_filter: _Biquad | tuple[_Biquad, ...] | None
     """The biquad or biquads run before the reverb."""
-    post_filter: _Biquad | tuple[_Biquad, ...] | list[_Biquad] | None
+    post_filter: _Biquad | tuple[_Biquad, ...] | None
     """The biquad or biquads run after the reverb."""
     mix: _BlockInput
     """How much of the reverberated signal goes out, 0 to 1."""

@@ -244,6 +244,8 @@ class Biquad:
 
 
 class Note:
+    _allow_filter_cascade = False
+
     #: The synthesizer channel this note was admitted on, assigned by press().
     #: CircuitPython's channel index, which the per-channel zero-crossing gate
     #: state is keyed to. A note that has never been pressed has no channel; 0
@@ -273,10 +275,7 @@ class Note:
         self._envelope_state = None
         self._envelope_seen = None
         self._released = False
-        # One state per possible cascade stage (audiodsp extension #11:
-        # ``filter`` accepts a Biquad or a tuple/list of up to four
-        # Biquads applied in series). A single filter uses stage 0 and
-        # behaves exactly as stock CircuitPython.
+        # audiovoices.Note uses the extra stages for cascades.
         self._filter_states = tuple(_audiodsp.BiquadState() for _ in range(4))
 
     @property
@@ -287,9 +286,9 @@ class Note:
     def filter(self, value):
         if value is None:
             stages = ()
-        elif isinstance(value, Biquad):
+        elif type(value) is Biquad or (self._allow_filter_cascade and isinstance(value, Biquad)):
             stages = (value,)
-        elif isinstance(value, (tuple, list)):
+        elif self._allow_filter_cascade and isinstance(value, (tuple, list)):
             stages = tuple(value)
             if len(stages) > 4:
                 raise ValueError("filter cascade too long")

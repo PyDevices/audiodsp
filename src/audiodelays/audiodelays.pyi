@@ -21,6 +21,7 @@ stepping, so turning a knob does not click.
 cross-feed in its feedback loop; reach for it when `Echo` is not enough.
 """
 
+from synthio import Biquad as _Biquad
 from types import TracebackType
 from typing import Iterable, Protocol, Self, Union
 
@@ -52,8 +53,8 @@ class Echo:
             default is 250.
         decay: How much of each repeat feeds back, 0.0 to 1.0. The default is
             0.7.
-        filter: A filter, or a sequence of them, applied inside the feedback
-            loop, or None for none.
+        filter: A `synthio.Biquad` or a tuple of them in the feedback loop,
+            or None for no filter.
         mix: The balance of the effect, 0.0 for the dry signal only, 1.0 for
             the echo only. The default is 0.25.
         freq_shift: Whether a change to ``delay_ms`` shifts the pitch of the
@@ -77,7 +78,7 @@ class Echo:
         max_delay_ms: int = 500,
         delay_ms: _BlockInput = ...,
         decay: _BlockInput = ...,
-        filter: object | None = None,
+        filter: _Biquad | tuple[_Biquad, ...] | None = None,
         mix: _BlockInput = ...,
         buffer_size: int = 512,
         sample_rate: int = 8000,
@@ -90,8 +91,8 @@ class Echo:
     """The delay in milliseconds."""
     decay: _BlockInput
     """How much of each repeat feeds back, 0.0 to 1.0."""
-    filter: object | None
-    """The filter, or sequence of filters, in the feedback loop."""
+    filter: _Biquad | tuple[_Biquad, ...] | None
+    """The biquad or tuple of biquads in the feedback loop."""
     mix: _BlockInput
     """The balance from the dry signal (0.0) to the echo (1.0)."""
     freq_shift: bool
