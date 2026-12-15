@@ -1,0 +1,29 @@
+audiocore.RawSample bits_per_sample channel_count deinit sample_rate
+audiocore.WaveFile bits_per_sample channel_count deinit sample_rate
+audiodelays.Chorus bits_per_sample channel_count deinit delay_ms mix play playing sample_rate stop voices
+audiodelays.Echo bits_per_sample channel_count decay deinit delay_ms filter freq_shift mix play playing sample_rate stop
+audiodelays.Flanger bits_per_sample channel_count deinit depth feedback invert lfo_value min_delay_ms mix mix_ramp play playing rate sample_rate stop
+audiodelays.GranularPitchShift bits_per_sample channel_count deinit mix play playing sample_rate semitones spread stop
+audiodelays.MultiTapDelay bits_per_sample channel_count decay deinit delay_ms mix play playing sample_rate stop taps
+audiodelays.PitchShift bits_per_sample channel_count deinit freeze mix play playing sample_rate semitones stop
+audiofilters.Distortion bits_per_sample channel_count deinit drive mix mode play playing post_gain pre_gain sample_rate soft_clip stop
+audiofilters.DistortionMode CLIP LOFI OVERDRIVE WAVESHAPE
+audiofilters.Filter bits_per_sample channel_count deinit filter mix play playing sample_rate stop
+audiofilters.Phaser bits_per_sample channel_count deinit feedback frequency mix play playing sample_rate stages stop
+audiofreeverb.Freeverb bits_per_sample channel_count damp deinit mix play playing post_filter pre_filter roomsize sample_rate stop
+audiomixer.Mixer bits_per_sample channel_count deinit level_ramp play playing sample_rate stop_voice voice
+audiomp3.MP3Decoder bits_per_sample channel_count deinit file open rms_level sample_rate samples_decoded
+audiospeed.Resampler bits_per_sample channel_count deinit rate sample_rate
+audiospeed.SpeedChanger bits_per_sample channel_count deinit rate sample_rate
+synthio.Biquad A Q frequency mode
+synthio.Envelope count index
+synthio.EnvelopeState ATTACK DECAY RELEASE SUSTAIN
+synthio.FilterMode BAND_PASS HIGH_PASS HIGH_SHELF LOW_PASS LOW_SHELF NOTCH PEAKING_EQ
+synthio.LFO interpolate offset once phase phase_offset rate retrigger scale value waveform
+synthio.Math a b c operation value
+synthio.MathOperation ABS ADD_DIV ADD_SUB CONSTRAINED_LERP DIV_ADD LERP MAX MID MIN MUL_DIV OFFSET_SCALE PRODUCT SCALE_OFFSET SUM
+synthio.MidiTrack bits_per_sample channel_count deinit error_location sample_rate tempo
+synthio.Note amplitude bend envelope filter frequency panning ring_bend ring_frequency ring_waveform ring_waveform_loop_end ring_waveform_loop_start waveform waveform_loop_end waveform_loop_start
+synthio.Synthesizer bits_per_sample blocks change channel_count deinit envelope max_polyphony note_info press pressed refused release release_all release_all_then_press release_then_press sample_rate
+audiomixer.MixerVoice end level loop panning play playing stop
+synthio.Envelope() attack_level attack_time decay_time release_time sustain_level

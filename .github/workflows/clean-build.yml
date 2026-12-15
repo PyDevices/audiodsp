@@ -136,6 +136,23 @@ jobs:
           r, b = audiocore.get_buffer(s)
           assert r == 1 and len(b) == 512
           print('standalone audiodsp OK:', len(b), 'bytes of synth output')"
+      # CircuitPython's .exp files print double-precision floats. This is
+      # the test corpus only. The parity oracle stays at DEPENDENCIES.lock.
+      - name: Check out the CircuitPython 11.0.0-beta.0 audio tests
+        if: matrix.float-impl.name == 'double'
+        uses: actions/checkout@v7
+        with:
+          repository: adafruit/circuitpython
+          ref: 77d5ccfb28e8abf8ac88a04c27b922d2d8e67b8b
+          path: circuitpython
+          sparse-checkout: |
+            tests/circuitpython
+            tests/testlib
+            tests/circuitpython-manual/audiocore
+      - name: Compare the unix bindings with CircuitPython and the local expectations
+        if: matrix.float-impl.name == 'double'
+        run: timeout 90 python3 audiodsp/tests/run_bindings.py micropython circuitpython
+
       # The DSP nodes' real gate: every interpreter must render them
       # identically, which needs two interpreters, which is why it lives here
       # and not in test-cpython.yml. There is no stored digest to match - the
