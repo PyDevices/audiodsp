@@ -20,4 +20,4 @@ circuitpython https://github.com/adafruit/circuitpython.git d53b2277cfad71589028
 #      the picotts package. setup.py also fetches the voice it names.
 picotts https://github.com/PyDevices/omnipython-builds.git 07e45b0c74b199d1f7bb3df28f09a83e4fc8f3e1
 # natmod-kit: shared build support for native .mpy files on MicroPython v1.29.0.
-natmod-kit https://github.com/PyDevices/omnipython-builds.git b8702ae8e1901877d02d79c8e346fe4df603b13d
+natmod-kit https://github.com/PyDevices/omnipython-builds.git 023a35459138e06932a500af0277e6d59643f11a
