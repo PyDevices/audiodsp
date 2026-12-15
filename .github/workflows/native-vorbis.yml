@@ -42,9 +42,11 @@ jobs:
       - id: spec
         run: |
           python3 tests/natmod/test_package_json.py
-          echo "archs=$(jq -c '.native_release.archs' "$SPEC")" >> "$GITHUB_OUTPUT"
-          echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")" >> "$GITHUB_OUTPUT"
-          echo "version=${SOURCE_REF#v}" >> "$GITHUB_OUTPUT"
+          {
+            echo "archs=$(jq -c '.native_release.archs' "$SPEC")"
+            echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")"
+            echo "version=${SOURCE_REF#v}"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
