@@ -59,64 +59,27 @@ class Freeverb(_Effect):
     def post_filter(self, value):
         self._post_filter = _FilterChain(value, self.channel_count)
 
-    _COMB_SIZES = (1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
-    _ALLPASS_SIZES = (556, 441, 341, 225)
-
     def _process_filtered(self, data, roomsize, damp, mix):
-        samples = array("h")
-        samples.frombytes(data)
-        output = array("h", (0 for _ in range(len(samples))))
-        n = len(samples)
-        filter_channel = n % self.channel_count
-        feedback = int(roomsize * 9175.04) + 22937
-        damp1 = int(damp * 13107.2)
-        damp2 = int(32768 - damp1)
-        mix2 = mix * 2.0
-        dry = int(((2.0 - mix2) if (2.0 - mix2) < 1.0 else 1.0) * 32767)
-        wet = int((mix2 if mix2 < 1.0 else 1.0) * 32767)
-        comb_offsets = []
-        offset = 0
-        for _bank in range(self._banks):
-            for size in self._COMB_SIZES:
-                comb_offsets.append(offset)
-                offset += size
-        allpass_offsets = []
-        offset = 0
-        for _bank in range(self._banks):
-            for size in self._ALLPASS_SIZES:
-                allpass_offsets.append(offset)
-                offset += size
-        for index, sample in enumerate(samples):
-            # Even samples take the left bank and odd ones the right, starting
-            # on the left for each run, as the native loop does.
-            bank = index % self._banks
-            filtered = self._pre_filter.process(filter_channel, sample)
-            reverb_input = _sat16(int(filtered) * 8738, 17)
-            total = 0
-            for comb in range(8 * bank, 8 * bank + 8):
-                size = self._COMB_SIZES[comb % 8]
-                pos = comb_offsets[comb] + self._comb_indices[comb]
-                delayed = self._comb[pos]
-                total += delayed
-                self._comb_filters[comb] = _sat16(
-                    delayed * damp2 + self._comb_filters[comb] * damp1, 15)
-                self._comb[pos] = _sat16(
-                    reverb_input + _sat16(self._comb_filters[comb] * feedback, 15), 0)
-                nxt = self._comb_indices[comb] + 1
-                self._comb_indices[comb] = 0 if nxt >= size else nxt
-            effect = _sat16(total * 31457, 17)
-            for allpass in range(4 * bank, 4 * bank + 4):
-                size = self._ALLPASS_SIZES[allpass % 4]
-                pos = allpass_offsets[allpass] + self._allpass_indices[allpass]
-                delayed = self._allpass[pos]
-                self._allpass[pos] = (
-                    (effect + (delayed >> 1) + 32768) & 0xffff) - 32768
-                effect = _sat16(delayed - effect, 1)
-                nxt = self._allpass_indices[allpass] + 1
-                self._allpass_indices[allpass] = 0 if nxt >= size else nxt
-            effect = self._post_filter.process(filter_channel, effect)
-            word = effect * 30
-            word = _sat16(sample * dry, 15) + _sat16(word * wet, 15)
+        samples = memoryview(data).cast("h")
+        # The filter lane stays fixed for a run even in stereo. The bank
+        # starts on the left each run and alternates with every sample.
+        channel = len(samples) % self.channel_count
+        output = array("h", [0]) * len(samples)
+        if self._pre_filter:
+            for index, sample in enumerate(samples):
+                output[index] = self._pre_filter.process(channel, sample)
+            data = output
+        effects = _audiodsp.freeverb_s16(
+            data, self._comb, self._comb_indices, self._comb_filters,
+            self._allpass, self._allpass_indices, roomsize, damp, mix,
+            self._banks, True,
+        )
+        mix *= 2.0
+        dry = int(min(2.0 - mix, 1.0) * 32767)
+        wet = int(min(mix, 1.0) * 32767)
+        for index, effect in enumerate(memoryview(effects).cast("h")):
+            effect = self._post_filter.process(channel, effect)
+            word = _sat16(samples[index] * dry, 15) + _sat16(effect * 30 * wet, 15)
             output[index] = _mix_down(word)
         return output.tobytes()
 
