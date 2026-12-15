@@ -1,0 +1,33 @@
+Mixer.level_ramp AttributeError AttributeError AttributeError
+Flanger.mix_ramp AttributeError AttributeError AttributeError
+Synthesizer.refused AttributeError AttributeError AttributeError
+Synthesizer.max_polyphony 14
+press14 14 True
+press15 14 False
+press64 14 False
+press65 14 False
+refused_after_65 AttributeError
+Note.single True
+Note.clear True
+Note.filter.empty TypeError TypeError
+Note.filter.singleton TypeError TypeError
+Note.filter.tuple4 TypeError TypeError
+Note.filter.list4 TypeError TypeError
+get_buffer.b 0 4 -1 True (1, 1, 4, 1)
+get_buffer.B 0 4 255 True (1, 0, 4, 1)
+get_buffer.h 0 4 -1 True (1, 1, 8, 1)
+get_buffer.H 0 4 65535 True (1, 0, 8, 1)
+get_buffer.channel TypeError TypeError
+reset_buffer.channel TypeError TypeError
+get_structure.channel TypeError
+RawSample.enter 8000
+RawSample.exit ValueError
+RawSample.deinit ValueError
+WaveFile.path 8000 8 1
+from_file.path OSError
+MidiTrack.ticks_per_beat 11025
+RawSample.sample_rate ValueError ValueError 1
+MidiTrack.sample_rate ValueError ValueError 1
+from_file.sample_rate ValueError ValueError 1
+MP3Decoder.open None True
+MP3Decoder.open.filepath TypeError

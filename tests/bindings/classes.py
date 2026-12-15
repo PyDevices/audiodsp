@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""List the public class attributes in the CircuitPython modules."""
+"""List public class attributes for comparison with CircuitPython 11.0.0-beta.0."""
 
 import audiocore
 import audiodelays
@@ -14,9 +14,6 @@ import audiospeed
 import synthio
 
 
-# The port adds Mixer.level_ramp, Flanger.mix_ramp and Synthesizer.refused.
-# Two more differences don't show up in dir(). Note.filter accepts a tuple
-# and Synthesizer has 64 voices.
 def show(name, cls):
     print(name, *sorted(attr for attr in dir(cls) if not attr.startswith("_")))
 

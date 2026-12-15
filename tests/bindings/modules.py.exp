@@ -1,0 +1,9 @@
+audiocore RawSample WaveFile get_buffer get_structure reset_buffer
+audiodelays Chorus Echo Flanger GranularPitchShift MultiTapDelay PitchShift
+audiofilters Distortion DistortionMode Filter Phaser
+audiofreeverb Freeverb
+audiomixer Mixer
+audiomp3 MP3Decoder
+audiospeed Resampler SpeedChanger
+synthio Biquad Envelope EnvelopeState FilterMode LFO Math MathOperation MidiTrack Note Synthesizer from_file lfo_tick midi_to_hz voct_to_hz waveform_max_length
+synthio.waveform_max_length 16384
