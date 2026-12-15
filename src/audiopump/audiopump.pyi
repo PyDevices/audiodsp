@@ -15,8 +15,10 @@ something else fills on its own clock, `Events` schedules notes on the audio
 clock, and `Tap` reads what is going out.
 
 The CPython wheel and every MicroPython port carry this whole module.
-CircuitPython carries only `Ring` and `DriftResampler`, because its playback
-layer already pulls from its own audio thread.
+CircuitPython carries only `Ring`, `DriftResampler` and `Tap`, because its
+playback layer already pulls from its own audio thread. Its private
+`_OfflineRenderer` is reached through `audiodev.pump.OfflineRenderer` and isn't
+part of this stub.
 """
 
 from types import TracebackType

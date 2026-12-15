@@ -23,6 +23,9 @@
 //| CircuitPython's outputs already pull, so here the module carries no pump,
 //| and code written against `audiopump.Ring` runs on both.
 //|
+//| `_OfflineRenderer` is private: CircuitPython's `audiodev.pump.OfflineRenderer`
+//| uses it to copy a block from any audio sample into a buffer you supply.
+//|
 //| `DriftResampler` plays a `Ring` filled on another clock (a USB or network
 //| stream, a second codec) at the output's rate, steering its ratio so the
 //| Ring neither runs dry nor overflows.
@@ -39,6 +42,7 @@
 static const mp_rom_map_elem_t audiopump_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_audiopump) },
     { MP_ROM_QSTR(MP_QSTR_Ring), MP_ROM_PTR(&audiopump_ring_type) },
+    { MP_ROM_QSTR(MP_QSTR__OfflineRenderer), MP_ROM_PTR(&audiopump_offlinerenderer_type) },
     { MP_ROM_QSTR(MP_QSTR_DriftResampler), MP_ROM_PTR(&audiopump_driftresampler_type) },
     { MP_ROM_QSTR(MP_QSTR_Tap), MP_ROM_PTR(&audiopump_tap_type) },
 };
