@@ -102,6 +102,7 @@ AUDIODSP_CP_SOURCES += $(addprefix $(AUDIODSP_CP_SRC)/shared/, \
 	audiodsp_trig.c \
 	audiodsp_fft.c \
 	audiodsp_convolve.c \
+	audiodsp_rbj.c \
 	audiodsp_filter_f32.c \
 	audiodsp_tank.c \
 	audiodsp_modal.c \

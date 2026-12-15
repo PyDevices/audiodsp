@@ -240,6 +240,7 @@ setup(
                 "src/shared/audiodsp_multiply.c",
                 "src/shared/audiodsp_suboctave.c",
                 "src/shared/audiodsp_feedback_delay.c",
+                "src/shared/audiodsp_rbj.c",
                 "src/shared/audiodsp_filter_f32.c",
                 "src/shared/audiodsp_shaper.c",
                 "src/shared/audiodsp_samplehold.c",

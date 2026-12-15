@@ -121,7 +121,7 @@ void audiodsp_biquad_f32_configure(audiodsp_biquad_f32_config_t *config,
 // five. Every RBJ shape is the bilinear transform of a second-order analog
 // prototype, and so is the SVF, so one exists for every mode and setting with
 // a corner above 0 Hz -- found here from the coefficients alone, with nothing
-// mode-specific to keep in step with the cookbook above.
+// mode-specific to keep in step with the RBJ formulas.
 //
 // With D0 = 1 + g*k + g^2, the SVF's denominator is
 // [D0, 2g^2 - 2, 1 - g*k + g^2] / D0, its band numerator g*[1, 0, -1] / D0 and
@@ -183,70 +183,15 @@ void audiodsp_biquad_f32_config_finish(audiodsp_biquad_f32_config_t *config) {
     audiodsp_sincos_t sc;
     audiodsp_sincos_reflect(W0, &sc);
     const double alpha = sc.s / (2 * Q);
-    double a0, a1, a2, b0, b1, b2;
-    if (config->mode < AUDIODSP_BIQUAD_F32_PEAKING_EQ) {
-        a0 = 1 + alpha;
-        a1 = -2 * sc.c;
-        a2 = 1 - alpha;
-        if (config->mode == AUDIODSP_BIQUAD_F32_LOW_PASS) {
-            b2 = b0 = (1 - sc.c) * .5;
-            b1 = 1 - sc.c;
-        } else if (config->mode == AUDIODSP_BIQUAD_F32_HIGH_PASS) {
-            b2 = b0 = (1 + sc.c) * .5;
-            b1 = -(1 + sc.c);
-        } else if (config->mode == AUDIODSP_BIQUAD_F32_BAND_PASS) {
-            b0 = alpha;
-            b1 = 0;
-            b2 = -b0;
-        } else {
-            b0 = 1;
-            b1 = -2 * sc.c;
-            b2 = 1;
-        }
-    } else if (config->mode == AUDIODSP_BIQUAD_F32_PEAKING_EQ) {
-        // `1 - alpha * A`, the sign the removed fixed-point biquad corrected
-        // upstream to (docs/dev/upstream-record.md, "Peaking EQ computed `b2`
-        // with the wrong sign"): with the
-        // plus, numerator and denominator stop summing alike at DC and a
-        // +6 dB bell at 1 kHz comes out about +21 dB down there.
-        b0 = 1 + alpha * A;
-        b1 = -2 * sc.c;
-        b2 = 1 - alpha * A;
-        a0 = 1 + alpha / A;
-        a1 = -2 * sc.c;
-        a2 = 1 - alpha / A;
-    } else {
-        // sqrt() rather than audiodsp_biquad.c:26's Newton-step reciprocal
-        // approximation. That trick buys speed on a part with no divider and
-        // costs about 0.2% of A; it is there because the result is about to be
-        // quantized into 23 bits anyway. Nothing here is quantized, and IEEE
-        // sqrt is correctly rounded, so this is both more accurate and the
-        // same on every target.
-        const double root = sqrt(A);
-        if (config->mode == AUDIODSP_BIQUAD_F32_LOW_SHELF) {
-            b0 = A * ((A + 1) - (A - 1) * sc.c + 2 * root * alpha);
-            b1 = 2 * A * ((A - 1) - (A + 1) * sc.c);
-            b2 = A * ((A + 1) - (A - 1) * sc.c - 2 * root * alpha);
-            a0 = (A + 1) + (A - 1) * sc.c + 2 * root * alpha;
-            a1 = -2 * ((A - 1) + (A + 1) * sc.c);
-            a2 = (A + 1) + (A - 1) * sc.c - 2 * root * alpha;
-        } else {
-            b0 = A * ((A + 1) + (A - 1) * sc.c + 2 * root * alpha);
-            b1 = -2 * A * ((A - 1) + (A + 1) * sc.c);
-            b2 = A * ((A + 1) + (A - 1) * sc.c - 2 * root * alpha);
-            a0 = (A + 1) - (A - 1) * sc.c + 2 * root * alpha;
-            a1 = 2 * ((A - 1) - (A + 1) * sc.c);
-            a2 = (A + 1) - (A - 1) * sc.c - 2 * root * alpha;
-        }
-    }
-    const double reciprocal = 1 / a0;
-    config->b0 = (float)(b0 * reciprocal);
-    config->b1 = (float)(b1 * reciprocal);
-    config->b2 = (float)(b2 * reciprocal);
-    config->a1 = (float)(a1 * reciprocal);
-    config->a2 = (float)(a2 * reciprocal);
-    biquad_svf_from_rbj(config, b0 * reciprocal, b1 * reciprocal,
-        b2 * reciprocal, a1 * reciprocal, a2 * reciprocal);
+    const double root = config->mode >= AUDIODSP_RBJ_LOW_SHELF ? sqrt(A) : 0;
+    audiodsp_rbj_coefficients_t rbj;
+    audiodsp_rbj_normalize(&rbj, config->mode, sc.c, alpha, A, root);
+    config->b0 = (float)rbj.b0;
+    config->b1 = (float)rbj.b1;
+    config->b2 = (float)rbj.b2;
+    config->a1 = (float)rbj.a1;
+    config->a2 = (float)rbj.a2;
+    biquad_svf_from_rbj(config, rbj.b0, rbj.b1, rbj.b2, rbj.a1, rbj.a2);
 
     config->derived_mode = config->mode;
     config->derived_sample_rate = config->sample_rate;

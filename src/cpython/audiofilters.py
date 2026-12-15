@@ -401,40 +401,8 @@ def _cp_biquad_coeffs(biquad, w_scale):
     if mode >= 4 and biquad.A is not None:
         gain = _value(biquad.A)
     alpha = sine / (2.0 * quality)
-    if mode < 4:
-        a0, a1, a2 = 1.0 + alpha, -2.0 * cosine, 1.0 - alpha
-        if mode == 0:
-            b0 = b2 = (1.0 - cosine) * 0.5
-            b1 = 1.0 - cosine
-        elif mode == 1:
-            b0 = b2 = (1.0 + cosine) * 0.5
-            b1 = -(1.0 + cosine)
-        elif mode == 2:
-            b0, b1, b2 = alpha, 0.0, -alpha
-        else:
-            b0, b1, b2 = 1.0, -2.0 * cosine, 1.0
-    elif mode == 4:
-        b0, b1, b2 = 1.0 + alpha * gain, -2.0 * cosine, 1.0 - alpha * gain
-        a0, a1, a2 = 1.0 + alpha / gain, -2.0 * cosine, 1.0 - alpha / gain
-    else:
-        root = gain * _q_rsqrt(gain) if gain else 0.0
-        if mode == 5:
-            b0 = gain * ((gain + 1) - (gain - 1) * cosine + 2 * root * alpha)
-            b1 = 2 * gain * ((gain - 1) - (gain + 1) * cosine)
-            b2 = gain * ((gain + 1) - (gain - 1) * cosine - 2 * root * alpha)
-            a0 = (gain + 1) + (gain - 1) * cosine + 2 * root * alpha
-            a1 = -2 * ((gain - 1) + (gain + 1) * cosine)
-            a2 = (gain + 1) + (gain - 1) * cosine - 2 * root * alpha
-        else:
-            b0 = gain * ((gain + 1) + (gain - 1) * cosine + 2 * root * alpha)
-            b1 = -2 * gain * ((gain - 1) + (gain + 1) * cosine)
-            b2 = gain * ((gain + 1) + (gain - 1) * cosine - 2 * root * alpha)
-            a0 = (gain + 1) - (gain - 1) * cosine + 2 * root * alpha
-            a1 = 2 * ((gain - 1) - (gain + 1) * cosine)
-            a2 = (gain + 1) - (gain - 1) * cosine - 2 * root * alpha
-    reciprocal = 1.0 / a0
-    values = (a1 * reciprocal, a2 * reciprocal, b0 * reciprocal,
-              b1 * reciprocal, b2 * reciprocal)
+    root = gain * _q_rsqrt(gain) if mode >= 5 and gain else 0.0
+    values = _audiodsp._rbj_coefficients(mode, cosine, alpha, gain, root)
     shift = _choose_shift(values)
     return tuple(_scale(value, shift) for value in values) + (shift,)
 
