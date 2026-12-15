@@ -15,7 +15,7 @@ classes came from.
 
 | Module | What it does | Where |
 |---|---|---|
-| `audioutility` | Route, combine and convert streams with `Port`, `Splitter`, `MidSide`, `Multiply`, `SubOctave` and buffer functions | [reference](analysis-and-utilities.md#audioutility) |
+| `audioutility` | Route and combine streams with `Port`, `Splitter`, `MidSide`, `Multiply` and `SubOctave`. Inspect a sample with `get_structure`, rewind with `reset_buffer` and read bytes with `get_buffer` (`GET_BUFFER_DONE`, `GET_BUFFER_MORE_DATA` or `GET_BUFFER_ERROR`) | [reference](analysis-and-utilities.md#audioutility) |
 | `audiotone` | Biquad, all-pass and ladder filters, waveshaping, sample-and-hold and dynamics | [reference](filters-and-effects.md#audiotone) |
 | `audiospace` | Feedback delay, a configurable reverb tank and impulse-response convolution | [reference](filters-and-effects.md#audiospace) |
 | `audiovoices` | Samples, a band-limited oscillator, resonator banks and six-operator FM | [reference](sources-and-synthesis.md#audiovoices) |

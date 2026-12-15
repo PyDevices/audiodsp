@@ -8,6 +8,7 @@
 #include "py/obj.h"
 #include "py/runtime.h"
 
+#include "audioutility/buffer.h"
 #include "cp_compat/audiodsp_build.h"
 #include "shared-bindings/audiomath/Multiply.h"
 #include "shared-bindings/audiomath/SubOctave.h"
@@ -81,6 +82,13 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(audiomath_cast_into_obj, 2,
 static const mp_rom_map_elem_t audioutility_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_audioutility) },
     AUDIODSP_BUILD_GLOBALS,
+
+    { MP_ROM_QSTR(MP_QSTR_get_buffer), MP_ROM_PTR(&audioutility_get_buffer_obj) },
+    { MP_ROM_QSTR(MP_QSTR_reset_buffer), MP_ROM_PTR(&audioutility_reset_buffer_obj) },
+    { MP_ROM_QSTR(MP_QSTR_get_structure), MP_ROM_PTR(&audioutility_get_structure_obj) },
+    { MP_ROM_QSTR(MP_QSTR_GET_BUFFER_DONE), MP_ROM_INT(GET_BUFFER_DONE) },
+    { MP_ROM_QSTR(MP_QSTR_GET_BUFFER_MORE_DATA), MP_ROM_INT(GET_BUFFER_MORE_DATA) },
+    { MP_ROM_QSTR(MP_QSTR_GET_BUFFER_ERROR), MP_ROM_INT(GET_BUFFER_ERROR) },
 
     { MP_ROM_QSTR(MP_QSTR_MidSide), MP_ROM_PTR(&audioroute_midside_type) },
     { MP_ROM_QSTR(MP_QSTR_Port), MP_ROM_PTR(&audioroute_port_type) },

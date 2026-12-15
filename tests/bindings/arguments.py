@@ -148,9 +148,6 @@ if sys.implementation.name == "micropython":
         "audiospace.Flanger": audiodelays.Flanger,
         "audiovoices.Note": synthio.Note,
         "audiovoices.Synthesizer": synthio.Synthesizer,
-        "audioutility.get_buffer": audiocore.get_buffer,
-        "audioutility.reset_buffer": audiocore.reset_buffer,
-        "audioutility.get_structure": audiocore.get_structure,
     }
 
     def extension(module, name):
@@ -175,19 +172,43 @@ if sys.implementation.name == "micropython":
     poly.press(99)
     assert 99 not in poly.pressed and len(poly.pressed) == 64 and poly.refused == 1
 
-    # A short write returns a byte offset. Retry the suffix after a pull.
-    get_buffer = extension(audioutility, "get_buffer")
-    reset_buffer = extension(audioutility, "reset_buffer")
-    get_structure = extension(audioutility, "get_structure")
-    source = audiocore.RawSample(array("h", range(12)), sample_rate=8000)
-    reset_buffer(source, False, 0)
-    status, block = get_buffer(source, False, 0)
-    assert status == 0 and len(block) == get_structure(source, False)[2] == 24
+    assert (audioutility.GET_BUFFER_DONE, audioutility.GET_BUFFER_MORE_DATA,
+            audioutility.GET_BUFFER_ERROR) == (0, 1, 2)
+    for code, high, signed in (("b", -1, 1), ("B", 255, 0),
+                               ("h", -1, 1), ("H", 65535, 0)):
+        data = array(code, [high, 2, 3, 4])
+        source = audiocore.RawSample(data, channel_count=2)
+        assert audioutility.reset_buffer(source) is None
+        status, block = audioutility.get_buffer(source)
+        assert status == audioutility.GET_BUFFER_DONE and block[0] == 255
+        assert len(block) == len(bytes(data)) and bytes(block) == bytes(data)
+        assert audioutility.get_structure(source) == (1, signed, len(block), 1)
+        assert audioutility.reset_buffer(source, True) is None
+        assert bytes(audioutility.get_buffer(source, True)[1]) == bytes(array(code, [high, 3]))
+        assert audioutility.reset_buffer(source, True, 1) is None
+        assert bytes(audioutility.get_buffer(source, True, 1)[1]) == bytes(array(code, [2, 4]))
+        data[0] = 0
+        assert block[0] == 255
+
+    for call in (audioutility.get_buffer, audioutility.reset_buffer):
+        assert result(call, source, True, 1, 0) == "TypeError"
+    assert result(audioutility.get_structure, source, True) == "TypeError"
+    port = audioutility.Port(source)
+    source.deinit()
+    assert audioutility.get_buffer(port) == (audioutility.GET_BUFFER_ERROR, None)
+
+    # Retry the suffix in bytes. Hold the first read until the ring has
+    # reused its output buffer, so a borrowed view would fail the comparison.
+    data = array("h", range(12))
+    source = audiocore.RawSample(data, sample_rate=8000)
+    audioutility.reset_buffer(source, False, 0)
+    status, block = audioutility.get_buffer(source, False, 0)
+    assert status == audioutility.GET_BUFFER_DONE and len(block) == 24
     ring = Ring(sample_rate=8000, channel_count=1, frames=4, capacity=2)
     written = ring.write(block)
     assert written == 16
-    first = bytes(get_buffer(ring)[1])
-    retried = ring.write(block[written:])
-    assert retried == 8
-    rest = b"".join(bytes(get_buffer(ring)[1]) for _ in range(2))
-    assert first + rest == bytes(block)
+    status, first = audioutility.get_buffer(ring)
+    assert status == audioutility.GET_BUFFER_MORE_DATA
+    assert ring.write(block[written:]) == 8
+    rest = b"".join(bytes(audioutility.get_buffer(ring)[1]) for _ in range(2))
+    assert bytes(first) + rest == bytes(data)
