@@ -315,12 +315,6 @@ class Phaser(_Effect):
         return bytes(result)
 
 
-# CircuitPython's synthio_biquad_filter_samples, as audiodsp_biquad_cp_* in
-# src/shared/audiodsp_biquad.c has it (CircuitPython main ae47a3f15d): the
-# coefficients from the same fast_sincos / Q_rsqrt tick as
-# shared-module/synthio/Biquad.c with a per-filter shift, and the feedback
-# state kept with _STATE_SHIFT bits below the sample. audiotone.Biquad's sine and
-# cosine are different and are not this helper.
 _PAIR_SCALE = 0xfffffff // (32768 * 2 - 28000)
 
 
@@ -346,6 +340,8 @@ def _mix_down(value, scale=_PAIR_SCALE):
     return ((value + 32768) & 0xffff) - 32768
 
 
+# Echo and Freeverb refine the float seed at Python precision. Rounding
+# this step to float, as Filter does, changes low shelves near DC.
 def _q_rsqrt(number):
     bits = struct.unpack("I", struct.pack("f", float(number)))[0]
     bits = (0x5f3759df - (bits >> 1)) & 0xffffffff
@@ -353,26 +349,7 @@ def _q_rsqrt(number):
     return estimate * (1.5 - (float(number) * 0.5 * estimate * estimate))
 
 
-def _fast_sincos(theta):
-    # Reflect into [0, pi / 2], then into [0, pi / 4] by swapping sine and
-    # cosine, and evaluate upstream's minimax polynomial for each there.
-    negate_cos = theta > (math.pi / 2)
-    t = (math.pi - theta) if negate_cos else theta
-    swap = t > (math.pi / 4)
-    if swap:
-        t = (math.pi / 2) - t
-    t2 = t * t
-    s = t * (1 + t2 * (-0.16666651 + t2 * (0.0083319786 + t2 * -0.00019495635)))
-    c = 1 + t2 * (-0.5 + t2 * (0.041666647 + t2 * (-0.0013887368 + t2 * 0.000024438452)))
-    sine = c if swap else s
-    cosine = s if swap else c
-    return sine, (-cosine if negate_cos else cosine)
-
-
 _MAX_SHIFT = 30
-_STATE_SHIFT = 12
-_STATE_MAX = 32767 << _STATE_SHIFT
-_STATE_MIN = -32768 << _STATE_SHIFT
 
 
 def _choose_shift(values):
@@ -394,27 +371,16 @@ def _c_round(value):
 
 
 def _cp_biquad_coeffs(biquad, w_scale):
-    sine, cosine = _fast_sincos(_value(biquad.frequency) * w_scale)
+    angle = _value(biquad.frequency) * w_scale
     quality = _value(biquad.Q)
     mode = biquad.mode.value
     gain = 0.0
     if mode >= 4 and biquad.A is not None:
         gain = _value(biquad.A)
-    alpha = sine / (2.0 * quality)
     root = gain * _q_rsqrt(gain) if mode >= 5 and gain else 0.0
-    values = _audiodsp._rbj_coefficients(mode, cosine, alpha, gain, root)
+    values = _audiodsp._rbj_coefficients(mode, angle, quality, gain, root)
     shift = _choose_shift(values)
     return tuple(_scale(value, shift) for value in values) + (shift,)
-
-
-def _cp_biquad_sample(coeffs, state, word):
-    a1, a2, b0, b1, b2, shift = coeffs
-    x0, x1, y0, y1 = state
-    acc = ((b0 * word + b1 * x0 + b2 * x1) << _STATE_SHIFT) - a1 * y0 - a2 * y1
-    y = (acc + (1 << (shift - 1))) >> shift
-    y = max(_STATE_MIN, min(y, _STATE_MAX))
-    state[1], state[0], state[3], state[2] = x0, word, y0, y
-    return (y + (1 << (_STATE_SHIFT - 1))) >> _STATE_SHIFT
 
 
 class _FilterChain:
@@ -422,8 +388,7 @@ class _FilterChain:
         items = _filter_items(filter_in)
         self.obj = filter_in
         self.objs = items
-        self.channel_count = channel_count
-        self.states = [[0, 0, 0, 0] for _ in range(len(items) * channel_count)]
+        self.states = tuple(_audiodsp.BiquadState() for _ in items)
         self.coeffs = [(0, 0, 0, 0, 0, 15) for _ in items]
 
     def __bool__(self):
@@ -431,7 +396,7 @@ class _FilterChain:
 
     def reset(self):
         for state in self.states:
-            state[:] = [0, 0, 0, 0]
+            state.reset()
 
     def tick(self, sample_rate):
         # A multiply by a reciprocal, matching synthio_global_W_scale exactly.
@@ -442,10 +407,8 @@ class _FilterChain:
                        for biquad in self.objs]
 
     def process(self, channel, word):
-        for index, coeffs in enumerate(self.coeffs):
-            word = _cp_biquad_sample(
-                coeffs, self.states[index * self.channel_count + channel],
-                word)
+        for index, state in enumerate(self.states):
+            word = state._process_raw(channel, word, self.coeffs[index])
         return word
 
 

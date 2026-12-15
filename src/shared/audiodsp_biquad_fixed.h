@@ -44,12 +44,17 @@ static inline void fixed_biquad_sincos(double theta, audiodsp_sincos_t *result) 
     result->c = negate_cos ? -cos_theta : cos_theta;
 }
 
-static inline void fixed_biquad_normalize(audiodsp_rbj_coefficients_t *rbj,
+static inline double fixed_biquad_normalize(audiodsp_rbj_coefficients_t *rbj,
     int mode, double w0, double Q, double A, double root) {
     audiodsp_sincos_t sc;
     fixed_biquad_sincos(w0, &sc);
-    audiodsp_rbj_normalize(rbj, mode, sc.c, sc.s / (2 * Q), A, root);
+    return audiodsp_rbj_normalize(rbj, mode, sc.c, sc.s / (2 * Q), A, root);
 }
+
+// The wheel supplies its own shelf root and needs a0 to detect division by
+// zero. Evaluate the polynomial in audiodsp_biquad.c with contraction off.
+double audiodsp_biquad_cp_normalize(audiodsp_rbj_coefficients_t *rbj,
+    int mode, double w0, double Q, double A, double root);
 
 // Near 0 Hz a biquad turns each unit of feedback error into thousands of
 // units of output. Keep the extra bits in y until after saving the history.

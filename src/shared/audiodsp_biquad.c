@@ -95,6 +95,11 @@ double audiodsp_biquad_cp_w0(double frequency, uint32_t sample_rate) {
     return fixed_biquad_w0(frequency, sample_rate);
 }
 
+double audiodsp_biquad_cp_normalize(audiodsp_rbj_coefficients_t *rbj,
+    int mode, double w0, double Q, double A, double root) {
+    return fixed_biquad_normalize(rbj, mode, w0, Q, A, root);
+}
+
 void audiodsp_biquad_cp_configure(audiodsp_biquad_cp_coefficients_t *coefficients,
     int mode, double W0, double Q, double A) {
     double root = mode >= AUDIODSP_RBJ_LOW_SHELF ? fast_sqrt(A) : 0;
