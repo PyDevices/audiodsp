@@ -91,7 +91,10 @@ leads back into itself is caught at Python's recursion limit instead, and
 reported as the same fault. **CircuitPython carries only `Ring`,
 `DriftResampler` and `Tap`**: its playback layer already pulls natively from
 its own audio thread, and a second pull loop would be a second owner of the
-same graph, so there a board's audio output pulls the `Ring` itself. A `Tap`
+same graph, so there a board's audio output pulls the `Ring` itself. Its
+private `_OfflineRenderer` is what CircuitPython's
+`audiodev.pump.OfflineRenderer` uses to pull a block into your buffer without
+allocating. A `Tap`
 there is a sample as well: `tap.play(source)`, then play the tap, and it
 copies each block it passes on (`stop()` plays silence, `playing` says which). It still takes the lock and the
 hook table, on default hooks, which cost a load and a branch.

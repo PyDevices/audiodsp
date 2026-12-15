@@ -223,7 +223,7 @@ class TheCircuitPythonRingIsThePumpsRing(unittest.TestCase):
         # The key of each entry, not its value: `__name__`'s value is a qstr too.
         keys = re.findall(r"\{\s*MP_ROM_QSTR\(MP_QSTR_(\w+)\)", table.group(1))
         self.assertEqual(sorted(keys), [
-            "DriftResampler", "OfflineRenderer", "Ring", "Tap", "__name__",
+            "DriftResampler", "Ring", "Tap", "_OfflineRenderer", "__name__",
         ])
 
     def test_the_circuitpython_build_compiles_it(self):

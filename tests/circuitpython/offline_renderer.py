@@ -12,8 +12,8 @@ import audiopump
 
 
 def check():
-    assert hasattr(audiopump, "OfflineRenderer")
-    renderer = audiopump.OfflineRenderer(128)
+    assert hasattr(audiopump, "_OfflineRenderer")
+    renderer = audiopump._OfflineRenderer(128)
     pcm = array("h", range(-32, 32))
     sample = audiocore.RawSample(pcm, channel_count=2)
     out = array("h", bytes(128))
@@ -37,7 +37,7 @@ def check():
     assert renderer.pull_into(sample, short) == 8
     assert short == bytes(pcm)[:8]
     try:
-        audiopump.OfflineRenderer(64).pull_into(sample, out)
+        audiopump._OfflineRenderer(64).pull_into(sample, out)
     except ValueError:
         pass
     else:

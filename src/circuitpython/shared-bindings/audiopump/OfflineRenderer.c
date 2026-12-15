@@ -9,7 +9,7 @@
 #include "shared-bindings/audiopump/__init__.h"
 #include "shared-module/audiocore/__init__.h"
 
-//| class OfflineRenderer:
+//| class _OfflineRenderer:
 //|     """Pull one block at a time into a writable buffer."""
 //|
 //|     def __init__(self, ring_bytes: int) -> None:
@@ -73,7 +73,7 @@ static MP_DEFINE_CONST_DICT(audiopump_offlinerenderer_locals_dict,
 
 MP_DEFINE_CONST_OBJ_TYPE(
     audiopump_offlinerenderer_type,
-    MP_QSTR_OfflineRenderer,
+    MP_QSTR__OfflineRenderer,
     MP_TYPE_FLAG_NONE,
     make_new, audiopump_offlinerenderer_make_new,
     locals_dict, &audiopump_offlinerenderer_locals_dict
