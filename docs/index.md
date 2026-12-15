@@ -15,7 +15,7 @@ have. Start with install, then your first program.
 
 - [Use audiodsp on stock MicroPython](guides/install-on-stock-micropython.md), with no firmware to build.
 - [Play computed audio](guides/play-computed-audio.md) with `audiopump.Ring`.
-- [Run audio off the interpreter thread](guides/run-the-audio-pump.md) with `audiopump`, or on several threads of your own.
+- [Run the audio pump with audiodev](guides/run-the-audio-pump.md) and check for lost audio.
 - [Change what plays without a click](guides/change-without-a-click.md) with `fade=` or `audioutility.Port`.
 - [Decode Ogg Vorbis](guides/decode-vorbis.md).
 - [Filter a sound](guides/filter-a-sound.md) with `audiotone`.
