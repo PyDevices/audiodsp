@@ -63,7 +63,7 @@ def with_fault(scratch):
         os.symlink(ROOT / ".deps", copy / ".deps")
     shutil.copy(ROOT / "VERSION", copy)
     faults = (
-        (copy / "src" / "audiofreeverb" / "Freeverb.c", "= 1116;", "= 1117;"),
+        (copy / "src" / "shared" / "audiodsp_freeverb.c", "{1116, 1188,", "{1117, 1188,"),
         (copy / "src" / "shared" / "audiodsp_vorbis.c",
          "return got / (long)((size_t)v->channels * sizeof(int16_t));",
          "pcm[0] ^= 1; return got / (long)((size_t)v->channels * sizeof(int16_t));"),
