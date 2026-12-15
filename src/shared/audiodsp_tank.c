@@ -23,11 +23,10 @@
 #endif
 
 #include "shared/audiodsp_tank.h"
+#include "shared/audiodsp_space.h"
 
 #include <math.h>
 #include <string.h>
-
-#define AUDIODSP_TANK_PI 3.14159265358979323846f
 
 //: The tilt control's pivot. A plate's tone knob is one control, not a
 //: frequency and a gain, so the frequency is fixed here and documented rather
@@ -84,29 +83,6 @@ static const struct {
     { 1u, 10u,  335u, -0.6f },
     { 1u, 11u,  121u, -0.6f },
 };
-
-static float clampf(float value, float low, float high) {
-    if (value < low) {
-        return low;
-    }
-    if (value > high) {
-        return high;
-    }
-    return value;
-}
-
-// 1 - exp(-2*pi*fc/fs), the one-pole coefficient every filter here uses. Zero
-// means "no filter", which is why a cutoff of zero has to fall out here rather
-// than being special-cased in the loop. Same function as
-// audiodsp_feedback_delay.c's, and deliberately the same shape.
-static float one_pole_coefficient(float hz, uint32_t sample_rate) {
-    if (hz <= 0.0f || sample_rate == 0) {
-        return 0.0f;
-    }
-    float coefficient =
-        1.0f - expf(-2.0f * AUDIODSP_TANK_PI * hz / (float)sample_rate);
-    return clampf(coefficient, 0.0f, 1.0f);
-}
 
 static uint32_t scale_to_rate(uint32_t reference, uint32_t sample_rate) {
     const float scaled = (float)reference * (float)sample_rate /
@@ -238,7 +214,7 @@ void audiodsp_tank_config_init(audiodsp_tank_config_t *config,
     const uint32_t count =
         audiodsp_tank_default_taps(config->sample_rate, taps);
     (void)audiodsp_tank_set_taps(config, taps, count * 4u);
-    float predelay = clampf(max_predelay_ms, 0.0f, 10000.0f) *
+    float predelay = space_clampf(max_predelay_ms, 0.0f, 10000.0f) *
         (float)config->sample_rate / 1000.0f;
     config->predelay_frames_max = predelay < 1.0f ? 1u : (uint32_t)predelay;
     config->predelay_frames = 0u;
@@ -265,55 +241,55 @@ void audiodsp_tank_configure(audiodsp_tank_config_t *config,
             // Stops short of 1. The round trip multiplies by `decay` four
             // times, so even 0.999 is a long but finite tail; unity would be
             // a network that never stops.
-            config->decay = clampf(value, 0.0f, 0.999f);
+            config->decay = space_clampf(value, 0.0f, 0.999f);
             break;
         case AUDIODSP_TANK_OPT_DIFFUSION:
             // 0.9 rather than 1: an all-pass with unity coefficient has its
             // pole on the unit circle and rings forever.
-            config->diffusion = clampf(value, 0.0f, 0.9f);
+            config->diffusion = space_clampf(value, 0.0f, 0.9f);
             break;
         case AUDIODSP_TANK_OPT_DAMPING_HZ:
             config->damping_hz = value;
             config->damping_coef =
-                one_pole_coefficient(value, config->sample_rate);
+                space_one_pole_coefficient(value, config->sample_rate);
             break;
         case AUDIODSP_TANK_OPT_BANDWIDTH_HZ:
             config->bandwidth_hz = value;
             config->bandwidth_coef =
-                one_pole_coefficient(value, config->sample_rate);
+                space_one_pole_coefficient(value, config->sample_rate);
             break;
         case AUDIODSP_TANK_OPT_LOW_CUT_HZ:
             config->low_cut_hz = value;
             config->low_cut_coef =
-                one_pole_coefficient(value, config->sample_rate);
+                space_one_pole_coefficient(value, config->sample_rate);
             break;
         case AUDIODSP_TANK_OPT_PREDELAY_MS: {
             config->predelay_ms = value < 0.0f ? 0.0f : value;
             float frames = config->predelay_ms *
                 (float)config->sample_rate / 1000.0f;
             const float ceiling = (float)config->predelay_frames_max;
-            config->predelay_frames = (uint32_t)clampf(frames, 0.0f, ceiling);
+            config->predelay_frames = (uint32_t)space_clampf(frames, 0.0f, ceiling);
             break;
         }
         case AUDIODSP_TANK_OPT_MOD_DEPTH_MS:
-            config->mod_depth_ms = clampf(value, 0.0f, 100.0f);
+            config->mod_depth_ms = space_clampf(value, 0.0f, 100.0f);
             config->mod_depth_frames = config->mod_depth_ms *
                 (float)config->sample_rate / 1000.0f;
             break;
         case AUDIODSP_TANK_OPT_MOD_RATE_HZ:
-            config->mod_rate_hz = clampf(value, 0.0f, 100.0f);
+            config->mod_rate_hz = space_clampf(value, 0.0f, 100.0f);
             config->mod_step = config->mod_rate_hz <= 0.0f ? 0.0f :
-                2.0f * sinf(AUDIODSP_TANK_PI * config->mod_rate_hz /
+                2.0f * sinf(AUDIODSP_SPACE_PI * config->mod_rate_hz /
                     (float)config->sample_rate);
             break;
         case AUDIODSP_TANK_OPT_DRIVE:
-            config->drive = clampf(value, 0.0f, 1.0f);
+            config->drive = space_clampf(value, 0.0f, 1.0f);
             break;
         case AUDIODSP_TANK_OPT_WIDTH:
-            config->width = clampf(value, 0.0f, 2.0f);
+            config->width = space_clampf(value, 0.0f, 2.0f);
             break;
         case AUDIODSP_TANK_OPT_TONE_DB:
-            config->tone_db = clampf(value, -24.0f, 24.0f);
+            config->tone_db = space_clampf(value, -24.0f, 24.0f);
             // A tilt: half the asked-for change up at the top and the same
             // amount down at the bottom, pivoting at 1 kHz. One knob for
             // bright-to-dark rather than a shelf that only lifts one end; what
@@ -326,7 +302,7 @@ void audiodsp_tank_configure(audiodsp_tank_config_t *config,
                 expf(-config->tone_db * AUDIODSP_TANK_DB_TO_LN);
             config->tone_high_gain =
                 expf(config->tone_db * AUDIODSP_TANK_DB_TO_LN);
-            config->tone_coef = one_pole_coefficient(
+            config->tone_coef = space_one_pole_coefficient(
                 AUDIODSP_TANK_TONE_PIVOT_HZ, config->sample_rate);
             break;
         case AUDIODSP_TANK_OPT_MIX:
@@ -334,7 +310,7 @@ void audiodsp_tank_configure(audiodsp_tank_config_t *config,
             // convention, which `audiospace.FeedbackDelay` already adopted for
             // the same reason: a chain built out of several of these nodes
             // needs `mix` to mean one thing everywhere.
-            config->mix = clampf(value, 0.0f, 2.0f);
+            config->mix = space_clampf(value, 0.0f, 2.0f);
             break;
     }
 }
@@ -410,16 +386,6 @@ void audiodsp_tank_reset(audiodsp_tank_state_t *state,
     audiodsp_tank_state_init(state, config, buffer);
 }
 
-// The one place the whole thing is not linear, and the same cubic
-// audiodsp_feedback_delay.c soft-clips its loop with: odd-symmetric, so it
-// makes third-harmonic thickening and no second, and two multiplies where a
-// tanh would be a library call per sample.
-static float tank_soft_clip(float value, float drive) {
-    const float normalized = clampf(value * (1.0f / 32768.0f), -1.0f, 1.0f);
-    return 32768.0f *
-        (normalized - drive * normalized * normalized * normalized / 3.0f);
-}
-
 // The quantiser every *line* write goes through, and the reason the tail
 // reaches exact zero rather than sitting at one LSB forever.
 //
@@ -438,18 +404,6 @@ static int16_t tank_quantize(float value) {
         return -32768;
     }
     return (int16_t)value;
-}
-
-// The *output* quantiser, which is not in any loop, so it rounds -- the same
-// one audiodsp_feedback_delay.c hands its blocks out with.
-static int16_t tank_to_s16(float value) {
-    if (value > 32767.0f) {
-        return 32767;
-    }
-    if (value < -32768.0f) {
-        return -32768;
-    }
-    return (int16_t)(value >= 0.0f ? value + 0.5f : value - 0.5f);
 }
 
 // A Schroeder all-pass over a whole line: the delay is the line's length, so
@@ -481,7 +435,7 @@ static float tank_delay(int16_t *line, uint32_t write, float x) {
 static float tank_mod_allpass(int16_t *line, uint32_t length, uint32_t write,
     float gain, float x, float depth, float lfo) {
     float offset = (float)length - 1.0f - depth + depth * lfo;
-    offset = clampf(offset, 1.0f, (float)length - 1.0f);
+    offset = space_clampf(offset, 1.0f, (float)length - 1.0f);
     const uint32_t whole = (uint32_t)offset;
     const float fraction = offset - (float)whole;
     const uint32_t near_frame = (write + length - whole) % length;
@@ -508,26 +462,17 @@ void audiodsp_tank_process_s16(const audiodsp_tank_config_t *config,
     tank_run(config, state, out, in, frames);
 }
 
-// Below this a filter state is a fraction of an LSB that no write can round
-// up to one, since every line write truncates toward zero: it is set to zero
-// when the tank rests rather than left in float32's denormals for ever.
-#define AUDIODSP_TANK_REST_FLOOR (1.0f / 1024.0f)
-
-static bool tank_below_floor(float value) {
-    return (value < 0.0f ? -value : value) < AUDIODSP_TANK_REST_FLOOR;
-}
-
 // Everything audible is zero: every line, the predelay, and the filters to
 // within a fraction of an LSB.
 static bool tank_settled(const audiodsp_tank_config_t *config,
     const audiodsp_tank_state_t *state) {
-    if (!tank_below_floor(state->bandwidth_state) ||
-        !tank_below_floor(state->low_cut_state)) {
+    if (!space_below_floor(state->bandwidth_state) ||
+        !space_below_floor(state->low_cut_state)) {
         return false;
     }
     for (uint32_t ch = 0; ch < 2u; ++ch) {
-        if (!tank_below_floor(state->damping_state[ch]) ||
-            !tank_below_floor(state->tone_state[ch])) {
+        if (!space_below_floor(state->damping_state[ch]) ||
+            !space_below_floor(state->tone_state[ch])) {
             return false;
         }
     }
@@ -646,7 +591,7 @@ static void tank_run(const audiodsp_tank_config_t *config,
                     predelay_length;
                 delayed = (float)state->predelay[index];
             }
-            state->predelay[state->predelay_write] = tank_to_s16(x);
+            state->predelay[state->predelay_write] = space_to_s16(x);
             state->predelay_write =
                 (state->predelay_write + 1u) % predelay_length;
             x = delayed;
@@ -673,7 +618,7 @@ static void tank_run(const audiodsp_tank_config_t *config,
             state->low_cut_state = 0.0f;
         }
         if (config->drive > 0.0f) {
-            x = tank_soft_clip(x, config->drive);
+            x = space_soft_clip(x, config->drive);
         }
 
         x = tank_allpass(state->lines[0], state->write[0], g_input_1, x);
@@ -769,7 +714,7 @@ static void tank_run(const audiodsp_tank_config_t *config,
             }
             const float source = (float)in[frame * channels + channel];
             out[frame * channels + channel] =
-                tank_to_s16(dry * source + wet * value);
+                space_to_s16(dry * source + wet * value);
         }
     }
 }

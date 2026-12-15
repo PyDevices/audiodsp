@@ -15,6 +15,7 @@
 #include "audiocore/__init__.h"
 #include "audiofilters/__init__.h"
 #include "audiocore/block.h"
+#include "shared/audiodsp_freeverb.h"
 
 #include "py/obj.h"
 
@@ -38,14 +39,7 @@ typedef struct {
     bool loop;
     bool more_data;
 
-    uint16_t combbuffersizes[16];
-    int16_t *combbuffers[16];
-    uint16_t combbufferindex[16];
-    int16_t combfitlers[16];
-
-    uint16_t allpassbuffersizes[8];
-    int16_t *allpassbuffers[8];
-    uint16_t allpassbufferindex[8];
+    audiodsp_freeverb_bank_t banks[2];
 
     mp_obj_t sample;
 } audiofreeverb_freeverb_obj_t;

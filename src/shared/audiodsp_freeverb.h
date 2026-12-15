@@ -20,9 +20,21 @@ void audiodsp_freeverb_process_s16(int16_t *output, const int16_t *input,
     uint32_t *comb_indices, int16_t *comb_filters, int16_t *allpass_buffers,
     uint32_t *allpass_indices, double roomsize, double damp, double mix);
 
+extern const uint16_t audiodsp_freeverb_comb_sizes[8];
+extern const uint16_t audiodsp_freeverb_allpass_sizes[4];
+
+typedef struct {
+    int16_t *comb[8];
+    int16_t *allpass[4];
+    uint16_t comb_index[8];
+    uint16_t allpass_index[4];
+    int16_t comb_filter[8];
+} audiodsp_freeverb_bank_t;
+
+// One channel, after the pre-filter and before the post-filter and mix.
+int16_t audiodsp_freeverb_step(audiodsp_freeverb_bank_t *bank, int16_t sample,
+    int16_t feedback, int16_t damp1, int16_t damp2);
+
 void audiodsp_freeverb_process_s16_banks(int16_t *output, const int16_t *input,
-    size_t sample_count, uint32_t channel_count,
-    int16_t *const comb_buffers[16], const uint16_t comb_sizes[16],
-    uint16_t *comb_indices, int16_t *comb_filters,
-    int16_t *const allpass_buffers[8], const uint16_t allpass_sizes[8],
-    uint16_t *allpass_indices, double roomsize, double damp, double mix);
+    size_t sample_count, uint32_t channel_count, audiodsp_freeverb_bank_t *banks,
+    double roomsize, double damp, double mix);
