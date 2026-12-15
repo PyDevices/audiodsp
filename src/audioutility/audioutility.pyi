@@ -5,12 +5,20 @@
 """Route, combine and convert audio streams."""
 
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Final, Protocol, Self
 
 __version__: str
 """The audiodsp package version."""
 __revision__: str
 """The source revision used to build audiodsp."""
+
+
+GET_BUFFER_DONE: Final = 0
+"""This is the last block."""
+GET_BUFFER_MORE_DATA: Final = 1
+"""More blocks follow."""
+GET_BUFFER_ERROR: Final = 2
+"""The read failed and there is no block."""
 
 
 class _AudioSample(Protocol):
@@ -362,6 +370,40 @@ class SubOctave:
         `ValueError`."""
     def __enter__(self) -> Self: ...
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
+
+def get_buffer(
+    sample: _AudioSample,
+    single_channel_output: bool = False,
+    audio_channel: int = 0,
+    /,
+) -> tuple[int, memoryview | None]:
+    """Read the next block of audio, optionally selecting one channel.
+
+    Pass True for ``single_channel_output`` to request channel 0 or 1.
+
+    Returns:
+        ``(status, block)``. For `GET_BUFFER_DONE` and `GET_BUFFER_MORE_DATA`,
+        the block is a copy you can keep across reads. Its `memoryview`
+        indexes unsigned bytes even for signed or 16-bit audio. If a write
+        accepts ``n`` bytes, retry with ``block[n:]``. For `GET_BUFFER_ERROR`
+        the block is None.
+    """
+
+def reset_buffer(
+    sample: _AudioSample,
+    single_channel_output: bool = False,
+    audio_channel: int = 0,
+    /,
+) -> None:
+    """Reset the sample with the same channel selection as `get_buffer`."""
+
+def get_structure(sample: _AudioSample, /) -> tuple[int, int, int, int]:
+    """Return ``(single_buffer, samples_signed, max_buffer_length, spacing)``.
+
+    The first two values say whether the source uses one buffer and whether
+    its samples are signed. The maximum length counts bytes. The spacing
+    between successive samples in the full block is 1.
+    """
 
 def remix_s16(
     source: bytes | bytearray | memoryview,
