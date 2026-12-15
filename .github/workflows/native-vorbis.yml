@@ -34,6 +34,7 @@ jobs:
     outputs:
       archs: ${{ steps.spec.outputs.archs }}
       micropython: ${{ steps.spec.outputs.micropython }}
+      version: ${{ steps.spec.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,8 +42,11 @@ jobs:
       - id: spec
         run: |
           python3 tests/natmod/test_package_json.py
-          echo "archs=$(jq -c '.native_release.archs' "$SPEC")" >> "$GITHUB_OUTPUT"
-          echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")" >> "$GITHUB_OUTPUT"
+          {
+            echo "archs=$(jq -c '.native_release.archs' "$SPEC")"
+            echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")"
+            echo "version=${SOURCE_REF#v}"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -117,3 +121,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
         run: gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- "$TAG" dist/*.mpy
+
+  # The library index (lib.omnipython.org) builds audiovorbis from the files
+  # attach put on the release, so it is asked only once they are there.
+  request-index:
+    needs: [plan, attach]
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release-ref != '')
+    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v34
+    with:
+      release-ref: ${{ github.event.release.tag_name || inputs.release-ref }}
+      version: ${{ needs.plan.outputs.version }}
+      profile: audiovorbis
+    secrets: inherit
