@@ -149,15 +149,11 @@ jobs:
       - run: python tests/parity/verify_streaming.py
       - run: python tests/parity/verify_biquad.py
       - run: python tests/parity/verify_mixdown_knee.py
-      # The DSP nodes' real gate is cross-interpreter agreement and it needs
-      # two interpreters, so it lives in clean-build.yml where a MicroPython
-      # binary is built. A one-interpreter run cannot fail and verify_dsp now
-      # refuses one (docs/how-it-works/correctness-standard.md).
-      #
-      # What this matrix can say is worth having and is not a comparison: every
-      # probe RUNS, on four operating systems and five Pythons. That catches an
-      # import error, a crash, or an arithmetic assumption that only holds on
-      # x86_64 - none of which the Linux-only agreement run would see.
+      - run: python tests/parity/verify_filter_space.py
+      # Cross-interpreter agreement also needs a MicroPython binary, so
+      # verify_dsp and verify_graph run in clean-build.yml.
+      # Run every probe here too, to catch import errors, crashes and
+      # arithmetic assumptions specific to one platform or Python version.
       - name: Every DSP probe runs under this interpreter
         shell: bash
         run: |
