@@ -18,6 +18,18 @@
 #include "shared/audiodsp_cast.h"
 #include "shared/audiodsp_remix.h"
 
+// A port names each native driver it links. The driver keeps ownership
+// of the pump, its sample and the live counters.
+#ifdef AUDIODSP_I2SOUT_TYPE
+extern const mp_obj_type_t AUDIODSP_I2SOUT_TYPE;
+#endif
+#ifdef AUDIODSP_AUDIOOUT_TYPE
+extern const mp_obj_type_t AUDIODSP_AUDIOOUT_TYPE;
+#endif
+#ifdef AUDIODSP_I2SIN_TYPE
+extern const mp_obj_type_t AUDIODSP_I2SIN_TYPE;
+#endif
+
 static mp_obj_t audiomath_remix_s16(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t src;
     mp_get_buffer_raise(args[0], &src, MP_BUFFER_READ);
@@ -130,6 +142,16 @@ static const mp_rom_map_elem_t audioutility_module_globals_table[] = {
       MP_ROM_PTR(&audiomath_suboctave_type) },
     { MP_ROM_QSTR(MP_QSTR_remix_s16), MP_ROM_PTR(&audiomath_remix_s16_obj) },
     { MP_ROM_QSTR(MP_QSTR_cast_into), MP_ROM_PTR(&audiomath_cast_into_obj) },
+
+    #ifdef AUDIODSP_I2SOUT_TYPE
+    { MP_ROM_QSTR(MP_QSTR_I2SOut), MP_ROM_PTR(&AUDIODSP_I2SOUT_TYPE) },
+    #endif
+    #ifdef AUDIODSP_AUDIOOUT_TYPE
+    { MP_ROM_QSTR(MP_QSTR_AudioOut), MP_ROM_PTR(&AUDIODSP_AUDIOOUT_TYPE) },
+    #endif
+    #ifdef AUDIODSP_I2SIN_TYPE
+    { MP_ROM_QSTR(MP_QSTR_I2SIn), MP_ROM_PTR(&AUDIODSP_I2SIN_TYPE) },
+    #endif
 };
 static MP_DEFINE_CONST_DICT(audioutility_module_globals,
     audioutility_module_globals_table);

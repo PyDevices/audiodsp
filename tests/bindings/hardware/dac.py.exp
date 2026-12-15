@@ -1,0 +1,4 @@
+audioio.AudioOut deinit pause paused play playing resume stop
+audioutility.AudioOut deinit pause paused play playing pump_frame_bytes resume retarget sink_timeouts starved status stop
+I2SOut False
+I2SIn False

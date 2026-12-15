@@ -55,6 +55,40 @@ what each module is held to, and
 [Keeping in step with CircuitPython](docs/dev/upstream-and-parity.md) says how
 to build the oracle and run the deeper gates.
 
+### Check the hardware bindings
+
+A MicroPython port can expose its native drivers through
+[`audioutility`](docs/reference/analysis-and-utilities.md#audioutility).
+Define each supported flag as the C symbol of the driver's
+`const mp_obj_type_t` when compiling audiodsp. Leave the flag undefined
+where the driver is absent.
+
+| Flag | Export |
+| --- | --- |
+| `AUDIODSP_I2SOUT_TYPE` | `audioutility.I2SOut` |
+| `AUDIODSP_AUDIOOUT_TYPE` | `audioutility.AudioOut` |
+| `AUDIODSP_I2SIN_TYPE` | `audioutility.I2SIn` |
+
+[The Unix build](.github/workflows/clean-build.yml) links the audioif
+drivers in a separate binary. To check that binary, run
+
+```sh
+MICROPY_MICROPYTHON=../micropython/ports/unix/build-hardware/micropython \
+  python tests/run_bindings.py ../micropython --hardware-profile unix
+```
+
+Choose `standalone` for a build without drivers. For a board, add
+`--test-instance port:<device>` and choose `i2s` for I2S playback and capture,
+`i2s-pdm` for both plus a PDM microphone, or `dac-pdm` for DAC playback and
+PDM capture. The board checks inspect the classes without opening pins.
+Only `unix` exercises the desktop constructors and records test frames.
+
+The [expected class members](tests/bindings/hardware) come from CircuitPython
+11.0.0-beta.0 and the extended drivers. The [runner](tests/run_bindings.py)
+checks the extra members still present on the stock outputs separately.
+Add `--raw` to require the exact CircuitPython output tables instead.
+A missing driver or a skipped test fails the selected profile.
+
 ## Rules that keep the port honest
 
 - **Don't modify the CircuitPython oracle.** The `circuitpython` line in

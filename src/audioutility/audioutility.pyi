@@ -492,3 +492,134 @@ def cast_into(dst: bytearray | memoryview, src: object, scale: float = 32767.0) 
         TypeError: ``dst`` is not a 16-bit buffer or ``src`` is not floats.
         ValueError: ``dst`` and ``src`` hold a different number of samples.
     """
+
+
+class I2SOut:
+    """Play a sample through an I2S driver on builds that supply one.
+
+    Choose the peripheral with ``port`` and the master clock ratio with
+    ``main_clock_fs``. Use ``data_in`` to share clocks with a microphone.
+    On a desktop, ``sink`` selects a file or playback device.
+    """
+
+    def __init__(
+        self,
+        bit_clock: object,
+        word_select: object,
+        data: object,
+        *,
+        main_clock: object = None,
+        left_justified: bool = False,
+        external_clock: bool = False,
+        port: int = -1,
+        sample_rate: int = 48000,
+        main_clock_fs: int = 256,
+        sink: str | None = None,
+        data_in: object = None,
+    ) -> None: ...
+    @property
+    def playing(self) -> bool: ...
+    @property
+    def paused(self) -> bool: ...
+    @property
+    def status(self) -> bytearray:
+        """The live status words of the pump playing this sample."""
+    @property
+    def pump_frame_bytes(self) -> int:
+        """Bytes per frame after conversion, or zero before playback."""
+    def play(self, sample: _AudioSample, *, loop: bool = False) -> None: ...
+    def retarget(self, sample: _AudioSample, /, *, loop: bool = False) -> None:
+        """Switch to a sample of the same format without stopping playback."""
+    def stop(self) -> None: ...
+    def pause(self) -> None: ...
+    def resume(self) -> None: ...
+    def starved(self) -> int:
+        """Return the bytes of silence played due to underruns."""
+    def sink_timeouts(self) -> int:
+        """Return the number of blocks the sink refused."""
+    def deinit(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
+
+
+class AudioOut:
+    """Play through a DAC on builds that supply one.
+
+    Set ``buffer_ms`` to choose how much audio the ring holds. Zero uses
+    the driver's default. Playback controls and counters match `I2SOut`.
+    """
+
+    def __init__(
+        self,
+        left_channel: object,
+        *,
+        right_channel: object = None,
+        quiescent_value: int = 0x8000,
+        sample_rate: int = 22050,
+        buffer_ms: int = 0,
+    ) -> None: ...
+    @property
+    def playing(self) -> bool: ...
+    @property
+    def paused(self) -> bool: ...
+    @property
+    def status(self) -> bytearray: ...
+    @property
+    def pump_frame_bytes(self) -> int: ...
+    def play(self, sample: _AudioSample, *, loop: bool = False) -> None: ...
+    def retarget(self, sample: _AudioSample, /, *, loop: bool = False) -> None: ...
+    def stop(self) -> None: ...
+    def pause(self) -> None: ...
+    def resume(self) -> None: ...
+    def starved(self) -> int: ...
+    def sink_timeouts(self) -> int: ...
+    def deinit(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
+
+
+class I2SIn:
+    """Record or play a live sample on builds with I2S capture.
+
+    Select a peripheral with ``port`` and a master clock ratio with
+    ``main_clock_fs``. Set ``take`` to 0 for left, 1 for right, 2 for their
+    average or 3 for stereo. On a desktop, ``source`` supplies wire frames.
+    """
+
+    def __init__(
+        self,
+        bit_clock: object,
+        word_select: object,
+        data: object,
+        *,
+        main_clock: object = None,
+        sample_rate: int = 16000,
+        bit_depth: int = 16,
+        output_bit_depth: int | None = None,
+        mono: bool = True,
+        left_justified: bool = False,
+        samples_signed: bool = True,
+        external_clock: bool = False,
+        port: int = -1,
+        main_clock_fs: int = 256,
+        source: bytes | bytearray | memoryview | None = None,
+        take: int | None = None,
+    ) -> None: ...
+    @property
+    def sample_rate(self) -> int: ...
+    @property
+    def bits_per_sample(self) -> int: ...
+    @property
+    def channel_count(self) -> int: ...
+    @property
+    def bit_depth(self) -> int: ...
+    @property
+    def samples_signed(self) -> bool: ...
+    @property
+    def overflow(self) -> bool:
+        """Whether the ring has dropped samples since the previous read."""
+    def record(self, destination: object, destination_length: int, /) -> int:
+        """Fill a buffer and return the number of samples written."""
+    def deinit(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
