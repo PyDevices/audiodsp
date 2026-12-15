@@ -52,7 +52,7 @@ CENTER = 1200
 RATE = 8000
 
 #: Q and A were CONSTANT across all 182 fixtures, so three of the five
-#: arguments to audiodsp_biquad_configure could be hardcoded to the probe's own
+#: arguments to the biquad's configure call could be hardcoded to the probe's own
 #: value without moving the hash - two of them silently untested. Frequency was
 #: the one scalar that varied. These sweep them.
 Q_VALUES = (float32(0.4), 1.0, 4.0)
