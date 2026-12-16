@@ -102,13 +102,20 @@ channel index to read one channel. Use the same arguments with
 For 256 signed 16-bit samples, `len(view)` is 256 and `len(bytes(view))` is
 512. Both helpers copy the block, so you can keep it across reads.
 
+On the wheel, import `GET_BUFFER_DONE`, `GET_BUFFER_MORE_DATA` and
+`GET_BUFFER_ERROR` from `audioutility`. Use `audiocore.get_structure(sample)`
+to read the single-buffer flag, signedness, maximum byte length and sample
+spacing, in that order.
+
 ## Opening audio files
 
 `audiocore.WaveFile` and `audiomp3.MP3Decoder` accept a string path or a
 binary stream on all three runtimes. To switch tracks, call
 `decoder.open(path)` with the path in the first position.
 
-For MIDI, give `synthio.from_file` a seekable binary stream.
+For MIDI, give `synthio.from_file` a seekable binary stream. The returned
+`synthio.MidiTrack` plays the recorded events. To press and release notes
+yourself, create a `synthio.Synthesizer`.
 
 ```python
 import synthio

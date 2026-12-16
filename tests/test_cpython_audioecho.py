@@ -69,6 +69,7 @@ import struct
 import unittest
 
 import audiocore
+import audioutility
 import audiodelays
 import audiospace
 
@@ -106,7 +107,7 @@ class _Repeating(audiocore._AudioSample):
         self._data = bytes(values)
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
-        return audiocore.GET_BUFFER_MORE_DATA, self._data
+        return audioutility.GET_BUFFER_MORE_DATA, self._data
 
 
 def mono_short(frames=SHORT_FRAMES):
@@ -240,7 +241,7 @@ class StateTest(unittest.TestCase):
         node = delay(mix=1.0)
         result, data = audiocore.get_buffer(node)
         data = bytes(data)
-        self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+        self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
         self.assertEqual(len(data), 256 * CHANNELS * 2)
         self.assertEqual(bytes(data), bytes(len(data)))
 

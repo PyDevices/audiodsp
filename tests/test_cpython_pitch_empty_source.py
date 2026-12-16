@@ -20,6 +20,7 @@ import unittest
 from array import array
 
 import audiocore
+import audioutility
 import audiodelays
 
 RATE = 8000
@@ -44,8 +45,8 @@ class _Stalling(audiocore._AudioSample):
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._pulls += 1
         if 1 < self._pulls <= 1 + self._stall:
-            return audiocore.GET_BUFFER_MORE_DATA, b""
-        return audiocore.GET_BUFFER_MORE_DATA, self._data
+            return audioutility.GET_BUFFER_MORE_DATA, b""
+        return audioutility.GET_BUFFER_MORE_DATA, self._data
 
 
 def pull_with_timeout(node, seconds=5.0):

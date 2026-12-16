@@ -4,14 +4,17 @@
 
 """CircuitPython-compatible streaming speed changer."""
 
-from audiocore import GET_BUFFER_DONE, GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes, _reset_channels
+from audiocore import (
+    _GET_BUFFER_DONE, _GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes, _reset_channels,
+    _signed,
+)
 
 
 class SpeedChanger(_AudioSample):
     def __init__(self, source, rate=None):
-        self.source = source
+        self._source = source
         self.sample_rate, self.channel_count = source.sample_rate, source.channel_count
-        self.bits_per_sample, self.samples_signed = source.bits_per_sample, source.samples_signed
+        self.bits_per_sample, self._samples_signed = source.bits_per_sample, _signed(source)
         self._rate_fp = 1 << 16
         if rate is not None: self.rate = rate
         self._phase = 0
@@ -31,12 +34,12 @@ class SpeedChanger(_AudioSample):
         self._rate_fp = int(value * 65536 + 0.5) & 0xffffffff
 
     def _release(self):
-        self.source = None
+        self._source = None
         self._source_data = None
     def _reset_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         if single_channel_output and audio_channel == 1: return
-        _reset_channels(self.source)
+        _reset_channels(self._source)
         self._phase = 0
         self._source_data = None
         self._source_done = self._source_exhausted = False
@@ -46,7 +49,7 @@ class SpeedChanger(_AudioSample):
 
     def _fetch(self):
         if self._source_exhausted: return False
-        result, data = _get_bytes(self.source)
+        result, data = _get_bytes(self._source)
         raw = bytes(data)
         if result == 2 or len(raw) < self._frame_size():
             self._source_exhausted = True
@@ -57,7 +60,7 @@ class SpeedChanger(_AudioSample):
         consumed = (len(self._source_data or b"") // self._frame_size()) << 16
         self._phase = self._phase - consumed if self._phase >= consumed else 0
         self._source_data = raw
-        self._source_done = result == GET_BUFFER_DONE
+        self._source_done = result == _GET_BUFFER_DONE
         return True
 
     def _advance_to_phase(self):
@@ -73,7 +76,7 @@ class SpeedChanger(_AudioSample):
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         if self._source_data is None and not self._fetch():
-            return GET_BUFFER_DONE, memoryview(b"")
+            return _GET_BUFFER_DONE, memoryview(b"")
         frame_size = self._frame_size()
         output = bytearray()
         while len(output) < 128 * frame_size:
@@ -81,7 +84,7 @@ class SpeedChanger(_AudioSample):
             start = (self._phase >> 16) * frame_size
             output += self._source_data[start:start + frame_size]
             self._phase = (self._phase + self._rate_fp) & 0xffffffff
-        result = GET_BUFFER_DONE if self._source_exhausted else GET_BUFFER_MORE_DATA
+        result = _GET_BUFFER_DONE if self._source_exhausted else _GET_BUFFER_MORE_DATA
         return result, self._publish(output)
 
 
@@ -96,7 +99,7 @@ class Resampler(SpeedChanger):
 
     def _bind_sample_rate(self, sample_rate):
         self._destination_rate = sample_rate
-        if self.source is not None and sample_rate:
+        if self._source is not None and sample_rate:
             self._rate_fp = int(self.sample_rate / sample_rate * 65536 + 0.5) & 0xffffffff
         else:
             self._rate_fp = 1 << 16

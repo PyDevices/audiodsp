@@ -19,6 +19,7 @@ import tempfile
 import unittest
 
 import audiocore
+import audioutility
 import audiomp3
 
 FIXTURE = pathlib.Path(__file__).resolve().parent / "parity" / "fixtures" / "rewind.mp3"
@@ -36,7 +37,7 @@ def decode(decoder):
         result, buffer = audiocore.get_buffer(decoder)
         data += buffer
         buffers += 1
-        if result != audiocore.GET_BUFFER_MORE_DATA:
+        if result != audioutility.GET_BUFFER_MORE_DATA:
             return bytes(data), result, buffers
 
 
@@ -45,7 +46,7 @@ class DecodesLikeMicroPython(unittest.TestCase):
     def test_the_bytes_match(self):
         with audiomp3.MP3Decoder(str(FIXTURE)) as decoder:
             data, result, buffers = decode(decoder)
-            self.assertEqual(result, audiocore.GET_BUFFER_DONE)
+            self.assertEqual(result, audioutility.GET_BUFFER_DONE)
             self.assertEqual(buffers, MICROPYTHON_BUFFERS)
             self.assertEqual(len(data), MICROPYTHON_BYTES)
             self.assertEqual(hashlib.sha256(data).hexdigest(), MICROPYTHON_SHA256)
@@ -96,7 +97,7 @@ class DecodesLikeMicroPython(unittest.TestCase):
 
         decoder = audiomp3.MP3Decoder(io.BufferedReader(Unseekable(FIXTURE.read_bytes())))
         data, result, _ = decode(decoder)
-        self.assertEqual(result, audiocore.GET_BUFFER_DONE)
+        self.assertEqual(result, audioutility.GET_BUFFER_DONE)
         self.assertEqual(hashlib.sha256(data).hexdigest(), MICROPYTHON_SHA256)
 
     def test_a_file_cut_mid_frame_ends_done(self):
@@ -109,7 +110,7 @@ class DecodesLikeMicroPython(unittest.TestCase):
             with audiomp3.MP3Decoder(path) as decoder:
                 for _ in range(2):
                     _, result, buffers = decode(decoder)
-                    self.assertEqual((result, buffers), (audiocore.GET_BUFFER_DONE, 79))
+                    self.assertEqual((result, buffers), (audioutility.GET_BUFFER_DONE, 79))
                     audiocore.reset_buffer(decoder)
 
     def test_open_plays_another_file(self):

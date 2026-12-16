@@ -27,6 +27,7 @@ import unittest
 from array import array
 
 import audiocore
+import audioutility
 import audiofilters
 import audiospeed
 
@@ -58,7 +59,7 @@ def render(node, frames, channels=2):
         if not chunk:
             break
         out.frombytes(chunk)
-        if result == audiocore.GET_BUFFER_DONE:
+        if result == audioutility.GET_BUFFER_DONE:
             break
     return list(out[0:frames * channels:channels])
 
@@ -283,7 +284,7 @@ class ThePhaseCrossesASourceBuffer(unittest.TestCase):
         node = audiospeed.SpeedChanger(
             audiospeed.SpeedChanger(finite, 6.0), 1.0 / 6.0)
         for pull in range(64):
-            if audiocore.get_buffer(node)[0] == audiocore.GET_BUFFER_DONE:
+            if audiocore.get_buffer(node)[0] == audioutility.GET_BUFFER_DONE:
                 return
         self.fail("the hold never reported itself done")
 
@@ -301,7 +302,7 @@ class ThePhaseCrossesASourceBuffer(unittest.TestCase):
 
             def _get_buffer(self, single_channel_output=False,
                             audio_channel=0):
-                return audiocore.GET_BUFFER_MORE_DATA, memoryview(b"\x01\x00")
+                return audioutility.GET_BUFFER_MORE_DATA, memoryview(b"\x01\x00")
 
             def _reset_buffer(self, single_channel_output=False,
                               audio_channel=0):
@@ -309,7 +310,7 @@ class ThePhaseCrossesASourceBuffer(unittest.TestCase):
 
         node = audiospeed.SpeedChanger(Stub(), 1.8433)
         self.assertEqual(audiocore.get_buffer(node)[0],
-                         audiocore.GET_BUFFER_DONE)
+                         audioutility.GET_BUFFER_DONE)
 
 
 if __name__ == "__main__":

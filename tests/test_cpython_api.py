@@ -109,7 +109,7 @@ class AudiodspApiTests(unittest.TestCase):
         splitter = audioutility.Splitter(sample, taps=2)
         first, second = splitter.tap(0), splitter.tap(1)
         self.assertEqual(audiocore.get_buffer(first)[0],
-                         audiocore.GET_BUFFER_MORE_DATA)
+                         audioutility.GET_BUFFER_MORE_DATA)
 
         splitter.deinit()
         splitter.deinit()          # idempotent, as __exit__ makes it

@@ -87,10 +87,10 @@ class Dry:
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         if self._left <= 0:
-            return audiocore.GET_BUFFER_DONE, memoryview(b"")
+            return audioutility.GET_BUFFER_DONE, memoryview(b"")
         self._left -= 1
         block = array("h", (((index * 37) % 2001) - 1000 for index in range(512)))
-        return audiocore.GET_BUFFER_MORE_DATA, memoryview(block)
+        return audioutility.GET_BUFFER_MORE_DATA, memoryview(block)
 
 class Counting:
     """An audiosample handing out `frames`-frame blocks of a stereo ramp
@@ -116,7 +116,7 @@ class Counting:
         for frame in range(self.position, self.position + self._frames):
             block.extend([frame % 30000] * self.channel_count)
         self.position += self._frames
-        return audiocore.GET_BUFFER_MORE_DATA, memoryview(block)
+        return audioutility.GET_BUFFER_MORE_DATA, memoryview(block)
 
 
 def first_frame(tap):
@@ -167,7 +167,7 @@ class SplitterTest(unittest.TestCase):
                             bytes(audioutility.CHUNK_FRAMES * 4))
         for _ in range(2):
             result, data = audiocore.get_buffer(first)
-            self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+            self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
             self.assertEqual(bytes(data), bytes(audioutility.CHUNK_FRAMES * 4))
 
     def test_a_block_bigger_than_the_ring_survives_whole(self):
@@ -341,7 +341,7 @@ class MidSideTest(unittest.TestCase):
         self.assertNotEqual(bytes(audiocore.get_buffer(node)[1]), b"")
         for _ in range(2):
             result, data = audiocore.get_buffer(node)
-            self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+            self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
             self.assertEqual(bytes(data),
                              bytes(audioutility.MIDSIDE_FRAMES * 4))
 

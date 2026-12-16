@@ -4,11 +4,13 @@
 
 """CircuitPython-compatible streaming audio filters."""
 
-from array import array
-from enum import Enum
-import math
-import struct
-from audiocore import GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes, _reset_channels
+from array import array as _array
+from enum import Enum as _Enum
+import math as _math
+import struct as _struct
+from audiocore import (
+    _GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes, _reset_channels, _signed,
+)
 import _audiodsp
 
 
@@ -22,7 +24,7 @@ def _value(value):
     return float(value.value if hasattr(value, "value") else value)
 
 
-class _CircuitEnum(Enum):
+class _CircuitEnum(_Enum):
     def __repr__(self):
         return "{}.{}.{}".format(
             self.__class__.__module__, self.__class__.__name__, self.name)
@@ -49,8 +51,8 @@ class _Effect(_AudioSample):
         if channel_count not in (1, 2): raise ValueError("channel_count must be 1 or 2")
         if bits_per_sample not in (8, 16): raise ValueError("bits_per_sample must be 8 or 16")
         if sample_rate < 1: raise ValueError("sample_rate must be at least 1")
-        self.buffer_size, self.sample_rate = int(buffer_size), int(sample_rate)
-        self.bits_per_sample, self.samples_signed = int(bits_per_sample), bool(samples_signed)
+        self._buffer_size, self.sample_rate = int(buffer_size), int(sample_rate)
+        self.bits_per_sample, self._samples_signed = int(bits_per_sample), bool(samples_signed)
         self.channel_count, self._sample, self._loop, self._deinited = int(channel_count), None, False, False
         self._remaining, self._source_more = b"", False
 
@@ -59,17 +61,19 @@ class _Effect(_AudioSample):
     def play(self, sample, *, loop=False):
         self._check()
         from audiospeed import Resampler
+        if _signed(sample) != self._samples_signed:
+            raise ValueError("The sample's samples_signed does not match")
         if isinstance(sample, Resampler):
-            for name in ("channel_count", "bits_per_sample", "samples_signed"):
+            for name in ("channel_count", "bits_per_sample"):
                 if getattr(sample, name) != getattr(self, name): raise ValueError("The sample's %s does not match" % name)
             sample._bind_sample_rate(self.sample_rate)
         else:
-            for name in ("sample_rate", "channel_count", "bits_per_sample", "samples_signed"):
+            for name in ("sample_rate", "channel_count", "bits_per_sample"):
                 if getattr(sample, name) != getattr(self, name): raise ValueError("The sample's %s does not match" % name)
         self._sample, self._loop = sample, bool(loop); _reset_channels(sample)
         result, data = _get_bytes(sample)
         self._remaining = bytes(data)
-        self._source_more = result == GET_BUFFER_MORE_DATA
+        self._source_more = result == _GET_BUFFER_MORE_DATA
     def stop(self): self._sample = None
     def _release(self):
         self._sample = None
@@ -82,8 +86,8 @@ class _Effect(_AudioSample):
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         output = bytearray()
-        while len(output) < self.buffer_size and self._sample is not None:
-            take = min(self.buffer_size - len(output), len(self._remaining))
+        while len(output) < self._buffer_size and self._sample is not None:
+            take = min(self._buffer_size - len(output), len(self._remaining))
             if self._process_during_pull:
                 take = min(take, 256 * self.channel_count *
                            (self.bits_per_sample // 8))
@@ -92,7 +96,7 @@ class _Effect(_AudioSample):
             self._lane = (len(output) // (self.bits_per_sample // 8)) % self.channel_count
             output += self._process(segment) if self._process_during_pull else segment
             self._remaining = self._remaining[take:]
-            if len(output) == self.buffer_size:
+            if len(output) == self._buffer_size:
                 break
             if not self._remaining:
                 if not self._source_more:
@@ -106,7 +110,7 @@ class _Effect(_AudioSample):
                         self._sample, single_channel_output, audio_channel
                     )
                     self._remaining = bytes(data)
-                    self._source_more = result == GET_BUFFER_MORE_DATA
+                    self._source_more = result == _GET_BUFFER_MORE_DATA
                     if not self._remaining and not self._source_more:
                         self._sample = None
                         break
@@ -116,21 +120,21 @@ class _Effect(_AudioSample):
                         # the next pull.
                         break
         valid_length = len(output)
-        output += self._silence(self.buffer_size - valid_length)
+        output += self._silence(self._buffer_size - valid_length)
         if self._process_during_pull:
-            if getattr(self, "_process_silence", False) and valid_length < self.buffer_size:
+            if getattr(self, "_process_silence", False) and valid_length < self._buffer_size:
                 self._lane = (valid_length // (self.bits_per_sample // 8)) % self.channel_count
                 output[valid_length:] = self._process(
-                    self._silence(self.buffer_size - valid_length))
+                    self._silence(self._buffer_size - valid_length))
             processed = bytes(output)
         elif getattr(self, "_process_silence", False):
             processed = self._process(bytes(output))
         else:
             processed = (self._process(bytes(output[:valid_length]))
-                         + self._silence(self.buffer_size - valid_length))
+                         + self._silence(self._buffer_size - valid_length))
         # Two, as `audiofilters/Filter.h`'s `int8_t *buffer[2]` is -- the
         # shape every ported CircuitPython effect shares.
-        return GET_BUFFER_MORE_DATA, self._publish(processed, 2)
+        return _GET_BUFFER_MORE_DATA, self._publish(processed, 2)
 
     def _process(self, data):
         return data
@@ -139,7 +143,7 @@ class _Effect(_AudioSample):
         """`size` bytes of silence. Unsigned 16-bit silence is the midpoint,
         0x8000 a word at a time, as the native effects write it since
         upstream's 6dddbda87 (memset() had made it zero there)."""
-        if not self.samples_signed and self.bits_per_sample == 16:
+        if not self._samples_signed and self.bits_per_sample == 16:
             return b"\x00\x80" * (size // 2)
         return bytes(size)
 
@@ -161,6 +165,8 @@ def _filter_items(value):
 
 
 class Filter(_Effect):
+    __slots__ = ("mix",)
+
     # The C implementation filters each at-most-256-frame source segment
     # before requesting the next one.  This ordering matters when both the
     # source and filter parameters are driven by synthio blocks.
@@ -186,7 +192,7 @@ class Filter(_Effect):
             state.reset()
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data or not self._filters:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data or not self._filters:
             return data
         from synthio import _advance_blocks
         frame_count = len(data) // (self.channel_count * 2)
@@ -205,6 +211,8 @@ class Filter(_Effect):
 
 
 class Distortion(_Effect):
+    __slots__ = ("drive", "pre_gain", "post_gain", "mode", "soft_clip", "mix",)
+
     def __init__(self, *, drive=0, pre_gain=0, post_gain=0, mode=DistortionMode.CLIP, soft_clip=False, mix=1, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
         if not isinstance(mode, DistortionMode): raise TypeError("mode must be a DistortionMode")
         self.drive, self.pre_gain, self.post_gain = drive, pre_gain, post_gain
@@ -212,7 +220,7 @@ class Distortion(_Effect):
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
         _advance_blocks(self.sample_rate,
@@ -229,15 +237,16 @@ class Distortion(_Effect):
 
 
 class Phaser(_Effect):
+    __slots__ = ("frequency", "feedback", "mix",)
+
     def __init__(self, *, frequency=1000, feedback=None, mix=1, stages=6, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
         self.frequency = frequency
         self.feedback = 0.7 if feedback is None else feedback
         self.mix = mix
         self._stages = max(1, int(stages))
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
-        from array import array
-        self._feedback_words = array("h", (0 for _ in range(self.channel_count)))
-        self._allpass = array(
+        self._feedback_words = _array("h", (0 for _ in range(self.channel_count)))
+        self._allpass = _array(
             "h", (0 for _ in range(self.channel_count * self._stages)))
 
     @property
@@ -245,14 +254,13 @@ class Phaser(_Effect):
 
     @stages.setter
     def stages(self, value):
-        from array import array
         self._stages = max(1, int(value))
-        self._allpass = array(
+        self._allpass = _array(
             "h", (0 for _ in range(self.channel_count * self._stages)))
 
     def _reset_state(self):
-        self._feedback_words[:] = array("h", [0]) * len(self._feedback_words)
-        self._allpass[:] = array("h", [0]) * len(self._allpass)
+        self._feedback_words[:] = _array("h", [0]) * len(self._feedback_words)
+        self._allpass[:] = _array("h", [0]) * len(self._allpass)
 
     @staticmethod
     def _sat16(value, shift=0):
@@ -295,8 +303,8 @@ class Phaser(_Effect):
         # Match the signed-domain conversion used by the C 8-bit path.
         result = bytearray()
         for index, raw in enumerate(data):
-            sample = raw if self.samples_signed and raw < 128 else raw - 256
-            if not self.samples_signed:
+            sample = raw if self._samples_signed and raw < 128 else raw - 256
+            if not self._samples_signed:
                 sample = ((raw ^ 0x80) + 128) % 256 - 128
             channel = index % self.channel_count
             word = self._sat16(sample + self._sat16(
@@ -311,7 +319,7 @@ class Phaser(_Effect):
                 word = allpass_word
             self._feedback_words[channel] = word
             out = self._mixdown(sample + self._sat16(word * mix, 15)) & 0xff
-            result.append(out if self.samples_signed else out ^ 0x80)
+            result.append(out if self._samples_signed else out ^ 0x80)
         return bytes(result)
 
 
@@ -343,9 +351,9 @@ def _mix_down(value, scale=_PAIR_SCALE):
 # Echo and Freeverb refine the float seed at Python precision. Rounding
 # this step to float, as Filter does, changes low shelves near DC.
 def _q_rsqrt(number):
-    bits = struct.unpack("I", struct.pack("f", float(number)))[0]
+    bits = _struct.unpack("I", _struct.pack("f", float(number)))[0]
     bits = (0x5f3759df - (bits >> 1)) & 0xffffffff
-    estimate = struct.unpack("f", struct.pack("I", bits))[0]
+    estimate = _struct.unpack("f", _struct.pack("I", bits))[0]
     return estimate * (1.5 - (float(number) * 0.5 * estimate * estimate))
 
 
@@ -357,17 +365,17 @@ def _choose_shift(values):
     for value in values:
         if abs(value) > largest:
             largest = abs(value)
-    shift = 31 - math.frexp(largest)[1]
+    shift = 31 - _math.frexp(largest)[1]
     return max(1, min(shift, _MAX_SHIFT))
 
 
 def _scale(value, shift):
-    scaled = _c_round(math.ldexp(value, shift))
+    scaled = _c_round(_math.ldexp(value, shift))
     return max(-2147483648, min(scaled, 2147483647))
 
 
 def _c_round(value):
-    return int(math.copysign(math.floor(abs(value) + 0.5), value))
+    return int(_math.copysign(_math.floor(abs(value) + 0.5), value))
 
 
 def _cp_biquad_coeffs(biquad, w_scale):
@@ -401,7 +409,7 @@ class _FilterChain:
         # A multiply by a reciprocal, matching synthio_global_W_scale exactly.
         # `(2 * pi) / sample_rate` differs in the last bits, and rounding the
         # coefficients turns that into different ones. See audiodsp_biquad_cp_w0().
-        w_scale = (2.0 * math.pi) * (1.0 / sample_rate)
+        w_scale = (2.0 * _math.pi) * (1.0 / sample_rate)
         # Finish evaluating every control before updating any stage.
         coeffs = [_cp_biquad_coeffs(biquad, w_scale) for biquad in self.objs]
         for state, values in zip(self.states, coeffs):

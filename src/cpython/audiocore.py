@@ -4,16 +4,16 @@
 
 """CircuitPython-compatible audio sample sources for CPython."""
 
-import wave
+import wave as _wave
 
 import _audiodsp
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__
 
-GET_BUFFER_DONE = 0
-GET_BUFFER_MORE_DATA = 1
-GET_BUFFER_ERROR = 2
+_GET_BUFFER_DONE = 0
+_GET_BUFFER_MORE_DATA = 1
+_GET_BUFFER_ERROR = 2
 
 
 #: What a released node raises, on **every** target: CircuitPython's own
@@ -26,19 +26,19 @@ GET_BUFFER_ERROR = 2
 #: code can actually catch, and the parity gates cannot see it because they
 #: compare rendered bytes. A `try/except ValueError` around a teardown path has
 #: to work the same on a board and on this target. audiodsp#73.
-DEINITED_MESSAGE = ("Object has been deinitialized and can no longer be used. "
+_DEINITED_MESSAGE = ("Object has been deinitialized and can no longer be used. "
                     "Create a new object.")
 
 
-def raise_deinited_error():
-    raise ValueError(DEINITED_MESSAGE)
+def _raise_deinited_error():
+    raise ValueError(_DEINITED_MESSAGE)
 
 
 def _released_getattribute(self, name):
     if not name.startswith("_") and name != "deinit":
         namespace = object.__getattribute__(self, "__dict__")
         if namespace.get("_deinited", False):
-            raise_deinited_error()
+            _raise_deinited_error()
     return object.__getattribute__(self, name)
 
 
@@ -72,8 +72,10 @@ def _set_released(sample, released):
 
 
 class _AudioSample:
+    __slots__ = ("bits_per_sample", "channel_count", "__dict__", "__weakref__")
+
     # A released node refuses every public name but `deinit` (see
-    # `DEINITED_MESSAGE`). The guard is a `__getattribute__`, and a Python
+    # `_DEINITED_MESSAGE`). The guard is a `__getattribute__`, and a Python
     # `__getattribute__` costs a function call on every attribute read, which
     # was half the time of a render. So only a released node carries it:
     # setting `_deinited` to a true value moves the instance into a subclass
@@ -102,7 +104,7 @@ class _AudioSample:
 
     def _check(self):
         if getattr(self, "_deinited", False):
-            raise_deinited_error()
+            _raise_deinited_error()
 
     # The setter every native sample shares refuses a rate below 1, as
     # CircuitPython 11's does (b34aa34c19): a rate is a divisor, and the
@@ -198,11 +200,11 @@ class WaveFile(_AudioSample):
         # The header is read from the start of the file wherever the file
         # was left, as the native builds seek there first.
         self._stream.seek(0)
-        self._wave = wave.open(self._stream, "rb")
+        self._wave = _wave.open(self._stream, "rb")
         self.channel_count = self._wave.getnchannels()
         self.sample_rate = self._wave.getframerate()
         self.bits_per_sample = self._wave.getsampwidth() * 8
-        self.samples_signed = self.bits_per_sample != 8
+        self._samples_signed = self.bits_per_sample != 8
         # The native builds split the buffer in two, one half filling while
         # the other plays, so a block is half of it: 256 bytes when the sample
         # allocates its own (`src/audiocore/WaveFile.c`, `self->len`).
@@ -225,20 +227,20 @@ class WaveFile(_AudioSample):
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         if self._bytes_remaining == 0:
-            return GET_BUFFER_DONE, memoryview(b"")
+            return _GET_BUFFER_DONE, memoryview(b"")
         frame_size = self.channel_count * self.bits_per_sample // 8
         frames = min(self._block_bytes, self._bytes_remaining) // frame_size
         data = self._wave.readframes(max(1, frames))
         if not data:
             self._bytes_remaining = 0
-            return GET_BUFFER_ERROR, memoryview(b"")
+            return _GET_BUFFER_ERROR, memoryview(b"")
         self._bytes_remaining = max(0, self._bytes_remaining - len(data))
         if self._bytes_remaining == 0 and len(data) % 4:
             # The last block is padded to a whole 32-bit word with silence,
             # as the native builds pad it.
             silence = b"\x80" if self.bits_per_sample == 8 else b"\x00"
             data += silence * (4 - len(data) % 4)
-        result = GET_BUFFER_DONE if self._bytes_remaining == 0 else GET_BUFFER_MORE_DATA
+        result = _GET_BUFFER_DONE if self._bytes_remaining == 0 else _GET_BUFFER_MORE_DATA
         # Two, as `audiocore/WaveFile.h`'s `buffer` / `second_buffer` are.
         return result, self._publish(data, 2)
 
@@ -269,19 +271,42 @@ def _reset_channels(sample, single_channel_output=False, audio_channel=0, /):
 
 def _get_bytes(sample, single_channel_output=False, audio_channel=0, /):
     result, data = _sample_method(sample, "_get_buffer")(single_channel_output, audio_channel)
-    if result == GET_BUFFER_ERROR:
+    if result == _GET_BUFFER_ERROR:
         # Graph readers consume a byte view even on a failed pull.
-        return GET_BUFFER_ERROR, memoryview(b"")
+        return _GET_BUFFER_ERROR, memoryview(b"")
     # The caller can hold this block across the next pull or deinit.
     return int(result), memoryview(bytes(data))
 
 
+def _signed(sample, *, default=None):
+    # Native sources keep the format private. A Python source may supply
+    # the original protocol fields directly.
+    try:
+        return sample._samples_signed
+    except AttributeError:
+        if default is None:
+            return sample.samples_signed
+        return getattr(sample, "samples_signed", default)
+
+
+def _single_buffer(sample):
+    if isinstance(sample, RawSample):
+        return sample._single_buffer
+    return getattr(sample, "single_buffer", False)
+
+
+def _max_buffer_length(sample):
+    if isinstance(sample, RawSample):
+        return sample._max_buffer_length
+    return getattr(sample, "max_buffer_length", 0)
+
+
 def get_buffer(sample, /):
     result, data = _get_bytes(sample)
-    if result == GET_BUFFER_ERROR:
+    if result == _GET_BUFFER_ERROR:
         return result, None
     code = "h" if sample.bits_per_sample == 16 else "b"
-    return result, data.cast(code if getattr(sample, "samples_signed", True) else code.upper())
+    return result, data.cast(code if _signed(sample, default=True) else code.upper())
 
 
 def _borrow(sample, single_channel_output=False, audio_channel=0):
@@ -301,9 +326,9 @@ def _borrow(sample, single_channel_output=False, audio_channel=0):
 def get_structure(sample, /):
     """Return the buffer mode, signedness, maximum byte length and sample spacing."""
     _sample_method(sample, "_get_buffer")
-    return (int(bool(getattr(sample, "single_buffer", False))),
-            int(bool(getattr(sample, "samples_signed", True))),
-            int(getattr(sample, "max_buffer_length", 0)), 1)
+    return (int(bool(_single_buffer(sample))),
+            int(bool(_signed(sample, default=True))),
+            int(_max_buffer_length(sample)), 1)
 
 
 __all__ = ("RawSample", "WaveFile", "get_buffer", "reset_buffer", "get_structure")

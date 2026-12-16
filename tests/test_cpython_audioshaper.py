@@ -20,6 +20,7 @@ import unittest
 from array import array
 
 import audiocore
+import audioutility
 import audiotone
 import _audiodsp
 
@@ -212,7 +213,7 @@ class SurfaceTest(unittest.TestCase):
     def test_a_starved_chain_gets_silence_not_a_short_block(self):
         node = audiotone.Waveshaper(sample_rate=SAMPLE_RATE, curve=CUBIC)
         result, block = audiocore.get_buffer(node)
-        self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+        self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
         self.assertEqual(len(bytes(block)), audiotone.FRAMES * 4)
         self.assertEqual(sum(bytes(block)), 0)
 
@@ -735,7 +736,7 @@ class SampleHoldTest(unittest.TestCase):
         while True:
             result, data = audiocore.get_buffer(node)
             out.frombytes(bytes(data))
-            if result == audiocore.GET_BUFFER_DONE:
+            if result == audioutility.GET_BUFFER_DONE:
                 return out
 
     def _left(self, rendered, channels=2):

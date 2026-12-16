@@ -256,7 +256,10 @@ measurements; briefly:
 
 import _audiodsp
 from audiocore import (
-    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _sample_method, _get_bytes, _reset_channels,
+    _GET_BUFFER_DONE as GET_BUFFER_DONE,
+    _GET_BUFFER_ERROR as GET_BUFFER_ERROR,
+    _GET_BUFFER_MORE_DATA as GET_BUFFER_MORE_DATA,
+    _AudioSample, _sample_method, _get_bytes, _reset_channels, _signed,
 )
 
 __version__ = _audiodsp.__version__
@@ -724,7 +727,7 @@ class SampleHold(_AudioSample):
         self.sample_rate = int(source.sample_rate)
         self.bits_per_sample = int(source.bits_per_sample)
         self.channel_count = int(source.channel_count)
-        self.samples_signed = bool(source.samples_signed)
+        self.samples_signed = bool(_signed(source))
         self.single_buffer = False
         frame_bytes = self.bits_per_sample // 8 * self.channel_count
         if frame_bytes < 1 or frame_bytes > 4:

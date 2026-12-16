@@ -215,7 +215,10 @@ that has not arrived is a missing setting, not a null room.
 
 import _audiodsp
 from audiocore import (
-    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes,
+    _GET_BUFFER_DONE as GET_BUFFER_DONE,
+    _GET_BUFFER_ERROR as GET_BUFFER_ERROR,
+    _GET_BUFFER_MORE_DATA as GET_BUFFER_MORE_DATA,
+    _AudioSample, _get_bytes,
 )
 from audiodelays import Flanger as _Flanger, _FLANGER_MIX_RAMP_MAX
 

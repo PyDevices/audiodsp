@@ -4,28 +4,28 @@
 
 """CircuitPython-compatible synthesizer API for CPython."""
 
-from array import array
-from collections import namedtuple
-from enum import Enum
-import itertools
-import math
-import threading
+from array import array as _array
+from collections import namedtuple as _namedtuple
+from enum import Enum as _Enum
+import itertools as _itertools
+import math as _math
+import threading as _threading
 
 import _audiodsp
-from audiocore import GET_BUFFER_MORE_DATA, _AudioSample
+from audiocore import _GET_BUFFER_MORE_DATA, _AudioSample
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__
 
 waveform_max_length = 16384
-_DEFAULT_WAVEFORM = array("h", (-32768, 32767))
+_DEFAULT_WAVEFORM = _array("h", (-32768, 32767))
 _MIDI_BASE_FREQUENCIES = (8372, 8870, 9397, 9956, 10548, 11175, 11840,
                           12544, 13290, 14080, 14917, 15804)
-_DEFAULT_LFO_WAVEFORM = array("h", (0, 32767, 0, -32767))
-_EPOCHS = itertools.count()
+_DEFAULT_LFO_WAVEFORM = _array("h", (0, 32767, 0, -32767))
+_EPOCHS = _itertools.count()
 
 
-class _BlockClock(threading.local):
+class _BlockClock(_threading.local):
     """The block clock of the render in progress on this thread.
 
     Each render (a synthesizer's block, an effect's block) advances it, and
@@ -46,7 +46,7 @@ class _BlockClock(threading.local):
 _CLOCK = _BlockClock()
 
 
-class _CircuitEnum(Enum):
+class _CircuitEnum(_Enum):
     def __repr__(self):
         return "{}.{}.{}".format(
             self.__class__.__module__, self.__class__.__name__, self.name)
@@ -91,11 +91,31 @@ class EnvelopeState(_CircuitEnum):
     RELEASE = 3
 
 
-_Envelope = namedtuple("Envelope", "attack_time decay_time release_time attack_level sustain_level")
+_Envelope = _namedtuple("Envelope", "attack_time decay_time release_time attack_level sustain_level")
 
 
-class Envelope(_Envelope):
+# CircuitPython puts the five fields on the value and the tuple methods
+# on the type. CPython's namedtuple would expose both sets on both.
+class _EnvelopeType(type):
+    def __dir__(cls):
+        return [name for name in super().__dir__() if name not in _Envelope._fields]
+
+    def __getattribute__(cls, name):
+        if name in _Envelope._fields:
+            raise AttributeError(name)
+        return super().__getattribute__(name)
+
+
+class Envelope(_Envelope, metaclass=_EnvelopeType):
     __slots__ = ()
+
+    def __dir__(self):
+        return [name for name in super().__dir__() if name not in ("count", "index")]
+
+    def __getattribute__(self, name):
+        if name in ("count", "index"):
+            raise AttributeError(name)
+        return super().__getattribute__(name)
 
     def __new__(cls, *, attack_time=0.1, decay_time=0.05, release_time=0.2, attack_level=1.0, sustain_level=0.8):
         values = (attack_time, decay_time, release_time, attack_level, sustain_level)
@@ -122,6 +142,8 @@ def _advance_blocks(sample_rate, sample_count=256):
 
 
 class Math:
+    __slots__ = ("operation", "__dict__", "__weakref__",)
+
     def __init__(self, operation, a, b=0, c=1):
         if not isinstance(operation, MathOperation):
             raise TypeError("operation must be a MathOperation")
@@ -176,6 +198,9 @@ class Math:
 
 
 class LFO:
+    __slots__ = ("waveform", "rate", "scale", "offset", "phase_offset", "once",
+                 "interpolate", "__dict__", "__weakref__",)
+
     def __init__(self, waveform=None, *, rate=1, scale=1, offset=0, phase_offset=0, once=False, interpolate=True):
         self.waveform = waveform
         self.rate, self.scale, self.offset = rate, scale, offset
@@ -204,11 +229,11 @@ class LFO:
         if self.once:
             phase = min(32767 / 32768, max(0.0, phase))
         else:
-            phase -= math.floor(phase)
+            phase -= _math.floor(phase)
         self._phase = phase - phase_offset
         samples = _DEFAULT_LFO_WAVEFORM if self.waveform is None else self.waveform
         position = phase * (len(samples) - int(self.once))
-        index = int(math.floor(position))
+        index = int(_math.floor(position))
         raw = float(samples[index])
         if self.interpolate:
             following_index = index + 1
@@ -216,7 +241,7 @@ class LFO:
                 following_index = index if self.once else 0
             fraction = position - index
             raw = raw * (1.0 - fraction) + float(samples[following_index]) * fraction
-        result = math.ldexp(raw, -15) * _value(self.scale) + _value(self.offset)
+        result = _math.ldexp(raw, -15) * _value(self.scale) + _value(self.offset)
         self._last_tick, self._cached_value = tick, result
         return result
 
@@ -237,6 +262,8 @@ def lfo_tick(block, /, *blocks):
 
 
 class Biquad:
+    __slots__ = ("mode", "frequency", "Q", "A", "__dict__", "__weakref__",)
+
     def __init__(self, mode, frequency, Q=0.7071067811865475, A=None):
         if not isinstance(mode, FilterMode):
             raise TypeError("mode must be a FilterMode")
@@ -244,6 +271,11 @@ class Biquad:
 
 
 class Note:
+    __slots__ = ("frequency", "panning", "amplitude", "bend", "waveform",
+                 "waveform_loop_start", "waveform_loop_end", "envelope", "ring_frequency",
+                 "ring_bend", "ring_waveform", "ring_waveform_loop_start",
+                 "ring_waveform_loop_end", "__dict__", "__weakref__",)
+
     _allow_filter_cascade = False
 
     #: The synthesizer channel this note was admitted on, assigned by press().
@@ -308,6 +340,8 @@ class Note:
 
 
 class Synthesizer(_AudioSample):
+    __slots__ = ("blocks", "envelope",)
+
     max_polyphony = 64
 
     def __setattr__(self, name, value):
@@ -319,8 +353,8 @@ class Synthesizer(_AudioSample):
         if channel_count not in (1, 2): raise ValueError("channel_count must be 1 or 2")
         if sample_rate < 1: raise ValueError("sample_rate must be at least 1")
         self.sample_rate, self.channel_count = int(sample_rate), int(channel_count)
-        self.bits_per_sample, self.samples_signed = 16, True
-        self.waveform, self.envelope = waveform, envelope
+        self.bits_per_sample, self._samples_signed = 16, True
+        self._waveform, self.envelope = waveform, envelope
         self.blocks = []
         # Presses dropped because every channel was held. A refused press is
         # the one failure nobody can hear go wrong: the note simply never
@@ -356,7 +390,7 @@ class Synthesizer(_AudioSample):
     def _release(self):
         self._notes.clear()
         self.blocks.clear()
-        self.waveform = None
+        self._waveform = None
         self.envelope = None
 
     def _start_note(self, note):
@@ -570,7 +604,7 @@ class Synthesizer(_AudioSample):
             if note._envelope_state.level == 0:
                 silenced.append(note)
                 continue
-            waveform = note.waveform if note.waveform is not None else self.waveform
+            waveform = note.waveform if note.waveform is not None else self._waveform
             waveform = _DEFAULT_WAVEFORM if waveform is None else waveform
             length = len(waveform)
             start = max(0, min(length - 1, int(_value(note.waveform_loop_start))))
@@ -675,7 +709,7 @@ class Synthesizer(_AudioSample):
             active[0], active[1] = loudness_left, loudness_right
             voice = memoryview(contribution).cast("i")
             if mixed is None:
-                mixed = array("i", voice)
+                mixed = _array("i", voice)
             else:
                 for index, value in enumerate(voice):
                     mixed[index] += value
@@ -702,14 +736,33 @@ class Synthesizer(_AudioSample):
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
-        return GET_BUFFER_MORE_DATA, self._render(
+        return _GET_BUFFER_MORE_DATA, self._render(
             256, single_channel_output=single_channel_output)
 
 
-class MidiTrack(Synthesizer):
+class MidiTrack(_AudioSample):
+    _samples_signed = True
+
+    @property
+    def bits_per_sample(self):
+        return self._synth.bits_per_sample
+
+    @property
+    def channel_count(self):
+        return self._synth.channel_count
+
+    @property
+    def sample_rate(self):
+        return self._synth.sample_rate
+
+    @sample_rate.setter
+    def sample_rate(self, value):
+        self._synth.sample_rate = value
+
     def __init__(self, buffer, tempo, *, sample_rate=11025, waveform=None, envelope=None):
-        super().__init__(sample_rate=sample_rate, waveform=waveform, envelope=envelope)
-        self.buffer = bytes(buffer)
+        self._synth = Synthesizer(sample_rate=sample_rate, waveform=waveform, envelope=envelope)
+        self._deinited = False
+        self._buffer = bytes(buffer)
         tempo = int(tempo)
         if tempo < 1:
             raise ValueError("tempo must be at least 1")
@@ -737,14 +790,14 @@ class MidiTrack(Synthesizer):
 
     def _record_error(self):
         self._error_location = self._position
-        self._position = len(self.buffer)
+        self._position = len(self._buffer)
 
     def _parse_note(self):
-        if self._position + 1 >= len(self.buffer):
+        if self._position + 1 >= len(self._buffer):
             self._record_error()
             return 0
-        note = self.buffer[self._position]
-        velocity = self.buffer[self._position + 1]
+        note = self._buffer[self._position]
+        velocity = self._buffer[self._position + 1]
         self._position += 2
         if note > 127 or velocity > 127:
             self._record_error()
@@ -753,8 +806,8 @@ class MidiTrack(Synthesizer):
     def _decode_duration(self):
         delta = 0
         continued = True
-        while continued and self._position < len(self.buffer):
-            byte = self.buffer[self._position]
+        while continued and self._position < len(self._buffer):
+            byte = self._buffer[self._position]
             self._position += 1
             delta = (delta << 7) | (byte & 0x7f)
             continued = bool(byte & 0x80)
@@ -763,26 +816,26 @@ class MidiTrack(Synthesizer):
         return delta * self.sample_rate // self._tempo
 
     def _decode_until_pause(self):
-        while self._position < len(self.buffer):
-            kind = self.buffer[self._position] >> 4
+        while self._position < len(self._buffer):
+            kind = self._buffer[self._position] >> 4
             self._position += 1
             if kind == 8:
-                self.release(self._parse_note())
+                self._synth.release(self._parse_note())
             elif kind == 9:
-                self.press(self._parse_note())
+                self._synth.press(self._parse_note())
             elif kind in (10, 11, 14):
                 self._parse_note()
             elif kind in (12, 13):
-                if (self._position >= len(self.buffer) or
-                        self.buffer[self._position] > 127):
+                if (self._position >= len(self._buffer) or
+                        self._buffer[self._position] > 127):
                     self._record_error()
                 else:
                     self._position += 1
             elif kind == 15:
-                self._position = len(self.buffer)
+                self._position = len(self._buffer)
             else:
                 self._record_error()
-            if self._position < len(self.buffer):
+            if self._position < len(self._buffer):
                 self._duration = self._decode_duration()
             if self._duration:
                 break
@@ -791,28 +844,29 @@ class MidiTrack(Synthesizer):
         self._position = 0
         self._error_location = -1
         self._duration = self._decode_duration()
-        if self._duration == 0 and self._position < len(self.buffer):
+        if self._duration == 0 and self._position < len(self._buffer):
             self._decode_until_pause()
 
     def _reset_buffer(self, single_channel_output=False, audio_channel=0):
-        super()._reset_buffer(single_channel_output, audio_channel)
+        self._check()
+        self._synth._reset_buffer(single_channel_output, audio_channel)
         self._start_parse()
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         duration = min(256, self._duration)
         self._duration -= duration
-        output = self._render(
+        output = self._synth._render(
             duration, single_channel_output=single_channel_output)
         if self._duration == 0:
-            if self._position == len(self.buffer):
+            if self._position == len(self._buffer):
                 return 0, output
             self._decode_until_pause()
-        return GET_BUFFER_MORE_DATA, output
+        return _GET_BUFFER_MORE_DATA, output
 
     def _release(self):
-        self.buffer = b""
-        self._notes.clear()
+        self._buffer = b""
+        self._synth.deinit()
 
 
 def from_file(file, *, sample_rate=11025, waveform=None, envelope=None):

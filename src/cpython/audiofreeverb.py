@@ -4,7 +4,7 @@
 
 """CircuitPython-compatible Freeverb streaming effect."""
 
-from array import array
+from array import array as _array
 
 import _audiodsp
 
@@ -16,6 +16,8 @@ from audiofilters import _value
 
 
 class Freeverb(_Effect):
+    __slots__ = ("roomsize", "damp", "mix",)
+
     _process_silence = True
 
     def __init__(self, *, roomsize=None, damp=None, pre_filter=None, post_filter=None, mix=None, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
@@ -31,11 +33,11 @@ class Freeverb(_Effect):
         # (11.0.0-alpha.1), and so does this.
         banks = 2 if self.channel_count == 2 else 1
         self._banks = banks
-        self._comb = array("h", (0 for _ in range(11024 * banks)))
-        self._comb_indices = array("I", (0 for _ in range(8 * banks)))
-        self._comb_filters = array("h", (0 for _ in range(8 * banks)))
-        self._allpass = array("h", (0 for _ in range(1563 * banks)))
-        self._allpass_indices = array("I", (0 for _ in range(4 * banks)))
+        self._comb = _array("h", (0 for _ in range(11024 * banks)))
+        self._comb_indices = _array("I", (0 for _ in range(8 * banks)))
+        self._comb_filters = _array("h", (0 for _ in range(8 * banks)))
+        self._allpass = _array("h", (0 for _ in range(1563 * banks)))
+        self._allpass_indices = _array("I", (0 for _ in range(4 * banks)))
         self.pre_filter = pre_filter
         self.post_filter = post_filter
 
@@ -64,7 +66,7 @@ class Freeverb(_Effect):
         # The filter lane stays fixed for a run even in stereo. The bank
         # starts on the left each run and alternates with every sample.
         channel = len(samples) % self.channel_count
-        output = array("h", [0]) * len(samples)
+        output = _array("h", [0]) * len(samples)
         if self._pre_filter:
             for index, sample in enumerate(samples):
                 output[index] = self._pre_filter.process(channel, sample)

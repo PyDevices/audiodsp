@@ -2118,7 +2118,7 @@ thing.
 
 Fixed here by rewinding instead of stopping: a new
 `common_hal_audiomixer_mixervoice_reset()` ([`src/audiomixer/MixerVoice.c`](../../src/audiomixer/MixerVoice.c),
-and `MixerVoice.reset()` in `audiomixer.py`) does exactly what
+and the former `MixerVoice.reset()` in `audiomixer.py`) did exactly what
 `MixerVoice.play()` already does — reset the sample, re-prime the voice's
 buffer — for each voice that is still playing. A stopped voice stays stopped.
 Every committed parity fixture still matches its recorded hash, because none

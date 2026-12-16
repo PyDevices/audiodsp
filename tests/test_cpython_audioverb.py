@@ -16,6 +16,7 @@ import unittest
 from array import array
 
 import audiocore
+import audioutility
 import audiospace
 
 SAMPLE_RATE = 8000
@@ -134,7 +135,7 @@ class TankSurface(unittest.TestCase):
         for _ in range(3):
             result, data = audiocore.get_buffer(node)
             data = bytes(data)
-            self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+            self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
             self.assertEqual(len(data), audiospace.FRAMES * 4)
             self.assertFalse(any(data))
 
