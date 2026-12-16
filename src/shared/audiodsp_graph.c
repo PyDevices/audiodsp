@@ -1978,40 +1978,80 @@ static void run_sample_hold(const audiodsp_graph_t *graph,
         lag = 0.999999f;
     }
     int16_t staircase[AUDIODSP_GRAPH_MAX_FRAMES];
+    // Staging still protects a caller's wires if the output starts partway
+    // into either input and a direct write would replace unread samples.
+    const size_t bytes = (size_t)frames * sizeof(*out);
+    const bool overlap = (out != signal && wire_starts_in(out, signal, bytes)) ||
+        (out != clock && wire_starts_in(out, clock, bytes));
+    int16_t *steps = lag == 0.0f && !overlap ? out : staircase;
+    const int16_t *levels = steps;
     float held = d->held;
     if (clock != NULL) {
         // Every rising edge latches the signal's sample at that edge: the
         // clock above 0.1 on the wire is high, as an envelope's gate is.
+        const int16_t threshold = (int16_t)ENV_GATE_THRESHOLD;
         bool high = d->high;
         for (uint32_t i = 0; i < frames; ++i) {
-            const bool g = (float)clock[i] > ENV_GATE_THRESHOLD;
+            const bool g = clock[i] > threshold;
             if (g && !high) {
                 held = signal != NULL ? (float)signal[i] : 0.0f;
             }
             high = g;
-            staircase[i] = (int16_t)held;
+            steps[i] = (int16_t)held;
         }
         d->high = high;
     } else if (d->rate != 0u && signal != NULL) {
-        audiodsp_samplehold_process(&d->config, &d->state,
-            (uint8_t *)staircase, (const uint8_t *)signal, frames,
-            sizeof(int16_t));
-        held = (float)staircase[frames - 1];
+        if (d->config.num == 1u) {
+            // Every frame latches. Keep the last one for a later change of
+            // clock or rate, and use the input directly for the lag pass.
+            const int16_t last = signal[frames - 1u];
+            memcpy(d->state.held, &last, sizeof(last));
+            held = (float)last;
+            if (lag == 0.0f) {
+                if (out != signal) {
+                    memmove(out, signal, bytes);
+                }
+                levels = out;
+            } else if (overlap) {
+                memcpy(staircase, signal, bytes);
+            } else {
+                levels = signal;
+            }
+        } else {
+            int16_t last;
+            memcpy(&last, d->state.held, sizeof(last));
+            uint32_t phase = d->state.phase;
+            const uint32_t num = d->config.num;
+            const uint32_t den = d->config.den;
+            for (uint32_t i = 0; i < frames; ++i) {
+                phase += den;
+                if (phase >= num) {
+                    phase -= num;
+                    last = signal[i];
+                }
+                steps[i] = last;
+            }
+            d->state.phase = phase;
+            memcpy(d->state.held, &last, sizeof(last));
+            held = (float)last;
+        }
     } else {
         for (uint32_t i = 0; i < frames; ++i) {
-            staircase[i] = (int16_t)held;
+            steps[i] = (int16_t)held;
         }
     }
     d->held = held;
     if (lag == 0.0f) {
-        memcpy(out, staircase, frames * sizeof(int16_t));
+        if (levels != out) {
+            memcpy(out, levels, bytes);
+        }
         d->out = held;
         return;
     }
     // out slews toward what is held with a one-pole of coefficient `lag`.
     float v = d->out;
     for (uint32_t i = 0; i < frames; ++i) {
-        const float h = (float)staircase[i];
+        const float h = (float)levels[i];
         v = h + (v - h) * lag;
         out[i] = sat16(v);
     }

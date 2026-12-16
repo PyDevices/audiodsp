@@ -583,6 +583,41 @@ class SampleHold(unittest.TestCase):
                 got += rig.run(source[b * 128:(b + 1) * 128], None)
             self.assertEqual(got, want[:len(got)], rate)
 
+    def test_timed_hold_and_lag_match_the_general_kernel_in_place(self):
+        frames = 37
+        source = array("h", [v for block in held_signal(frames, 12) for v in block])
+        for rate in (RATE, 26040):
+            for lag in (0.0, 0.5):
+                with self.subTest(rate=rate, lag=lag):
+                    ref = audiotone.SampleHold(audiocore.RawSample(
+                        source, sample_rate=RATE, channel_count=1), num=RATE, den=rate)
+                    steps = array("h")
+                    while len(steps) < len(source):
+                        steps.extend(array("h", bytes(audiocore.get_buffer(ref)[1])))
+
+                    graph = ag.Graph(sample_rate=RATE, frames=frames, buffers=1, nodes=1)
+                    wire = graph.buffer()
+                    node = graph.add(ag.SAMPLE_HOLD, ag.ALWAYS, (wire,), wire)
+                    graph.set(node, ag.SH_RATE, rate)
+                    graph.set(node, ag.SH_LAG, lag)
+                    pcm = array("h", [0] * frames)
+                    value = 0.0
+                    for start in range(0, len(source), frames):
+                        graph.write(wire, source[start:start + frames])
+                        graph.run(None)
+                        graph.read(wire, pcm)
+                        want = []
+                        for step in steps[start:start + frames]:
+                            value = f32(step + f32(f32(value - step) * lag))
+                            want.append(sat(value))
+                        self.assertEqual(list(pcm), want)
+
+                    graph.set(node, ag.SH_RATE, 0)
+                    graph.set(node, ag.SH_LAG, 0)
+                    graph.run(None)
+                    graph.read(wire, pcm)
+                    self.assertEqual(list(pcm), [steps[len(source) - 1]] * frames)
+
     def test_open_clock_and_no_rate_holds(self):
         g = ag.Graph(sample_rate=RATE, frames=128, channel_count=1, buffers=2, nodes=1)
         src, out = g.buffer(), g.buffer()
