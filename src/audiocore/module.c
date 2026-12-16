@@ -25,6 +25,9 @@
 #include "shared/audiodsp_pump_lock.h"
 
 #include "py/obj.h"
+#ifdef AUDIODSP_NATIVE_MODULE
+#include "py/objarray.h"
+#endif
 #include "py/runtime.h"
 
 // A pump thread cannot raise. Check here before entering the graph.
@@ -52,6 +55,11 @@ static mp_obj_t audiocore_get_buffer(mp_obj_t sample_in) {
         bool wide = sample->bits_per_sample == 16;
         char format = wide ? (sample->samples_signed ? 'h' : 'H') : (sample->samples_signed ? 'b' : 'B');
         result[1] = mp_obj_new_memoryview(format, wide ? buffer_length / 2 : buffer_length, result_buf);
+        #ifdef AUDIODSP_NATIVE_MODULE
+        // The native shim wraps a bytearray and drops the sample typecode.
+        mp_obj_array_t *view = MP_OBJ_TO_PTR(result[1]);
+        view->typecode = format;
+        #endif
     }
 
     return mp_obj_new_tuple(2, result);
