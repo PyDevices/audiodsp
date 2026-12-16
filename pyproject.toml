@@ -88,7 +88,7 @@ build = "cp311-* cp312-* cp313-* cp314-* cp315-* cp315t-*"
 # Pyodide have no 3.15 users yet, and each would add wheels the release's
 # expected count would have to follow.
 skip = "*musllinux* *-win32 cp315*-android_* cp315*-pyodide_*"
-test-command = "python -c \"from array import array; import audiocore, synthio; s=synthio.Synthesizer(sample_rate=8000); s.press(69); r,b=audiocore.get_buffer(s); assert r == 1 and b.format == 'B' and len(b) == 512; import audiopump; assert audiopump.driver() == 'none'; import _picotts, picotts; assert _picotts.SAMPLE_RATE == 16000 and picotts.TTS\""
+test-command = "python -c \"from array import array; import audiocore, synthio; s=synthio.Synthesizer(sample_rate=8000); s.press(69); r,b=audiocore.get_buffer(s); assert r == 1 and b.format == 'h' and len(b) == 256 and b.nbytes == 512; import audioutility; _,u=audioutility.get_buffer(s); assert u.format == 'B' and len(u) == 512; import audiopump; assert audiopump.driver() == 'none'; import _picotts, picotts; assert _picotts.SAMPLE_RATE == 16000 and picotts.TTS\""
 
 # auto64 -- the runner's own 64-bit architecture -- NOT ["x86_64",
 # "aarch64"]. Naming both would make the x86_64 release runner try to

@@ -128,6 +128,14 @@ class CSources:
                 r"MP_ROM_QSTR\s*\(\s*MP_QSTR_(\w+)\s*\)\s*,\s*([^}]*)\}", body)
         self.dicts = dict(re.findall(
             r"MP_DEFINE_CONST_DICT\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)", text))
+        # A stock class can share its table with the extended one and leave
+        # off the trailing entries: MP_ARRAY_SIZE(table) - n.
+        self.dict_trim = {}
+        for name, table, trim in re.findall(
+                r"MP_DEFINE_CONST_DICT_WITH_SIZE\s*\(\s*(\w+)\s*,\s*(\w+)\s*,"
+                r"\s*MP_ARRAY_SIZE\s*\(\s*\2\s*\)\s*-\s*(\d+)\s*\)", text):
+            self.dicts[name] = table
+            self.dict_trim[name] = int(trim)
         self.types = {}
         for args in re.findall(r"MP_DEFINE_CONST_OBJ_TYPE\s*\((.*?)\)\s*;", text, flags=re.S):
             # A conditional slot can put #endif before the next slot name.
@@ -214,7 +222,11 @@ class CSources:
 
     def entries(self, dict_name: str):
         table = self.dicts.get(dict_name)
-        return dict(self.tables.get(table, [])) if table else {}
+        if not table:
+            return {}
+        rows = self.tables.get(table, [])
+        trim = self.dict_trim.get(dict_name, 0)
+        return dict(rows[:len(rows) - trim] if trim else rows)
 
 
 def stub_sig(fn: ast.FunctionDef, method: bool) -> Sig:
