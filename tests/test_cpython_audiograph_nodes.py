@@ -102,6 +102,29 @@ def worst(one, two):
 
 class Oscillator(unittest.TestCase):
 
+    def test_contiguous_sine_pitch_matches_the_general_oscillator(self):
+        frames = 37
+        fast = Rig(frames, ag.OSC, 4, open_=(1, 2, 3))
+        general = Rig(frames, ag.OSC, 4, open_=(2, 3))
+        zero_fm = [0] * frames
+        for rig in (fast, general):
+            rig.set(ag.OSC_LEVEL, 0.5)
+            rig.set(ag.OSC_PULSE_WIDTH, 0.65)
+
+        for block in range(24):
+            # Switch to pulse to check the state carried across a sine block.
+            wave = 2 if block % 4 == 3 else 8
+            octave = (1.0, 1.0, 2.5, 2.5)[block % 4]
+            frequency = 12000.0 if block < 12 else 1097.0
+            for rig in (fast, general):
+                rig.set(ag.OSC_WAVEFORM, wave)
+                rig.set(ag.OSC_PITCH_OCTAVES, octave)
+                rig.set(ag.OSC_FREQUENCY, frequency)
+            pitch = [900] * 13 + [32767] * 17 + [-12024] * 7
+            got = fast.run(pitch)
+            want = general.run(pitch, zero_fm)
+            self.assertEqual(got, want, block)
+
     def test_a_muted_sine_resumes_at_the_audible_oscillators_phase(self):
         frames = 63
         for pitch_connected in (False, True):
