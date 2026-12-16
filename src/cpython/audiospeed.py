@@ -4,7 +4,7 @@
 
 """CircuitPython-compatible streaming speed changer."""
 
-from audiocore import GET_BUFFER_DONE, GET_BUFFER_MORE_DATA, _AudioSample, get_buffer, reset_buffer
+from audiocore import GET_BUFFER_DONE, GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes, _reset_channels
 
 
 class SpeedChanger(_AudioSample):
@@ -36,7 +36,7 @@ class SpeedChanger(_AudioSample):
     def _reset_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         if single_channel_output and audio_channel == 1: return
-        reset_buffer(self.source, False, 0)
+        _reset_channels(self.source)
         self._phase = 0
         self._source_data = None
         self._source_done = self._source_exhausted = False
@@ -46,7 +46,7 @@ class SpeedChanger(_AudioSample):
 
     def _fetch(self):
         if self._source_exhausted: return False
-        result, data = get_buffer(self.source, False, 0)
+        result, data = _get_bytes(self.source)
         raw = bytes(data)
         if result == 2 or len(raw) < self._frame_size():
             self._source_exhausted = True

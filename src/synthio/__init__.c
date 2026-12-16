@@ -543,11 +543,7 @@ const mp_obj_namedtuple_type_t synthio_envelope_type_obj = {
     },
 };
 
-// CircuitPython 11 reads through the generic stream protocol too (150230d3e4),
-// and this is its body. Two differences: a path is opened here, where upstream
-// takes only an open file, and the track buffer is an ordinary m_malloc
-// (mainline has no m_malloc_without_collect). The buffer is not freed: the
-// track keeps the pointer and parses it as it plays (904e7a7a55).
+// Keep the track buffer alive. The track parses it as it plays.
 static mp_obj_t synthio_from_file(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
     enum { ARG_file, ARG_sample_rate, ARG_waveform, ARG_envelope };
     static const mp_arg_t allowed_args[] = {
@@ -559,9 +555,7 @@ static mp_obj_t synthio_from_file(size_t n_args, const mp_obj_t *pos_args, mp_ma
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
     mp_obj_t file_obj = args[ARG_file].u_obj;
-    if (mp_obj_is_str(file_obj)) {
-        file_obj = mp_call_function_2(MP_OBJ_FROM_PTR(&mp_builtin_open_obj), file_obj, MP_ROM_QSTR(MP_QSTR_rb));
-    }
+    mp_arg_validate_int_min(args[ARG_sample_rate].u_int, 1, MP_QSTR_sample_rate);
     // Any readable, seekable binary stream works, regardless of which
     // filesystem it came from.
     const mp_stream_p_t *stream_p = audiodsp_get_stream_raise(file_obj, MP_STREAM_OP_READ | MP_STREAM_OP_IOCTL);

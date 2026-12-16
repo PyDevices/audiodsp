@@ -352,20 +352,10 @@ class Flanger(_Effect):
         self._lfo_phase = [0, 0]
         self._mix_walk = None
 
-    @property
-    def mix_ramp(self):
-        """Not upstream: the frames a mix move walks over in a straight
-        line instead of landing at the next block. 0, the default, is
-        CircuitPython's node to the byte."""
-        return self._mix_ramp
-
-    @mix_ramp.setter
-    def mix_ramp(self, frames):
-        frames = int(frames)
-        if not 0 <= frames <= _FLANGER_MIX_RAMP_MAX:
-            raise ValueError("mix_ramp must be %d-%d"
-                             % (0, _FLANGER_MIX_RAMP_MAX))
-        self._mix_ramp = frames
+    def __setattr__(self, name, value):
+        if name == "mix_ramp" and not hasattr(type(self), name):
+            raise AttributeError(name)
+        super().__setattr__(name, value)
 
     def _mix_aim(self, mix):
         """Hand the walk the block's mix, as `flanger_mix_aim` does, and

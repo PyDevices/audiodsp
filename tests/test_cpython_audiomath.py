@@ -163,7 +163,7 @@ class SurfaceTest(unittest.TestCase):
         node = audioutility.SubOctave()
         result, buffer = audiocore.get_buffer(node)
         self.assertEqual(result, 1)
-        self.assertEqual(len(buffer), 256 * 2 * 2)
+        self.assertEqual(buffer.nbytes, 256 * 2 * 2)
         self.assertEqual(set(bytes(buffer)), {0})
 
     def test_stop_and_play_are_symmetric(self):

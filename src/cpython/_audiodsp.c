@@ -285,12 +285,12 @@ static int rawsample_init(audiodsp_rawsample_object_t *self,
     PyObject *args, PyObject *kwargs) {
     PyObject *exporter;
     int channel_count = 1;
-    unsigned int sample_rate = 8000;
+    int sample_rate = 8000;
     int single_buffer = 1;
     static char *keywords[] = {
         "buffer", "channel_count", "sample_rate", "single_buffer", NULL
     };
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|$iIp:RawSample",
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|$iip:RawSample",
         keywords, &exporter, &channel_count, &sample_rate, &single_buffer)) {
         return -1;
     }

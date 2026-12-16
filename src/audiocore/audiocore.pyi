@@ -114,8 +114,6 @@ class WaveFile:
 
 def get_buffer(
     sample: RawSample | WaveFile | object,
-    single_channel_output: bool = False,
-    audio_channel: int = 0,
     /,
 ) -> tuple[int, memoryview | None]:
     """Read the next block of audio from a sample.
@@ -123,16 +121,13 @@ def get_buffer(
     Args:
         sample: Any audio sample: a `RawSample`, a `WaveFile`, or a node from
             another audiodsp module.
-        single_channel_output: True to read one channel of a stereo sample,
-            as a host that wants mono does. The default is False.
-        audio_channel: Which channel, 0 or 1, when ``single_channel_output``
-            is True. The default is 0.
 
     Returns:
         ``(status, block)``. ``status`` is 0 when this was the last block, 1
         when more follow and 2 on an error; ``block`` is a copy of the audio
-        as a byte `memoryview`, and None when the status is 2. Its length is
-        in bytes, whatever the sample width. A sample that has nothing left,
+        as a `memoryview` of signed or unsigned 8-bit or 16-bit samples,
+        and None when the status is 2. Its length counts samples. Use
+        `audioutility.get_buffer` for bytes. A sample that has nothing left,
         such as a `WaveFile` not yet rewound with `reset_buffer`, gives
         ``(0, block)`` with an empty block.
 
@@ -143,18 +138,12 @@ def get_buffer(
 
 def reset_buffer(
     sample: RawSample | WaveFile | object,
-    single_channel_output: bool = False,
-    audio_channel: int = 0,
     /,
 ) -> None:
     """Rewind a sample so the next `get_buffer` starts from its beginning.
 
     Args:
         sample: Any audio sample.
-        single_channel_output: True to read one channel of a stereo sample,
-            as a host that wants mono does. The default is False.
-        audio_channel: Which channel, 0 or 1, when ``single_channel_output``
-            is True. The default is 0.
 
     Raises:
         TypeError: ``sample`` is not an audio sample.
@@ -163,21 +152,17 @@ def reset_buffer(
 
 def get_structure(
     sample: RawSample | WaveFile | object,
-    single_channel_output: bool = False,
     /,
 ) -> tuple[int, int, int, int]:
     """Describe how a sample hands out its audio.
 
     Args:
         sample: Any audio sample.
-        single_channel_output: True to describe one channel of a stereo
-            sample. The default is False.
 
     Returns:
         ``(single_buffer, samples_signed, max_buffer_length, spacing)``:
         whether one block holds the whole sample, whether samples are signed,
-        the most bytes one block can hold, and the bytes between one
-        channel's samples.
+        the most bytes one block can hold, and the sample spacing (1).
 
     Raises:
         TypeError: ``sample`` is not an audio sample.

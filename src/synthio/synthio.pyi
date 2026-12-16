@@ -10,9 +10,7 @@ modulator, and a `BlockInput` on its amplitude, pitch bend and panning: a
 number, an `LFO` or a `Math` block that is advanced while the synthesizer
 plays. A `MidiTrack` plays a stream of MIDI note events.
 
-Beyond CircuitPython's own API this build adds `lfo_tick`,
-`Synthesizer.max_polyphony`, `Synthesizer.refused` and
-`Synthesizer.release_then_press`.
+Use `audiovoices.Synthesizer` to count presses that exceed the voice limit.
 """
 
 from types import TracebackType
@@ -445,11 +443,6 @@ class Synthesizer:
     @property
     def max_polyphony(self) -> int:
         """How many notes can sound at once."""
-    @property
-    def refused(self) -> int:
-        """How many presses were dropped because every channel was held. There
-        is no stealing policy; this only counts. It includes presses that
-        arrive through `audiopump.Events`, and is not reset by `release_all`."""
     def press(self, press: _NoteOrNoteSequence, /) -> None:
         """Turn some notes on. Pressing a note that is already pressed has no
         effect.
@@ -555,7 +548,7 @@ class MidiTrack:
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
 
 def from_file(
-    file: str | BinaryIO,
+    file: BinaryIO,
     *,
     sample_rate: int = 11025,
     waveform: _ReadableBuffer | None = None,
@@ -565,7 +558,7 @@ def from_file(
     are supported.
 
     Args:
-        file: A path, or a file already opened for reading in binary mode.
+        file: A seekable file opened for reading in binary mode.
         sample_rate: Frames per second. A higher rate takes more memory.
         waveform: A single cycle of signed 16-bit samples. The default is a
             square wave with a 50% duty cycle.

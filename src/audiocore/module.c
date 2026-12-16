@@ -27,60 +27,43 @@
 #include "py/obj.h"
 #include "py/runtime.h"
 
-// The funnel below these two stopped raising: a pull may not, because the
-// raise dies inside gc_alloc on a thread with no interpreter to allocate
-// from. So the two checks it used to do happen HERE instead, where raising is
-// free, and these two keep the exceptions they have always promised.
-static void audiocore_check(mp_obj_t sample_in) {
-    audiosample_check_for_deinit(audiosample_check(sample_in));
+// A pump thread cannot raise. Check here before entering the graph.
+static audiosample_base_t *audiocore_check(mp_obj_t sample_in) {
+    audiosample_base_t *sample = audiosample_check(sample_in);
+    audiosample_check_for_deinit(sample);
+    return sample;
 }
 
-// The two optional arguments are the ones a host passes down the graph:
-// whether it wants one channel of a stereo sample, and which. The CPython
-// twin takes them too, so a node written for one runs on the other.
-static bool audiocore_single(size_t n_args, const mp_obj_t *args) {
-    return n_args > 1 && mp_obj_is_true(args[1]);
-}
-
-static uint8_t audiocore_channel(size_t n_args, const mp_obj_t *args) {
-    return n_args > 2 ? (uint8_t)mp_obj_get_int(args[2]) : 0;
-}
-
-static mp_obj_t audiocore_get_buffer(size_t n_args, const mp_obj_t *args) {
-    mp_obj_t sample_in = args[0];
-    audiocore_check(sample_in);
+static mp_obj_t audiocore_get_buffer(mp_obj_t sample_in) {
+    audiosample_base_t *sample = audiocore_check(sample_in);
     uint8_t *buffer = NULL;
     uint32_t buffer_length = 0;
     audioio_get_buffer_result_t gbr = audiosample_get_buffer(sample_in,
-        audiocore_single(n_args, args), audiocore_channel(n_args, args), &buffer, &buffer_length);
+        false, 0, &buffer, &buffer_length);
 
     mp_obj_t result[2] = { mp_obj_new_int_from_uint(gbr), mp_const_none };
 
     if (gbr != GET_BUFFER_ERROR) {
-        // copies the data because the gc semantics of get_buffer are unclear
+        // The view must survive the producer reusing its buffer.
         void *result_buf = m_malloc(buffer_length);
-        memcpy(result_buf, buffer, buffer_length);
-        // Always a byte view: len(buf) is the buffer length in BYTES, matching
-        // the C protocol (audiosample_get_buffer's buffer_length is bytes).
-        // This used to be a typed view ('h'/'H' for 16-bit samples), whose
-        // len() was the SAMPLE count -- consumers doing byte math on len(buf)
-        // (audiodev's AudioOut pump) then under-counted 16-bit audio by 2x and
-        // overproduced PCM at twice realtime. One length unit, same as
-        // CircuitPython's own convention, ends that class of bug; anything
-        // wanting typed access can cast or struct.unpack the bytes itself.
-        result[1] = mp_obj_new_memoryview('B', buffer_length, result_buf);
+        if (buffer_length) {
+            memcpy(result_buf, buffer, buffer_length);
+        }
+        bool wide = sample->bits_per_sample == 16;
+        char format = wide ? (sample->samples_signed ? 'h' : 'H') : (sample->samples_signed ? 'b' : 'B');
+        result[1] = mp_obj_new_memoryview(format, wide ? buffer_length / 2 : buffer_length, result_buf);
     }
 
     return mp_obj_new_tuple(2, result);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiocore_get_buffer_obj, 1, 3, audiocore_get_buffer);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiocore_get_buffer_obj, audiocore_get_buffer);
 
-static mp_obj_t audiocore_get_structure(size_t n_args, const mp_obj_t *args) {
+static mp_obj_t audiocore_get_structure(mp_obj_t sample_in) {
     bool single_buffer, samples_signed;
     uint32_t max_buffer_length;
     uint8_t spacing;
 
-    audiosample_get_buffer_structure_checked(args[0], audiocore_single(n_args, args), &single_buffer, &samples_signed, &max_buffer_length, &spacing);
+    audiosample_get_buffer_structure_checked(sample_in, false, &single_buffer, &samples_signed, &max_buffer_length, &spacing);
     mp_obj_t result[4] = {
         mp_obj_new_int_from_uint(single_buffer),
         mp_obj_new_int_from_uint(samples_signed),
@@ -89,14 +72,14 @@ static mp_obj_t audiocore_get_structure(size_t n_args, const mp_obj_t *args) {
     };
     return mp_obj_new_tuple(4, result);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiocore_get_structure_obj, 1, 2, audiocore_get_structure);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiocore_get_structure_obj, audiocore_get_structure);
 
-static mp_obj_t audiocore_reset_buffer(size_t n_args, const mp_obj_t *args) {
-    audiocore_check(args[0]);
-    audiosample_reset_buffer(args[0], audiocore_single(n_args, args), audiocore_channel(n_args, args));
+static mp_obj_t audiocore_reset_buffer(mp_obj_t sample_in) {
+    audiocore_check(sample_in);
+    audiosample_reset_buffer(sample_in, false, 0);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiocore_reset_buffer_obj, 1, 3, audiocore_reset_buffer);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiocore_reset_buffer_obj, audiocore_reset_buffer);
 
 static void core_block_slot_get(synthio_block_slot_t *slot, mp_float_t *value) {
     *value = synthio_block_slot_get(slot);

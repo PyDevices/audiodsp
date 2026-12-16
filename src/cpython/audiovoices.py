@@ -151,7 +151,7 @@ MicroPython; this file is the CPython binding over the same C kernel.
 import _audiodsp
 import synthio as _synthio
 from audiocore import (
-    GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, get_buffer,
+    GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes,
 )
 
 __version__ = _audiodsp.__version__
@@ -176,6 +176,10 @@ class Synthesizer(_synthio.Synthesizer):
     """Play up to 64 notes and count presses refused while all slots are held."""
 
     max_polyphony = 64
+
+    @property
+    def refused(self):
+        return self._refused
 
 
 class SamplerVoice:
@@ -555,7 +559,7 @@ class Oscillator(_AudioSample):
         self._state.reset()
 
     def _take(self, index):
-        result, data = get_buffer(self._inputs[index], False, 0)
+        result, data = _get_bytes(self._inputs[index])
         width = 2 * self._channels[index]
         data = bytes(data)
         if result == GET_BUFFER_ERROR or len(data) < width:
@@ -730,7 +734,7 @@ class Bank(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     break

@@ -166,8 +166,9 @@ jobs:
           import audioanalysis, audiospace, audiotone, audioutility, audiovoices
           s = synthio.Synthesizer(sample_rate=8000); s.press(69)
           r, b = audiocore.get_buffer(s)
-          assert r == 1 and len(b) == 512
-          print('standalone audiodsp OK:', len(b), 'bytes of synth output')"
+          assert r == 1 and len(b) == 256 and len(bytes(b)) == 512
+          assert len(audioutility.get_buffer(s)[1]) == 512
+          print('standalone audiodsp OK:', len(b), 'samples of synth output')"
       # CircuitPython's .exp files print double-precision floats. This is
       # the test corpus only. The parity oracle stays at DEPENDENCIES.lock.
       - name: Check out the CircuitPython 11.0.0-beta.0 audio tests

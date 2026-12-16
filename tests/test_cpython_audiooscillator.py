@@ -194,7 +194,7 @@ class AudioRateInputTest(unittest.TestCase):
                              waveform=ao.PULSE, pulse_width=0.5,
                              pwm_depth=0.6, pwm=table(pwm))
         y = render(node, frames)
-        self.assertEqual(len(audiocore.get_buffer(node)[1]), 512)
+        self.assertEqual(audiocore.get_buffer(node)[1].nbytes, 512)
         first = (y[1:97] > 0).mean()
         second = (y[145:241] > 0).mean()
         self.assertAlmostEqual(first, 0.2, delta=0.03)
@@ -226,7 +226,7 @@ class SurfaceTest(unittest.TestCase):
                                 waveform=ao.PULSE, pwm=table(range(-9000,
                                                                    9000, 70)))
         probe = ao.Oscillator(sample_rate=RATE, buffer_size=64 * 2)
-        self.assertEqual(len(audiocore.get_buffer(probe)[1]), 128)
+        self.assertEqual(audiocore.get_buffer(probe)[1].nbytes, 128)
         small = ao.Oscillator(sample_rate=RATE, frequency=987.0,
                               waveform=ao.PULSE, buffer_size=64 * 2,
                               pwm=table(range(-9000, 9000, 70)))

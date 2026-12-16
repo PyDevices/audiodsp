@@ -215,9 +215,9 @@ that has not arrived is a missing setting, not a null room.
 
 import _audiodsp
 from audiocore import (
-    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, get_buffer,
+    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes,
 )
-from audiodelays import Flanger as _Flanger
+from audiodelays import Flanger as _Flanger, _FLANGER_MIX_RAMP_MAX
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__
@@ -349,7 +349,7 @@ class FeedbackDelay(_AudioSample):
                     self._source_done = False
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     # A source that ends with nothing in hand is done with
@@ -520,7 +520,7 @@ class Tank(_AudioSample):
                     self._source_done = False
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     # A source that ends with nothing in hand is done with
@@ -769,7 +769,7 @@ class Convolver(_AudioSample):
                     self._source_done = False
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     # A source that ends with nothing in hand is done with
@@ -796,6 +796,19 @@ class Convolver(_AudioSample):
 
 class Flanger(_Flanger):
     """Sweep a delay with a frame count for changes to the wet/dry mix."""
+
+    @property
+    def mix_ramp(self):
+        """Frames for a mix change. Zero applies it at the next block."""
+        return self._mix_ramp
+
+    @mix_ramp.setter
+    def mix_ramp(self, frames):
+        frames = int(frames)
+        if not 0 <= frames <= _FLANGER_MIX_RAMP_MAX:
+            raise ValueError("mix_ramp must be %d-%d"
+                             % (0, _FLANGER_MIX_RAMP_MAX))
+        self._mix_ramp = frames
 
 
 __all__ = (

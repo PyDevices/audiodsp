@@ -243,10 +243,17 @@ static const mp_rom_map_elem_t audiomixer_mixer_locals_dict_table[] = {
     // Properties
     { MP_ROM_QSTR(MP_QSTR_playing), MP_ROM_PTR(&audiomixer_mixer_playing_obj) },
     { MP_ROM_QSTR(MP_QSTR_voice), MP_ROM_PTR(&audiomixer_mixer_voice_obj) },
-    { MP_ROM_QSTR(MP_QSTR_level_ramp), MP_ROM_PTR(&audiomixer_mixer_level_ramp_obj) },
     AUDIOSAMPLE_FIELDS,
+    // Only the extended type includes the last entry.
+    { MP_ROM_QSTR(MP_QSTR_level_ramp), MP_ROM_PTR(&audiomixer_mixer_level_ramp_obj) },
 };
-static MP_DEFINE_CONST_DICT(audiomixer_mixer_locals_dict, audiomixer_mixer_locals_dict_table);
+#if !AUDIODSP_CIRCUITPYTHON && !defined(AUDIODSP_WITHOUT_AUDIOMIXER)
+static MP_DEFINE_CONST_DICT_WITH_SIZE(audiomixer_mixer_locals_dict, audiomixer_mixer_locals_dict_table,
+    MP_ARRAY_SIZE(audiomixer_mixer_locals_dict_table) - 1);
+#endif
+#ifndef AUDIODSP_WITHOUT_AUDIOUTILITY
+static MP_DEFINE_CONST_DICT(audiomixer_mixer_extended_dict, audiomixer_mixer_locals_dict_table);
+#endif
 
 // --- mixdown engine (shared-module) -------------------------------------
 
@@ -835,7 +842,7 @@ MP_DEFINE_CONST_OBJ_TYPE(
 #if !AUDIODSP_CIRCUITPYTHON
     attr, cp_compat_attr,
 #endif
-    locals_dict, &audiomixer_mixer_locals_dict,
+    locals_dict, &audiomixer_mixer_extended_dict,
     protocol, &audiomixer_mixer_proto
     );
 #endif

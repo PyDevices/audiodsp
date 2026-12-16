@@ -239,6 +239,7 @@ class StateTest(unittest.TestCase):
         """E4. This node sits mid-graph and never reports itself finished."""
         node = delay(mix=1.0)
         result, data = audiocore.get_buffer(node)
+        data = bytes(data)
         self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
         self.assertEqual(len(data), 256 * CHANNELS * 2)
         self.assertEqual(bytes(data), bytes(len(data)))

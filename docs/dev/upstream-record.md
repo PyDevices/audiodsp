@@ -7,15 +7,18 @@ sees of each difference is in
 The current list of deliberate differences, and how and when to resync with
 upstream, is in [Keeping in step with CircuitPython](upstream-and-parity.md).
 
-## A mix ramp on `audiodelays.Flanger`
+## A mix ramp on `audiospace.Flanger`
 
-`audiodelays.Flanger.mix_ramp` is new here; CircuitPython's Flanger doesn't
+`audiospace.Flanger.mix_ramp` is new here; CircuitPython's Flanger doesn't
 have it. Set it to a number of frames and a `mix` move walks from the old mix
 to the new one in a straight line over that many frames, the way
 [`Mixer.level_ramp`](#a-level-ramp-on-mixer-voices) walks a voice. Left at 0,
 the default, the Flanger is CircuitPython's to the byte.
 
 ```python
+import audiospace
+
+flanger = audiospace.Flanger(sample_rate=48000)
 flanger.mix_ramp = 960          # 20 ms at 48 kHz
 flanger.mix = 1.0               # walks up over the next 960 frames
 ```
@@ -46,12 +49,15 @@ on all three runtimes with `node_level_ramp_probe.py` and, for
 
 ## A level ramp on Mixer voices
 
-`audiomixer.Mixer.level_ramp` is new here; CircuitPython's Mixer doesn't have
+`audioutility.Mixer.level_ramp` is new here; CircuitPython's Mixer doesn't have
 it. Set it to a number of frames and a voice's level or pan move walks from
 the old level to the new one in a straight line over that many frames. Left
 at 0, the default, the mixer waits for a zero crossing.
 
 ```python
+import audioutility
+
+mixer = audioutility.Mixer(voice_count=2, sample_rate=48000)
 mixer.level_ramp = 960          # 20 ms at 48 kHz
 mixer.voice[0].level = 0.0      # walks down over the next 960 frames
 mixer.voice[1].level = 1.0      # walks up over the same frames
@@ -853,8 +859,8 @@ that way.
 
 ## `synthio.from_file`: same portable-stream deviation as WaveFile
 
-> **Retired by audiodsp#220**, as `WaveFile` above (150230d3e4). Opening a
-> path as well as a file is the one difference left.
+> **Retired by audiodsp#220**, as `WaveFile` above (150230d3e4). The later path
+> shortcut has also been removed. Pass a seekable binary stream.
 
 `synthio.from_file()` (loads a `MidiTrack` from an SMF file) has the exact
 same FatFS coupling as `audiocore.WaveFile` — same fix, same rationale: see
@@ -862,7 +868,7 @@ same FatFS coupling as `audiocore.WaveFile` — same fix, same rationale: see
 this one function needed it; `synthio.MidiTrack(buffer, tempo)`
 itself (constructing from an in-memory buffer, no file I/O) is an unchanged
 mechanical port. Verified functionally with a hand-built SMF fixture
-(`from_file` accepts both a path string and an already-open file object);
+(at the time, `from_file` accepted both paths and open files);
 no CP-oracle comparison possible here either, for the same reason as
 WaveFile.
 
@@ -2068,18 +2074,13 @@ once per block, as the originals were.
 
 ## `audiocore.get_buffer` returns a byte view (a CircuitPython patch)
 
-The one place `apply_cp_patches.sh` changes code CircuitPython already had,
-rather than adding to it. Upstream returns a `memoryview` typed by the sample's
-width, so `len()` counts samples while the C protocol's `buffer_length` counts
-bytes -- every byte calculation downstream is then wrong by the sample width, a
-silent 2x for ordinary 16-bit audio. This port's own `audiocore.get_buffer`
-returns a byte view (audiodsp 413d87a), and the parity probes compare `len()`
-and slices across all three interpreters, so the oracle has to agree.
+> **Retired.** Use `audioutility.get_buffer` for a byte view on all three
+> runtimes. The stock helper again counts samples.
 
-The rewrite lives in `src/circuitpython/apply_replacements.py` with the
-upstream text it replaces. It is idempotent, and it fails loudly rather than
-quietly if neither its marker nor the original text is present -- that means
-the file moved upstream and a person should re-read it.
+An earlier port (413d87a) returned a byte view to keep byte offsets in sync
+with the C protocol's `buffer_length`. The parity build patched CircuitPython
+to match. For 16-bit audio that doubled the length seen by callers indexing
+samples. Byte readers now use the utility helper or convert with `bytes(view)`.
 
 ## Resetting a Mixer silenced it, permanently
 
@@ -2136,10 +2137,8 @@ them. `MixerVoice.play()` still starts its source from the top, as a new
 source should. [`tests/parity/mixer_reset_probe.py`](../../tests/parity/mixer_reset_probe.py) holds a reset Mixer to the
 bytes of one never reset.
 
-**Not applied to the CircuitPython target.** `apply_cp_patches.sh` only adds
-modules; the one CircuitPython source it rewrites is `audiocore.get_buffer`'s
-return type, which the parity harness needs to compare like with like. Fixing
-DSP inside the oracle would erase the divergence this file exists to record.
+**Not applied to the CircuitPython target.** Changing the mixer's DSP
+inside the oracle would erase the difference this file records.
 The consequence is real and worth stating: on CircuitPython, an effect chained
 directly after a Mixer is still silent. Anything in `audioeffects` that ends in
 a Mixer — `MultibandCompressor`, `Harmonizer`, `Octaver`, `StereoWidener`,

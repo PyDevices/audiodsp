@@ -256,7 +256,7 @@ measurements; briefly:
 
 import _audiodsp
 from audiocore import (
-    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _sample_method, get_buffer, reset_buffer,
+    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _sample_method, _get_bytes, _reset_channels,
 )
 
 __version__ = _audiodsp.__version__
@@ -405,7 +405,7 @@ class _Node(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     break
@@ -648,7 +648,7 @@ class Waveshaper(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < 2 * self.channel_count:
                     break
@@ -804,7 +804,7 @@ class SampleHold(_AudioSample):
     def _reset_buffer(self, single_channel_output=False, audio_channel=0):
         self._check()
         if self._source is not None:
-            reset_buffer(self._source, False, 0)
+            _reset_channels(self._source)
         self._pending = b""
         self._source_done = False
         self._exhausted = False
@@ -821,7 +821,7 @@ class SampleHold(_AudioSample):
                         self._source_done):
                     self._exhausted = True
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     self._exhausted = True
@@ -975,7 +975,7 @@ class Ladder(_AudioSample):
 
     def _take_cutoff(self):
         # An input that has run dry counts as zero for this run.
-        result, data = get_buffer(self._cutoff, False, 0)
+        result, data = _get_bytes(self._cutoff)
         width = 2 * self._cutoff_channels
         data = bytes(data)
         if result == GET_BUFFER_ERROR or len(data) < width:
@@ -992,7 +992,7 @@ class Ladder(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     break
@@ -1178,7 +1178,7 @@ class Dynamics(_AudioSample):
         """As many key bytes as are on hand, pulling more if the source has
         them. Short means the key ran dry."""
         while len(self._key_pending) < wanted:
-            result, data = get_buffer(self._key_source, False, 0)
+            result, data = _get_bytes(self._key_source)
             data = bytes(data)
             if result == GET_BUFFER_ERROR or not data:
                 break
@@ -1195,7 +1195,7 @@ class Dynamics(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < 2 * self.channel_count:
                     break

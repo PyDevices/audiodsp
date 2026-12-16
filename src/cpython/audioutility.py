@@ -69,10 +69,10 @@ float (numpy, ulab) can feed a node every block without a temporary.
 import _audiodsp
 from audiocore import (
     GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA,
-    _AudioSample, _borrow, _sample_method, get_buffer as _get_buffer,
+    _AudioSample, _borrow, _get_bytes, _reset_channels,
     get_structure as _get_structure, raise_deinited_error,
 )
-from audiomixer import Mixer as _Mixer
+from audiomixer import Mixer as _Mixer, _LEVEL_RAMP_MAX
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__
@@ -80,15 +80,13 @@ __revision__ = _audiodsp.__revision__
 
 def get_buffer(sample, single_channel_output=False, audio_channel=0, /):
     """Read a block as an owned byte view, or return None with GET_BUFFER_ERROR."""
-    status, data = _sample_method(sample, "_get_buffer")(single_channel_output, audio_channel)
-    if status == GET_BUFFER_ERROR:
-        return GET_BUFFER_ERROR, None
-    return int(status), memoryview(bytes(data))
+    status, data = _get_bytes(sample, single_channel_output, audio_channel)
+    return status, None if status == GET_BUFFER_ERROR else data
 
 
 def reset_buffer(sample, single_channel_output=False, audio_channel=0, /):
     """Reset the sample with the same channel selection as `get_buffer`."""
-    _sample_method(sample, "_reset_buffer")(single_channel_output, audio_channel)
+    _reset_channels(sample, single_channel_output, audio_channel)
 
 
 def get_structure(sample, /):
@@ -248,7 +246,7 @@ class Splitter:
         # worth and says how much; this holds the rest, and the source is not
         # asked again until it is gone. audiodsp#87.
         if not self._pending:
-            result, data = _get_buffer(self._source, False, 0)
+            result, data = _get_bytes(self._source)
             if result == GET_BUFFER_ERROR:
                 return
             self._pending = bytes(data)
@@ -331,7 +329,7 @@ class MidSide(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = _get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     break
@@ -586,7 +584,7 @@ class Multiply(_AudioSample):
         self._ramp[:] = bytes(len(self._ramp))
 
     def _pull(self, sample):
-        result, data = _get_buffer(sample, False, 0)
+        result, data = _get_bytes(sample)
         data = bytes(data)
         width = 2 * self.channel_count
         if result == GET_BUFFER_ERROR or len(data) < width:
@@ -715,7 +713,7 @@ class SubOctave(_AudioSample):
             if not self._pending:
                 if self._source is None:
                     break
-                result, data = _get_buffer(self._source, False, 0)
+                result, data = _get_bytes(self._source)
                 data = bytes(data)
                 if result == GET_BUFFER_ERROR or len(data) < width:
                     break
@@ -735,6 +733,20 @@ class SubOctave(_AudioSample):
 
 class Mixer(_Mixer):
     """Mix voices with a frame count for level and pan changes."""
+
+    @property
+    def level_ramp(self):
+        """Frames for a level or pan change. Zero waits for a zero crossing."""
+        self._check()
+        return self._level_ramp
+
+    @level_ramp.setter
+    def level_ramp(self, frames):
+        self._check()
+        frames = int(frames)
+        if not 0 <= frames <= _LEVEL_RAMP_MAX:
+            raise ValueError("level_ramp must be %d-%d" % (0, _LEVEL_RAMP_MAX))
+        self._level_ramp = frames
 
 
 __all__ = (

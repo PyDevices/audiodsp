@@ -7,8 +7,8 @@
 one source at that source's own rate, with its own level and panning, and the
 mixer adds the voices up into one stream of the format you gave it. Hand the
 mixer to an output, then `Mixer.play` sources into its voices. It follows
-CircuitPython's `audiomixer`, so code written for a board runs unchanged,
-and adds `Mixer.level_ramp`.
+CircuitPython's `audiomixer`, so code written for a board runs unchanged.
+Use `audioutility.Mixer` to ramp level and pan changes.
 
 Nothing in the module makes a voice on its own: you reach one through
 `Mixer.voice`.
@@ -40,9 +40,7 @@ class _MixerVoice:
     """How loud the voice is: 0.0 is silent, 1.0 is as recorded. A number, or
     a `synthio.LFO` or `synthio.Math` that moves it. A new voice starts at 1.0.
 
-    With `Mixer.level_ramp` at 0 a change lands at the voice's next zero
-    crossing, so it cannot step a waveform mid-cycle. With a ramp set it walks
-    to the new level over that many frames."""
+    A change lands at the next zero crossing."""
     panning: float | object
     """Where the voice sits between the channels of a stereo mixer: -1.0 is
     all left, 1.0 is all right, 0.0 is the centre and the default. A number,
@@ -107,17 +105,6 @@ class Mixer:
     def voice(self) -> tuple[_MixerVoice, ...]:
         """The voices, as a tuple of ``voice_count`` objects, so
         ``mixer.voice[0].level = 0.5`` sets the first one's level."""
-    level_ramp: int
-    """Frames a voice's level or pan move takes, 0 to 16777216 (2 ** 24). At
-    0, the default, a move behaves as it does in CircuitPython. Above 0, a
-    move walks from the old value to the new one in a straight line over that
-    many frames, so turning a level in one call does not click. Set it to the
-    number of frames in 20 ms (960 at 48 kHz) for the usual crossfade.
-
-    A voice's first level lands at once; the walk starts with the next move.
-    A move made during a walk starts a new walk from where the level stands.
-    A level driven by a `synthio.LFO` starts a walk each time it is read, so
-    it follows the LFO a walk behind."""
     sample_rate: int
     """The mixer's rate in Hz. Writable, to 1 or more."""
     @property
