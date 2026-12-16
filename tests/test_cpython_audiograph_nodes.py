@@ -4648,6 +4648,19 @@ class RotaryTest(unittest.TestCase):
             self.assertLessEqual(worst(got_l, want_l), 1, frames)
             self.assertLessEqual(worst(got_r, want_r), 1, frames)
 
+    def test_rotary_coefficients_follow_drive_changes(self):
+        frames = 128
+        # 0.01 rounds down on the float32 wire and still selects clean drive.
+        drives = [2.0] * 20 + [8.0] * 20 + [0.01] * 20 + [3.0] * 20
+        settings = [(ag.ROTARY_FAST, drive, 7.0) for drive in drives]
+        got, want = self.compare(settings, frames)
+        for side, reference in zip(got, want):
+            self.assertLess(self.rms(side, reference), 1.0)
+
+        clean = [(speed, 0.0 if drive == 0.01 else drive, volume)
+                 for speed, drive, volume in settings]
+        self.assertEqual(got, self.compare(clean, frames)[0])
+
     def test_knob_guards(self):
         frames = 64
         nan = float("nan")

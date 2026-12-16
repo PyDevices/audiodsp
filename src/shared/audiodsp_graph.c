@@ -313,6 +313,11 @@ typedef struct {
     double drum_speed;
     double horn_phase;
     double drum_phase;
+    // Glide depends only on the length of a render at this sample rate.
+    uint32_t glide_frames;
+    double alpha_horn, alpha_drum;
+    // The amplifier's coefficient depends only on the drive setting.
+    float drive, gain, norm;
     // The crossover: synthio.Biquad's low-pass at 800 Hz, as LPG runs it.
     graph_lpg_t xover;
     // The horn's and the drum's bands, in counts, for the swept delays.
@@ -761,6 +766,8 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             d->drum_speed = 0.7;
             d->horn_phase = 0.0;
             d->drum_phase = 0.0;
+            d->glide_frames = 0u;
+            d->drive = -1.0f;
             d->xover.cutoff = 0.0;
             node->param[AUDIODSP_GRAPH_ROTARY_SPEED] = (float)AUDIODSP_GRAPH_ROTARY_SLOW;
             node->param[AUDIODSP_GRAPH_ROTARY_DRIVE] = 2.0f;
@@ -3970,11 +3977,14 @@ static inline float rotary_read(const float *ring, uint32_t idx, float delay,
 // usual case) one turn is added or taken off; beyond that, which a low sample
 // rate reaches, the whole turns are dropped.
 static inline float rotary_cos(float turns) {
+    if (turns >= 0.0f && turns < 1.0f) {
+        return lfo_sine(turns);
+    }
     if (turns >= 1.0f && turns < 2.0f) {
         turns -= 1.0f;
     } else if (turns < 0.0f && turns >= -1.0f) {
         turns += 1.0f;
-    } else if (!(turns >= 0.0f && turns < 1.0f)) {
+    } else {
         if (!(turns > -1.0e9f && turns < 1.0e9f)) {
             return lfo_sine(0.0f);
         }
@@ -4016,23 +4026,27 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
     const int32_t mode = ((round_even(pick) % 3) + 3) % 3;
     static const double horn_targets[3] = {0.0, 0.8, 6.8};
     static const double drum_targets[3] = {0.0, 0.7, 5.9};
-    const double block_dt = (double)frames / sr;
-    const double alpha_horn = 1.0 - graph_exp2d(-block_dt / 0.35 * LPG_LOG2E);
-    const double alpha_drum = 1.0 - graph_exp2d(-block_dt / 1.35 * LPG_LOG2E);
-    d->horn_speed += (horn_targets[mode] - d->horn_speed) * alpha_horn;
-    d->drum_speed += (drum_targets[mode] - d->drum_speed) * alpha_drum;
+    if (d->glide_frames != frames) {
+        const double block_dt = (double)frames / sr;
+        d->alpha_horn = 1.0 - graph_exp2d(-block_dt / 0.35 * LPG_LOG2E);
+        d->alpha_drum = 1.0 - graph_exp2d(-block_dt / 1.35 * LPG_LOG2E);
+        d->glide_frames = frames;
+    }
+    d->horn_speed += (horn_targets[mode] - d->horn_speed) * d->alpha_horn;
+    d->drum_speed += (drum_targets[mode] - d->drum_speed) * d->alpha_drum;
 
     // 2. The drive, held to 0..10 (a NaN to 0).
-    double drive = (double)n->param[AUDIODSP_GRAPH_ROTARY_DRIVE];
-    drive = !(drive >= 0.0) ? 0.0 : (drive > 10.0 ? 10.0 : drive);
-    const bool clean = drive <= 0.01;
-    float gain_f = 1.0f;
-    float norm_f = 1.0f;
-    if (!clean) {
-        const double gain = 1.0 + (drive / 10.0) * 4.0;
-        gain_f = (float)gain;
-        norm_f = (float)(1.0 / rotary_tanhd(gain * 0.5) * 0.5);
+    float drive = n->param[AUDIODSP_GRAPH_ROTARY_DRIVE];
+    drive = !(drive >= 0.0f) ? 0.0f : (drive > 10.0f ? 10.0f : drive);
+    const bool clean = (double)drive <= 0.01;
+    if (drive != d->drive) {
+        const double gain = 1.0 + ((double)drive / 10.0) * 4.0;
+        d->gain = (float)gain;
+        d->norm = clean ? 1.0f : (float)(1.0 / rotary_tanhd(gain * 0.5) * 0.5);
+        d->drive = drive;
     }
+    const float gain_f = d->gain;
+    const float norm_f = d->norm;
     double volume = (double)n->param[AUDIODSP_GRAPH_ROTARY_VOLUME];
     volume = !(volume >= 0.0) ? 0.0 : (volume > 10.0 ? 10.0 : volume);
     const float vol = (float)((volume / 10.0) * 2.0);
