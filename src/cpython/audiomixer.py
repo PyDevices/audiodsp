@@ -5,7 +5,7 @@
 """CircuitPython-compatible PCM mixer."""
 
 from audiocore import (
-    GET_BUFFER_MORE_DATA, _AudioSample, _borrow, reset_buffer,
+    GET_BUFFER_MORE_DATA, _AudioSample, _borrow, _reset_channels,
 )
 import _audiodsp
 
@@ -148,7 +148,7 @@ class MixerVoice:
 
     def play(self, sample, *, loop=False):
         self._mixer._check_sample(sample)
-        reset_buffer(sample)
+        _reset_channels(sample)
         self._sample, self._loop = sample, bool(loop)
         result, self._remaining = _source_chunk(sample)
         self._source_more = result == GET_BUFFER_MORE_DATA
@@ -193,7 +193,7 @@ class MixerVoice:
         """Rewind to the start of whatever is playing, keeping it playing."""
         if self._sample is None:
             return
-        reset_buffer(self._sample)
+        _reset_channels(self._sample)
         result, self._remaining = _source_chunk(self._sample)
         self._source_more = result == GET_BUFFER_MORE_DATA
 
@@ -213,22 +213,10 @@ class Mixer(_AudioSample):
         self._level_ramp = 0
         self._deinited = False
 
-    @property
-    def level_ramp(self):
-        """How many frames a voice's level or pan move takes, in a straight
-        line. 0, the default, waits for a zero crossing, as CircuitPython's
-        Mixer does. Not in CircuitPython; see
-        docs/dev/upstream-record.md, "A level ramp on Mixer voices"."""
-        self._check()
-        return self._level_ramp
-
-    @level_ramp.setter
-    def level_ramp(self, frames):
-        self._check()
-        frames = int(frames)
-        if not 0 <= frames <= _LEVEL_RAMP_MAX:
-            raise ValueError("level_ramp must be %d-%d" % (0, _LEVEL_RAMP_MAX))
-        self._level_ramp = frames
+    def __setattr__(self, name, value):
+        if name == "level_ramp" and not hasattr(type(self), name):
+            raise AttributeError(name)
+        super().__setattr__(name, value)
 
     @property
     def playing(self): return any(voice.playing for voice in self.voice)
@@ -316,7 +304,7 @@ class Mixer(_AudioSample):
                 if not voice._remaining:
                     if not voice._source_more:
                         if voice._loop:
-                            reset_buffer(voice._sample, single_channel_output, audio_channel)
+                            _reset_channels(voice._sample, single_channel_output, audio_channel)
                         else:
                             voice.stop()
                             break

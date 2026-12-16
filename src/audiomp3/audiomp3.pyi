@@ -60,7 +60,7 @@ class MP3Decoder:
     def samples_decoded(self) -> int:
         """How many samples have been decoded so far, counting every
         channel's: twice the frame count for a stereo file."""
-    def open(self, filepath: str) -> None:
+    def open(self, filepath: str, /) -> None:
         """Open an MP3 file by path and decode that instead.
 
         Args:

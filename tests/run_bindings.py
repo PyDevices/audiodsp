@@ -60,36 +60,14 @@ KNOWN = {
 
 
 # Keep the local .exp files at CircuitPython 11.0.0-beta.0 (77d5ccfb).
-# Each class adds one sorted member. Each call gives the exact result below.
-# Remove a row when it agrees with the reference, even if other rows differ.
+# The unix build keeps 64 voices and the existing MIDI tempo parser.
 KNOWN_BINDINGS = {
-    "classes": {
-        "audiodelays.Flanger": "mix_ramp",
-        "audiomixer.Mixer": "level_ramp",
-        "synthio.Synthesizer": "refused",
-    },
     "arguments": {
-        "Mixer.level_ramp": "0 None 8",
-        "Flanger.mix_ramp": "0 None 8",
-        "Synthesizer.refused": "0 AttributeError 0",
         "Synthesizer.max_polyphony": "64",
         "press15": "15 True",
         "press64": "64 True",
         "press65": "64 False",
-        "refused_after_65": "1",
-        "get_buffer.b": "0 4 255 True (1, 1, 4, 1)",
-        "get_buffer.h": "0 8 255 True (1, 1, 8, 1)",
-        "get_buffer.H": "0 8 255 True (1, 0, 8, 1)",
-        "get_buffer.channel": "8 8",
-        "reset_buffer.channel": "None None",
-        "get_structure.channel": "(1, 0, 8, 2)",
-        "from_file.path": "11025",
         "MidiTrack.ticks_per_beat": "TypeError",
-        # The three constructors store 0, -1 and 1 as unsigned rates.
-        "RawSample.sample_rate": "0 4294967295 1",
-        "MidiTrack.sample_rate": "0 4294967295 1",
-        "from_file.sample_rate": "0 4294967295 1",
-        "MP3Decoder.open.filepath": "None",
     },
 }
 
@@ -121,7 +99,7 @@ def surface_output(name: str, reference: list[str], differences: dict[str, str])
         label, _, value = line.partition(" ")
         if label in changes:
             change = changes.pop(label)
-            if name == "classes" or name in KNOWN_HARDWARE:
+            if name in KNOWN_HARDWARE:
                 members = value.split()
                 for member in change.split():
                     if member in members:
@@ -136,7 +114,7 @@ def surface_output(name: str, reference: list[str], differences: dict[str, str])
 
 
 def prepare(upstream: Path, dest: Path, cases: list[Path]) -> list[Path]:
-    """Adapt copies of the helpers and five readers of signed 16-bit samples."""
+    """Adapt copies of the helpers and remove an unused ulab import."""
     # issue9705 opens its MP3 relative to the test script.
     (dest.parent / "circuitpython-manual").symlink_to(upstream / "circuitpython-manual")
     dest.mkdir()
@@ -160,17 +138,8 @@ def prepare(upstream: Path, dest: Path, cases: list[Path]) -> list[Path]:
         if case.stem.startswith("audiotap_"):
             continue
         code = case.read_text()
-        if case.stem in ("audiomixer_voice_start_level", "issue9705", "miditrack",
-                         "synthesizer", "synthesizer_note"):
-            # get_buffer returns bytes here. These tests index individual
-            # samples. synthesizer.py also has an unused ulab import.
+        if case.stem == "synthesizer":
             code = code.replace("import ulab.numpy as np", "")
-            code = code.replace("audiocore.get_buffer(", "get_buffer(")
-            code = """import array, audiocore
-def signed_buffer(node):
-    status, buf = audiocore.get_buffer(node)
-    return status, array.array("h", bytes(buf))
-""" + code.replace("get_buffer(", "signed_buffer(")
         target = dest / case.name
         target.write_text(code)
         shutil.copyfile(str(case) + ".exp", str(target) + ".exp")
@@ -204,9 +173,7 @@ def check_results(cases: list[Path], results: Path, sound: dict[str, str],
             if name in bindings:
                 want = surface_output(name, want, bindings[name])
                 if got == want:
-                    changes = bindings[name]
-                    labels = [f"{cls}.{attr}" for cls, attr in changes.items()] if name == "classes" else changes
-                    print(f"{name} known differences: {', '.join(labels)}")
+                    print(f"{name} known differences: {', '.join(bindings[name])}")
                     continue
             diff = difflib.unified_diff(want, got, "expected", "got", n=1, lineterm="")
             print("\n".join(list(diff)[:24]))

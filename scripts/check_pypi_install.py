@@ -39,13 +39,15 @@ ROOT = Path(__file__).resolve().parent.parent
 #: `RawSample` reports GET_BUFFER_DONE rather than more-data.
 BARE = """
 from array import array
-import audiocore, synthio
+import audiocore, audioutility, synthio
 s = synthio.Synthesizer(sample_rate=8000)
 s.press(69)
 r, b = audiocore.get_buffer(s)
-assert r == 1 and b.format == 'B' and len(b) == 512, (r, b.format, len(b))
+assert r == 1 and b.format == 'h' and len(b) == 256 and b.nbytes == 512, (r, b.format, len(b))
+_, block = audioutility.get_buffer(s)
+assert block.format == 'B' and len(block) == 512
 assert audiocore.get_buffer(audiocore.RawSample(array('h', [1, 2])))[0] == 0
-print('bare install OK:', len(b), 'bytes of synth output')
+print('bare install OK:', len(b), 'samples of synth output')
 """
 
 #: The `[render]` install's smoke. `audiorender` is numpy-throughout, so

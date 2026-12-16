@@ -392,12 +392,17 @@ static const mp_rom_map_elem_t synthio_synthesizer_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_envelope), MP_ROM_PTR(&synthio_synthesizer_envelope_obj) },
     { MP_ROM_QSTR(MP_QSTR_max_polyphony), MP_ROM_INT(CIRCUITPY_SYNTHIO_MAX_CHANNELS) },
     { MP_ROM_QSTR(MP_QSTR_pressed), MP_ROM_PTR(&synthio_synthesizer_pressed_obj) },
-    { MP_ROM_QSTR(MP_QSTR_refused), MP_ROM_PTR(&synthio_synthesizer_refused_obj) },
     { MP_ROM_QSTR(MP_QSTR_note_info), MP_ROM_PTR(&synthio_synthesizer_note_info_obj) },
     { MP_ROM_QSTR(MP_QSTR_blocks), MP_ROM_PTR(&synthio_synthesizer_blocks_obj) },
     AUDIOSAMPLE_FIELDS,
+    // Only the extended type includes the last entry.
+    { MP_ROM_QSTR(MP_QSTR_refused), MP_ROM_PTR(&synthio_synthesizer_refused_obj) },
 };
-static MP_DEFINE_CONST_DICT(synthio_synthesizer_locals_dict, synthio_synthesizer_locals_dict_table);
+#ifndef AUDIODSP_CIRCUITPYTHON
+static MP_DEFINE_CONST_DICT_WITH_SIZE(synthio_synthesizer_locals_dict, synthio_synthesizer_locals_dict_table,
+    MP_ARRAY_SIZE(synthio_synthesizer_locals_dict_table) - 1);
+#endif
+static MP_DEFINE_CONST_DICT(synthio_synthesizer_extended_dict, synthio_synthesizer_locals_dict_table);
 
 static const audiosample_p_t synthio_synthesizer_proto = {
     MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
@@ -425,6 +430,6 @@ MP_DEFINE_CONST_OBJ_TYPE(
 #ifndef AUDIODSP_CIRCUITPYTHON
     attr, cp_compat_attr,
 #endif
-    locals_dict, &synthio_synthesizer_locals_dict,
+    locals_dict, &synthio_synthesizer_extended_dict,
     protocol, &synthio_synthesizer_proto
     );

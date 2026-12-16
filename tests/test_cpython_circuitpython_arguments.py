@@ -10,10 +10,13 @@ below that raise there raise here, and the ones that work there work here.
     python -m unittest tests.test_cpython_circuitpython_arguments
 """
 
+from array import array
 import io
+from pathlib import Path
 import unittest
 
 import audiocore
+import audiodelays
 import audiomixer
 import audiomp3
 import synthio
@@ -58,6 +61,52 @@ class SynthesizerArgumentTests(unittest.TestCase):
 
 
 class FileAndMixerArgumentTests(unittest.TestCase):
+    def test_stock_classes_reject_extension_settings(self):
+        for node, name in ((audiomixer.Mixer(), "level_ramp"),
+                           (audiodelays.Flanger(), "mix_ramp"),
+                           (synthio.Synthesizer(), "refused")):
+            with self.subTest(name=name):
+                self.assertNotIn(name, dir(type(node)))
+                with self.assertRaises(AttributeError):
+                    setattr(node, name, 8)
+                self.assertFalse(hasattr(node, name))
+
+    def test_sample_views_and_channel_arity(self):
+        for code, high in (("b", -1), ("B", 255), ("h", -1), ("H", 65535)):
+            sample = audiocore.RawSample(array(code, [high, 0, 1, 2]))
+            status, view = audiocore.get_buffer(sample)
+            self.assertEqual((status, view.format, len(view), view[0]), (0, code, 4, high))
+            for call in (audiocore.get_buffer, audiocore.reset_buffer, audiocore.get_structure):
+                with self.assertRaises(TypeError):
+                    call(sample, True)
+
+    def test_rates_are_checked_before_reading(self):
+        for rate in (0, -1):
+            with self.assertRaises(ValueError):
+                audiocore.RawSample(array("h", [1]), sample_rate=rate)
+            with self.assertRaises(ValueError):
+                synthio.MidiTrack(b"", 192, sample_rate=rate)
+            stream = io.BytesIO(b"invalid")
+            with self.assertRaises(ValueError):
+                synthio.from_file(stream, sample_rate=rate)
+            self.assertEqual(stream.tell(), 0)
+
+    def test_file_arguments(self):
+        path = str(Path(__file__).parent / "parity" / "fixtures" / "rewind.mp3")
+        for decoder in (audiocore.WaveFile, audiomp3.MP3Decoder):
+            with self.assertRaises(OSError):
+                decoder(path.encode())
+        with self.assertRaises(OSError):
+            synthio.from_file(path)
+        with self.assertRaises(TypeError):
+            synthio.from_file(io.StringIO("MThd"))
+        with audiomp3.MP3Decoder(path) as decoder:
+            original = decoder.file
+            decoder.open(path)
+            self.assertIsNot(decoder.file, original)
+            with self.assertRaises(TypeError):
+                decoder.open(filepath=path)
+
     def test_a_mixer_voice_stop_accepts_and_ignores_an_argument(self):
         mixer = audiomixer.Mixer(voice_count=1, sample_rate=8000)
         mixer.voice[0].stop()

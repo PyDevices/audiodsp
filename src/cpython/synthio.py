@@ -310,6 +310,11 @@ class Note:
 class Synthesizer(_AudioSample):
     max_polyphony = 64
 
+    def __setattr__(self, name, value):
+        if name == "refused":
+            raise AttributeError(name)
+        super().__setattr__(name, value)
+
     def __init__(self, *, sample_rate=11025, channel_count=1, waveform=None, envelope=None):
         if channel_count not in (1, 2): raise ValueError("channel_count must be 1 or 2")
         if sample_rate < 1: raise ValueError("sample_rate must be at least 1")
@@ -323,7 +328,7 @@ class Synthesizer(_AudioSample):
         # instrument that wants to steal decides that for itself once it can
         # see the number. Monotonic, and `release_all()` does not reset it.
         # audiodsp#127.
-        self.refused = 0
+        self._refused = 0
         self._notes = []
         # The loudness each voice slot last actually rendered at. CircuitPython
         # keys this to the channel (`synth->active_loudness[chan]`), not to the
@@ -469,7 +474,7 @@ class Synthesizer(_AudioSample):
                     # the note will never sound. Counted rather than silent
                     # (audiodsp#127) -- the C side does the same, in
                     # `synthio_span_change_note`'s falling-through return.
-                    self.refused += 1
+                    self._refused += 1
                     continue
                 self._notes.remove(victim)
             self._start_note(note)
@@ -811,22 +816,25 @@ class MidiTrack(Synthesizer):
 
 
 def from_file(file, *, sample_rate=11025, waveform=None, envelope=None):
-    stream = open(file, "rb") if isinstance(file, (str, bytes)) else file
-    close = stream is not file
-    try:
-        stream.seek(0)
-        header = stream.read(14)
-        if len(header) != 14 or header[:12] != b"MThd\0\0\0\x06\0\0\0\x01": raise ValueError("invalid file")
-        if header[12] & 0x80:
-            division = -int.from_bytes(header[12:13], "big", signed=True) * header[13]
-        else:
-            division = int.from_bytes(header[12:14], "big") * 2
-        chunk = stream.read(8)
-        if chunk[:4] != b"MTrk": raise ValueError("invalid file")
-        data = stream.read(int.from_bytes(chunk[4:], "big"))
-        return MidiTrack(data, division, sample_rate=sample_rate, waveform=waveform, envelope=envelope)
-    finally:
-        if close: stream.close()
+    if sample_rate < 1:
+        raise ValueError("sample_rate must be at least 1")
+    if not hasattr(file, "seek") or not hasattr(file, "read"):
+        raise OSError("stream operation not supported")
+    if getattr(file, "encoding", None) is not None:
+        raise TypeError("file must be a file opened in byte mode")
+    file.seek(0)
+    header = file.read(14)
+    if isinstance(header, str):
+        raise TypeError("file must be a file opened in byte mode")
+    if len(header) != 14 or header[:12] != b"MThd\0\0\0\x06\0\0\0\x01": raise ValueError("invalid file")
+    if header[12] & 0x80:
+        division = -int.from_bytes(header[12:13], "big", signed=True) * header[13]
+    else:
+        division = int.from_bytes(header[12:14], "big") * 2
+    chunk = file.read(8)
+    if chunk[:4] != b"MTrk": raise ValueError("invalid file")
+    data = file.read(int.from_bytes(chunk[4:], "big"))
+    return MidiTrack(data, division, sample_rate=sample_rate, waveform=waveform, envelope=envelope)
 
 
 def midi_to_hz(midi_note, /):

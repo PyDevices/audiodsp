@@ -47,10 +47,12 @@ class MP3Decoder(_AudioSample):
         self._stream = None
         self._close_stream = False
         self._deinited = False
-        owned = isinstance(file, (str, bytes))
+        owned = isinstance(file, str)
         self._set_file(open(file, "rb") if owned else file, owned=owned)
 
     def _set_file(self, stream, owned=False):
+        if isinstance(stream, bytes):
+            raise OSError("stream operation not supported")
         if getattr(stream, "encoding", None) is not None:
             raise TypeError("file must be a file opened in byte mode")
         decoder = _audiodsp.MP3Stream(stream, self._input_bytes)
@@ -79,9 +81,11 @@ class MP3Decoder(_AudioSample):
         self._check()
         self._set_file(stream)
 
-    def open(self, filepath):
+    def open(self, filepath, /):
         """Play the file at ``filepath`` instead."""
         self._check()
+        if not isinstance(filepath, str):
+            raise TypeError("filepath must be a string")
         self._set_file(open(filepath, "rb"), owned=True)
 
     @property

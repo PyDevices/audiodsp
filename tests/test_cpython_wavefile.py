@@ -30,7 +30,7 @@ def blocks(sample):
     sizes = []
     while True:
         result, block = audiocore.get_buffer(sample)
-        sizes.append(len(block))
+        sizes.append(block.nbytes)
         if result != 1:
             return result, sizes
 
@@ -78,7 +78,7 @@ class WaveFileReads(unittest.TestCase):
         stream.seek(0, 2)
         sample = audiocore.WaveFile(stream)
         audiocore.reset_buffer(sample)
-        self.assertEqual(len(audiocore.get_buffer(sample)[1]), 256)
+        self.assertEqual(audiocore.get_buffer(sample)[1].nbytes, 256)
 
 
 if __name__ == "__main__":

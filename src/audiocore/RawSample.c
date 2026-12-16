@@ -116,7 +116,7 @@ static mp_obj_t audioio_rawsample_make_new(const mp_obj_type_t *type, size_t n_a
         bytes_per_sample,
         signed_samples,
         args[ARG_channel_count].u_int,
-        args[ARG_sample_rate].u_int,
+        mp_arg_validate_int_min(args[ARG_sample_rate].u_int, 1, MP_QSTR_sample_rate),
         args[ARG_single_buffer].u_bool);
 
     return MP_OBJ_FROM_PTR(self);

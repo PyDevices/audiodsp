@@ -49,12 +49,12 @@ class AudiodspApiTests(unittest.TestCase):
         self.assertEqual(bytes(audiocore.get_buffer(sample)[1]), bytes(range(4)))
         self.assertEqual(bytes(audiocore.get_buffer(sample)[1]), bytes(range(4, 8)))
 
-    def test_rawsample_returns_owned_byte_view(self):
+    def test_rawsample_returns_owned_sample_view(self):
         exporter = array("h", (1, -2, 3, -4))
         sample = audiocore.RawSample(exporter, sample_rate=8000)
         result, view = audiocore.get_buffer(sample)
         self.assertEqual(result, 0)
-        self.assertEqual(view.format, "B")
+        self.assertEqual(view.format, "h")
         before = bytes(view)
         exporter[0] = 99
         self.assertEqual(bytes(view), before)
@@ -74,7 +74,7 @@ class AudiodspApiTests(unittest.TestCase):
         for exporter in exporters:
             with self.subTest(exporter=type(exporter).__name__):
                 sample = audiocore.RawSample(exporter)
-                self.assertEqual(audiocore.get_buffer(sample)[1].format, "B")
+                self.assertEqual(audiocore.get_buffer(sample)[1].format, memoryview(exporter).format)
                 sample.deinit()
 
     def test_deinit_guard_and_context_manager(self):
@@ -176,8 +176,8 @@ class AudiodspApiTests(unittest.TestCase):
         mixer.play(synth)
         result, view = audiocore.get_buffer(effect)
         self.assertEqual(result, 1)
-        self.assertEqual(view.format, "B")
-        self.assertEqual(len(view), 512)
+        self.assertEqual(view.format, "h")
+        self.assertEqual((len(view), view.nbytes), (256, 512))
 
     def test_filter_arguments(self):
         probe = Path(__file__).parent / "bindings" / "filter_contracts.py"
@@ -199,7 +199,7 @@ class AudiodspApiTests(unittest.TestCase):
     def test_speedchanger_retains_source(self):
         source = audiocore.RawSample(array("h", range(32)))
         speed = audiospeed.SpeedChanger(source, 2)
-        self.assertEqual(audiocore.get_buffer(speed)[1].format, "B")
+        self.assertEqual(audiocore.get_buffer(speed)[1].format, "h")
 
 
 if __name__ == "__main__":

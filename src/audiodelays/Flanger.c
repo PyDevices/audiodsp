@@ -590,12 +590,19 @@ static const mp_rom_map_elem_t audiodelays_flanger_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_depth), MP_ROM_PTR(&audiodelays_flanger_depth_obj) },
     { MP_ROM_QSTR(MP_QSTR_feedback), MP_ROM_PTR(&audiodelays_flanger_feedback_obj) },
     { MP_ROM_QSTR(MP_QSTR_mix), MP_ROM_PTR(&audiodelays_flanger_mix_obj) },
-    { MP_ROM_QSTR(MP_QSTR_mix_ramp), MP_ROM_PTR(&audiodelays_flanger_mix_ramp_obj) },
     { MP_ROM_QSTR(MP_QSTR_invert), MP_ROM_PTR(&audiodelays_flanger_invert_obj) },
     { MP_ROM_QSTR(MP_QSTR_lfo_value), MP_ROM_PTR(&audiodelays_flanger_lfo_value_obj) },
     AUDIOSAMPLE_FIELDS,
+    // Only the extended type includes the last entry.
+    { MP_ROM_QSTR(MP_QSTR_mix_ramp), MP_ROM_PTR(&audiodelays_flanger_mix_ramp_obj) },
 };
-static MP_DEFINE_CONST_DICT(audiodelays_flanger_locals_dict, audiodelays_flanger_locals_dict_table);
+#if !AUDIODSP_CIRCUITPYTHON && !defined(AUDIODSP_WITHOUT_AUDIODELAYS)
+static MP_DEFINE_CONST_DICT_WITH_SIZE(audiodelays_flanger_locals_dict, audiodelays_flanger_locals_dict_table,
+    MP_ARRAY_SIZE(audiodelays_flanger_locals_dict_table) - 1);
+#endif
+#ifndef AUDIODSP_WITHOUT_AUDIOSPACE
+static MP_DEFINE_CONST_DICT(audiodelays_flanger_extended_dict, audiodelays_flanger_locals_dict_table);
+#endif
 
 #if !AUDIODSP_CIRCUITPYTHON
 // What is behind this node, for audiosample_find_type()'s walk.
@@ -637,7 +644,7 @@ MP_DEFINE_CONST_OBJ_TYPE(
 #if !AUDIODSP_CIRCUITPYTHON
     attr, cp_compat_attr,
 #endif
-    locals_dict, &audiodelays_flanger_locals_dict,
+    locals_dict, &audiodelays_flanger_extended_dict,
     protocol, &audiodelays_flanger_proto
     );
 #endif

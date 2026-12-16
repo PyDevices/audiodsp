@@ -190,8 +190,10 @@ class WaveFile(_AudioSample):
                 raise ValueError("buffer length must be 8-1024")
             if size % 8:
                 raise ValueError("Buffer must be a multiple of 8 bytes")
+        if isinstance(file, bytes):
+            raise OSError("stream operation not supported")
         self._file_owner = file
-        self._stream = open(file, "rb") if isinstance(file, (str, bytes)) else file
+        self._stream = open(file, "rb") if isinstance(file, str) else file
         self._close_stream = self._stream is not file
         # The header is read from the start of the file wherever the file
         # was left, as the native builds seek there first.
@@ -257,17 +259,29 @@ def _sample_method(sample, name):
     return method
 
 
-def reset_buffer(sample, single_channel_output=False, audio_channel=0, /):
+def reset_buffer(sample, /):
+    _reset_channels(sample)
+
+
+def _reset_channels(sample, single_channel_output=False, audio_channel=0, /):
     _sample_method(sample, "_reset_buffer")(single_channel_output, audio_channel)
 
 
-def get_buffer(sample, single_channel_output=False, audio_channel=0, /):
+def _get_bytes(sample, single_channel_output=False, audio_channel=0, /):
     result, data = _sample_method(sample, "_get_buffer")(single_channel_output, audio_channel)
-    # Deliberately own a byte-format copy: callers may retain it after the
-    # producer advances or is deinitialized. `src/audiocore/module.c` copies
-    # here too, and for the same reason ("the gc semantics of get_buffer are
-    # unclear"), so the two targets hand a script the same thing.
+    if result == GET_BUFFER_ERROR:
+        # Graph readers consume a byte view even on a failed pull.
+        return GET_BUFFER_ERROR, memoryview(b"")
+    # The caller can hold this block across the next pull or deinit.
     return int(result), memoryview(bytes(data))
+
+
+def get_buffer(sample, /):
+    result, data = _get_bytes(sample)
+    if result == GET_BUFFER_ERROR:
+        return result, None
+    code = "h" if sample.bits_per_sample == 16 else "b"
+    return result, data.cast(code if getattr(sample, "samples_signed", True) else code.upper())
 
 
 def _borrow(sample, single_channel_output=False, audio_channel=0):
@@ -281,21 +295,15 @@ def _borrow(sample, single_channel_output=False, audio_channel=0):
     builds both; this is the in-graph one and does not.
     """
     result, data = _sample_method(sample, "_get_buffer")(single_channel_output, audio_channel)
-    # Always a byte view, the same rule `src/audiocore/module.c` states for
-    # `get_buffer()`: len() is the length in BYTES, whatever the producer's
-    # own format was.
     return int(result), memoryview(data).cast("B")
 
 
-def get_structure(sample, single_channel_output=False, /):
-    """``(single_buffer, samples_signed, max_buffer_length, spacing)``, as the
-    native builds return it: spacing is the step between one channel's
-    samples, the channel count when one channel is read and 1 otherwise."""
+def get_structure(sample, /):
+    """Return the buffer mode, signedness, maximum byte length and sample spacing."""
     _sample_method(sample, "_get_buffer")
-    spacing = int(sample.channel_count) if single_channel_output else 1
     return (int(bool(getattr(sample, "single_buffer", False))),
             int(bool(getattr(sample, "samples_signed", True))),
-            int(getattr(sample, "max_buffer_length", 0)), spacing)
+            int(getattr(sample, "max_buffer_length", 0)), 1)
 
 
 __all__ = ("RawSample", "WaveFile", "get_buffer", "reset_buffer", "get_structure")

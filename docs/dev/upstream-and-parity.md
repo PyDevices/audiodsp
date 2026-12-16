@@ -361,8 +361,7 @@ reason, and a resync should not take them.
 
 ### By module
 
-- **audiocore**: `get_buffer()` returns a byte view, and the oracle is
-  patched to match
+- **audiocore**: use `audioutility.get_buffer()` for a byte view
   ([why](upstream-record.md#audiocoreget_buffer-returns-a-byte-view-a-circuitpython-patch)).
   A host reset keeps the frames a node has already taken
   ([why](upstream-record.md#a-host-reset-keeps-the-frames-a-node-has-already-taken-audiodsp181)).
@@ -371,7 +370,7 @@ reason, and a resync should not take them.
   ([why](upstream-record.md#the-voice-ceiling-is-64-where-circuitpython-builds-14-2026-09-03-recorded-2026-09-06)).
   For a serial cascade of Biquads, use `audiovoices.Note.filter`
   ([extension](upstream-record.md#extension-notefilter-accepts-a-serial-biquad-cascade-2026-09-01)).
-  `from_file` opens a path as well as a file. `lfo_tick()` is always built.
+  `from_file` takes a seekable binary stream. `lfo_tick()` is always built.
 - **audiomixer**: a reset keeps every voice playing where it was instead of
   stopping them
   ([why](upstream-record.md#resetting-a-mixer-silenced-it-permanently)).
@@ -380,7 +379,7 @@ reason, and a resync should not take them.
   Level and panning are always block inputs, and the ARM CMSIS intrinsics are
   the portable C
   ([why](upstream-record.md#audiomixer-synthio-block-input-made-unconditional-arm-cmsis-dropped)).
-  `Mixer.level_ramp` is new: set it and a level or pan move walks instead of
+  `audioutility.Mixer.level_ramp` is new: set it and a level or pan move walks instead of
   waiting for a zero crossing
   ([why](upstream-record.md#a-level-ramp-on-mixer-voices)).
 - **audiospeed**: the Q16 rate rounds and the phase carries across a source

@@ -8,7 +8,7 @@ from array import array
 from enum import Enum
 import math
 import struct
-from audiocore import GET_BUFFER_MORE_DATA, _AudioSample, get_buffer, reset_buffer
+from audiocore import GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes, _reset_channels
 import _audiodsp
 
 
@@ -66,8 +66,8 @@ class _Effect(_AudioSample):
         else:
             for name in ("sample_rate", "channel_count", "bits_per_sample", "samples_signed"):
                 if getattr(sample, name) != getattr(self, name): raise ValueError("The sample's %s does not match" % name)
-        self._sample, self._loop = sample, bool(loop); reset_buffer(sample)
-        result, data = get_buffer(sample)
+        self._sample, self._loop = sample, bool(loop); _reset_channels(sample)
+        result, data = _get_bytes(sample)
         self._remaining = bytes(data)
         self._source_more = result == GET_BUFFER_MORE_DATA
     def stop(self): self._sample = None
@@ -97,12 +97,12 @@ class _Effect(_AudioSample):
             if not self._remaining:
                 if not self._source_more:
                     if self._loop:
-                        reset_buffer(self._sample, single_channel_output, audio_channel)
+                        _reset_channels(self._sample, single_channel_output, audio_channel)
                     else:
                         self._sample = None
                         break
                 if self._sample is not None:
-                    result, data = get_buffer(
+                    result, data = _get_bytes(
                         self._sample, single_channel_output, audio_channel
                     )
                     self._remaining = bytes(data)

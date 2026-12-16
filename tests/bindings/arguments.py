@@ -74,6 +74,8 @@ for code, value in (("b", -1), ("B", 255), ("h", -1), ("H", 65535)):
     status, view = audiocore.get_buffer(raw)
     print("get_buffer.%s" % code, status, len(view), view[0],
           bytes(view) == bytes(data), audiocore.get_structure(raw))
+    data[0] = 0
+    assert view[0] == value
 
 
 def channel_buffer(*args):
@@ -173,6 +175,7 @@ if sys.implementation.name == "micropython":
     port = audioutility.Port(source)
     source.deinit()
     assert audioutility.get_buffer(port) == (audioutility.GET_BUFFER_ERROR, None)
+    assert audiocore.get_buffer(port) == (audioutility.GET_BUFFER_ERROR, None)
 
     # Retry the suffix in bytes. Hold the first read until the ring has
     # reused its output buffer, so a borrowed view would fail the comparison.

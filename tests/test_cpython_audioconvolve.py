@@ -251,6 +251,7 @@ class StateTest(unittest.TestCase):
         """C8. This node sits mid-graph and never reports itself finished."""
         node = convolver(impulse=UNIT_IMPULSE)
         result, data = audiocore.get_buffer(node)
+        data = bytes(data)
         self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
         self.assertEqual(len(data), PARTITION_FRAMES * CHANNELS * 2)
         self.assertEqual(bytes(data), bytes(len(data)))

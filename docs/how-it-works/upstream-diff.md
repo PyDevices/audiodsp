@@ -23,11 +23,14 @@ and [Keeping in step with CircuitPython](https://github.com/PyDevices/audiodsp/b
 
 ### Ramp a Mixer voice's level
 
-`audiomixer.Mixer.level_ramp` sets how many frames a level or pan change takes.
+`audioutility.Mixer.level_ramp` sets how many frames a level or pan change takes.
 The voice then walks to the new value in a straight line instead of stepping,
 so a crossfade moved in one call doesn't click.
 
 ```python
+import audioutility
+
+mixer = audioutility.Mixer(voice_count=2, sample_rate=48000)
 mixer.level_ramp = 960          # 20 ms at 48 kHz
 mixer.voice[0].level = 0.0      # walks down over the next 960 frames
 mixer.voice[1].level = 1.0      # walks up over the same frames
@@ -44,11 +47,14 @@ for ramps on all three runtimes.
 
 ### Ramp a Flanger's mix
 
-`audiodelays.Flanger.mix_ramp` does the same for `mix`. Without it, taking the
+`audiospace.Flanger.mix_ramp` does the same for `mix`. Without it, taking the
 mix from 0 to 1 in one call steps the output by the whole gap between the dry
 and wet signals.
 
 ```python
+import audiospace
+
+flanger = audiospace.Flanger(sample_rate=48000)
 flanger.mix_ramp = 960
 flanger.mix = 1.0               # walks up over the next 960 frames
 ```
@@ -75,13 +81,6 @@ For a chain in `audiofilters.Filter`, `audiodelays.Echo` or either filter
 on `audiofreeverb.Freeverb`, pass a tuple of Biquads. If you built the
 chain as a list, use `tuple(sections)` to keep the same Biquad objects.
 
-### Open a file by name
-
-`audiocore.WaveFile` and `synthio.from_file` take a path as well as an open
-file.
-
-**On CircuitPython:** open the file yourself and pass the file object.
-
 ### Play more notes at once
 
 `audiovoices.Synthesizer` has 64 slots. When you press a new note with
@@ -95,12 +94,28 @@ change the sound of a loud chord even when every note fits.
 
 ### Count bytes in `get_buffer`
 
-`audiocore.get_buffer()` returns a view of bytes, so `len()` of what it hands
-back is a length in bytes, the same unit the audio protocol counts in.
-CircuitPython returns a view typed by sample width, where `len()` counts
-samples: half the byte count for 16-bit audio.
+Use `audioutility.get_buffer(sample)` for a byte view. Pass `True` and a
+channel index to read one channel. Use the same arguments with
+`audioutility.reset_buffer` to rewind it.
 
-**On CircuitPython:** multiply by the sample width yourself.
+`audiocore.get_buffer(sample)` returns a view of signed or unsigned samples.
+For 256 signed 16-bit samples, `len(view)` is 256 and `len(bytes(view))` is
+512. Both helpers copy the block, so you can keep it across reads.
+
+## Opening audio files
+
+`audiocore.WaveFile` and `audiomp3.MP3Decoder` accept a string path or a
+binary stream on all three runtimes. To switch tracks, call
+`decoder.open(path)` with the path in the first position.
+
+For MIDI, give `synthio.from_file` a seekable binary stream.
+
+```python
+import synthio
+
+with open("song.mid", "rb") as stream:
+    track = synthio.from_file(stream)
+```
 
 ## Pulls that hang on CircuitPython return here
 
