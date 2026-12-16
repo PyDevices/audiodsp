@@ -82,6 +82,7 @@ from array import array
 import _audiodsp
 import audiotone
 import audiocore
+import audioutility
 import audiofilters
 import synthio
 
@@ -345,7 +346,7 @@ class SurfaceTest(unittest.TestCase):
         for node in (audiotone.Biquad(sample_rate=SAMPLE_RATE),
                      audiotone.AllPass(sample_rate=SAMPLE_RATE)):
             result, data = audiocore.get_buffer(node)
-            self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+            self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
             self.assertEqual(len(bytes(data)), audiotone.FRAMES * 4)
             self.assertEqual(bytes(data), bytes(len(bytes(data))))
 

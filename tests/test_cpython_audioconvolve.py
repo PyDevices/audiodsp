@@ -87,6 +87,7 @@ import unittest
 
 import audiospace
 import audiocore
+import audioutility
 
 SAMPLE_RATE = 8000
 CHANNELS = 2
@@ -252,7 +253,7 @@ class StateTest(unittest.TestCase):
         node = convolver(impulse=UNIT_IMPULSE)
         result, data = audiocore.get_buffer(node)
         data = bytes(data)
-        self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+        self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
         self.assertEqual(len(data), PARTITION_FRAMES * CHANNELS * 2)
         self.assertEqual(bytes(data), bytes(len(data)))
 

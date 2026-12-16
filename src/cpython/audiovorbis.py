@@ -14,7 +14,7 @@ on a board.
 
 import _audiodsp
 
-from audiocore import GET_BUFFER_DONE, GET_BUFFER_MORE_DATA, _AudioSample
+from audiocore import _GET_BUFFER_DONE as GET_BUFFER_DONE, _GET_BUFFER_MORE_DATA as GET_BUFFER_MORE_DATA, _AudioSample
 
 __version__ = _audiodsp.__version__
 __revision__ = _audiodsp.__revision__

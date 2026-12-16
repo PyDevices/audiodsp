@@ -64,7 +64,7 @@ class MP3Decoder(_AudioSample):
         self.sample_rate = rate
         self.channel_count = channels
         self.bits_per_sample = 16
-        self.samples_signed = True
+        self._samples_signed = True
         self._buffer_bytes = buffer_bytes
         if old_decoder is not None:
             old_decoder.close()

@@ -39,9 +39,13 @@ import sys as _sys
 import time as _time
 
 import _audiodsp
+from audiomixer import _MixerVoice
 from audiocore import (
-    DEINITED_MESSAGE as _DEINITED_MESSAGE, GET_BUFFER_DONE,
-    GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _borrow,
+    _max_buffer_length, _signed, _single_buffer, _DEINITED_MESSAGE,
+    _GET_BUFFER_DONE as GET_BUFFER_DONE,
+    _GET_BUFFER_ERROR as GET_BUFFER_ERROR,
+    _GET_BUFFER_MORE_DATA as GET_BUFFER_MORE_DATA,
+    _AudioSample, _borrow,
 )
 
 __version__ = _audiodsp.__version__
@@ -135,10 +139,10 @@ def _max_block(sample):
     Mixer have `buffer_size`, which is the same number on the native side;
     a Synthesizer renders 256 frames a pull.
     """
-    length = getattr(sample, "max_buffer_length", 0) or 0
+    length = _max_buffer_length(sample) or 0
     if length:
         return int(length)
-    length = getattr(sample, "buffer_size", 0) or 0
+    length = getattr(sample, "_buffer_size", 0) or getattr(sample, "buffer_size", 0) or 0
     if length:
         return int(length)
     if type(sample).__name__ == "Synthesizer":
@@ -169,8 +173,8 @@ def _find_unpumpable(sample):
             if isinstance(value, (tuple, list)):
                 stack.extend(item for item in value
                              if _has_protocol(item)
-                             or type(item).__name__ == "MixerVoice")
-            elif _has_protocol(value) or type(value).__name__ == "MixerVoice":
+                             or isinstance(item, _MixerVoice))
+            elif _has_protocol(value) or isinstance(value, _MixerVoice):
                 stack.append(value)
     return None
 
@@ -338,7 +342,7 @@ def _ramped(sample, data, up, down):
     (n-1)/n to 0, over the n frames of the block. Signed 16-bit only; any
     other stream goes out as it is, as it does there."""
     if int(getattr(sample, "bits_per_sample", 16)) != 16 or \
-            not getattr(sample, "samples_signed", True):
+            not _signed(sample, default=True):
         return data
     import array as _array
     channels = int(sample.channel_count)
@@ -712,8 +716,8 @@ def info(sample, /):
     _check(sample)
     return (int(sample.sample_rate), int(sample.channel_count),
             int(sample.bits_per_sample), _max_block(sample),
-            bool(sample.samples_signed),
-            bool(getattr(sample, "single_buffer", False)))
+            bool(_signed(sample)),
+            bool(_single_buffer(sample)))
 
 
 def now():
@@ -808,7 +812,6 @@ class Events:
         self._refused = 0
 
     def _validate(self, op, target, arg):
-        import audiomixer
         import synthio
 
         if op in (PRESS, RELEASE, RELEASE_ALL):
@@ -827,7 +830,7 @@ class Events:
                     "iterable of them is several events")
             return arg
         if op in (PLAY, STOP, LEVEL):
-            if not isinstance(target, audiomixer.MixerVoice):
+            if not isinstance(target, _MixerVoice):
                 raise TypeError("play/stop/level want a MixerVoice")
             if getattr(target, "_mixer", None) is None:
                 raise ValueError("the voice is not in a Mixer")

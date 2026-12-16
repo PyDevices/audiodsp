@@ -33,6 +33,7 @@ from array import array
 import numpy as np
 
 import audiocore
+import audioutility
 import audiotone
 
 RATE = 48000
@@ -75,7 +76,7 @@ class Once:
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         data, self._data = self._data, b""
-        return audiocore.GET_BUFFER_DONE, data
+        return audioutility.GET_BUFFER_DONE, data
 
     def _reset_buffer(self, single_channel_output=False, audio_channel=0):
         pass

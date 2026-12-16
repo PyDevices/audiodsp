@@ -5,7 +5,7 @@
 """CircuitPython-compatible PCM mixer."""
 
 from audiocore import (
-    GET_BUFFER_MORE_DATA, _AudioSample, _borrow, _reset_channels,
+    _GET_BUFFER_MORE_DATA, _AudioSample, _borrow, _reset_channels, _signed,
 )
 import _audiodsp
 
@@ -106,7 +106,7 @@ def _source_chunk(sample):
     """The block a voice will mix from -- BORROWED from the source, not copied.
 
     `voice->remaining_buffer` in `src/audiomixer/Mixer.c` is a pointer into
-    the source node's own buffer, taken at `play()`/`reset()` and read again
+    the source node's own buffer, taken at `play()` and read again
     at mix time (`uint32_t *src = voice->remaining_buffer`). A source pulled
     by anything else in between is therefore heard as it stands THEN, not as
     it stood when the voice fetched it -- which is how a class that settles a
@@ -123,7 +123,14 @@ def _source_chunk(sample):
 
 
 class MixerVoice:
-    def __init__(self, mixer):
+    __slots__ = ("level", "panning", "__dict__", "__weakref__",)
+
+    def __new__(cls):
+        raise TypeError("get a voice from Mixer.voice")
+
+    @classmethod
+    def _create(cls, mixer):
+        self = object.__new__(cls)
         self._mixer = mixer
         self._sample = None
         self._loop = False
@@ -142,6 +149,7 @@ class MixerVoice:
         # CircuitPython's does).
         self._ramp = [0, 0, 0, 0, 0, 0, 0]
         self._ramp_primed = False
+        return self
 
     @property
     def playing(self): return self._sample is not None
@@ -151,7 +159,7 @@ class MixerVoice:
         _reset_channels(sample)
         self._sample, self._loop = sample, bool(loop)
         result, self._remaining = _source_chunk(sample)
-        self._source_more = result == GET_BUFFER_MORE_DATA
+        self._source_more = result == _GET_BUFFER_MORE_DATA
         # A LOOPING SOURCE THAT CANNOT FILL ONE PACKED WORD NEVER ENDS. The
         # mix-down consumes whole 32-bit words (`_source_chunk` drops the
         # trailing bytes that do not form one), so a two-byte sample offers
@@ -189,13 +197,14 @@ class MixerVoice:
         # CircuitPython accepts and ignores the argument.
         self._sample = None
 
-    def reset(self):
-        """Rewind to the start of whatever is playing, keeping it playing."""
-        if self._sample is None:
-            return
-        _reset_channels(self._sample)
-        result, self._remaining = _source_chunk(self._sample)
-        self._source_more = result == GET_BUFFER_MORE_DATA
+    def end(self):
+        """Finish the current pass without starting another one."""
+        if self.playing:
+            self._loop = False
+
+
+_MixerVoice = MixerVoice
+del MixerVoice
 
 
 class Mixer(_AudioSample):
@@ -206,12 +215,16 @@ class Mixer(_AudioSample):
         if bits_per_sample not in (8, 16): raise ValueError("bits_per_sample must be 8 or 16")
         if sample_rate < 1: raise ValueError("sample_rate must be at least 1")
         self.sample_rate, self.channel_count = int(sample_rate), int(channel_count)
-        self.bits_per_sample, self.samples_signed = int(bits_per_sample), bool(samples_signed)
-        self.buffer_size = int(buffer_size)
-        self._render_size = self.buffer_size // 2 // 4 * 4
-        self.voice = tuple(MixerVoice(self) for _ in range(voice_count))
+        self.bits_per_sample, self._samples_signed = int(bits_per_sample), bool(samples_signed)
+        self._buffer_size = int(buffer_size)
+        self._render_size = self._buffer_size // 2 // 4 * 4
+        self._voice = tuple(_MixerVoice._create(self) for _ in range(voice_count))
         self._level_ramp = 0
         self._deinited = False
+
+    @property
+    def voice(self):
+        return self._voice
 
     def __setattr__(self, name, value):
         if name == "level_ramp" and not hasattr(type(self), name):
@@ -229,13 +242,15 @@ class Mixer(_AudioSample):
     def _check_sample(self, sample):
         self._check()
         from audiospeed import Resampler
+        if _signed(sample) != self._samples_signed:
+            raise ValueError("The sample's samples_signed does not match")
         if isinstance(sample, Resampler):
-            for name in ("channel_count", "bits_per_sample", "samples_signed"):
+            for name in ("channel_count", "bits_per_sample"):
                 if getattr(sample, name) != getattr(self, name):
                     raise ValueError("The sample's %s does not match" % name)
             sample._bind_sample_rate(self.sample_rate)
             return
-        for name in ("sample_rate", "channel_count", "bits_per_sample", "samples_signed"):
+        for name in ("sample_rate", "channel_count", "bits_per_sample"):
             if getattr(sample, name) != getattr(self, name):
                 raise ValueError("The sample's %s does not match" % name)
 
@@ -262,15 +277,15 @@ class Mixer(_AudioSample):
         chunks = []
         active = [voice for voice in self.voice if voice.playing]
         if not active:
-            if not self.samples_signed and self.bits_per_sample == 16:
+            if not self._samples_signed and self.bits_per_sample == 16:
                 silence = b"\x00\x80" * (self._render_size // 2)
             else:
-                neutral = 128 if not self.samples_signed else 0
+                neutral = 128 if not self._samples_signed else 0
                 silence = bytes([neutral]) * self._render_size
-            return GET_BUFFER_MORE_DATA, self._publish(silence, 2)
+            return _GET_BUFFER_MORE_DATA, self._publish(silence, 2)
         for voice in active:
             output = bytearray()
-            # A source may claim GET_BUFFER_MORE_DATA and hand back nothing.
+            # A source may claim _GET_BUFFER_MORE_DATA and hand back nothing.
             # That takes 0 bytes, grows `output` not at all, and satisfies
             # neither exit below - so the loop spins forever and the whole
             # render hangs rather than failing. Seen for real: a probe whose
@@ -310,7 +325,7 @@ class Mixer(_AudioSample):
                             break
                     if voice._sample is not None:
                         result, voice._remaining = _source_chunk(voice._sample)
-                        voice._source_more = result == GET_BUFFER_MORE_DATA
+                        voice._source_more = result == _GET_BUFFER_MORE_DATA
                         if not voice._remaining and not voice._source_more:
                             voice.stop()
                             break
@@ -397,11 +412,11 @@ class Mixer(_AudioSample):
             mixed = chunks[0]
             for chunk in chunks[1:]: mixed = _audiodsp.mix_s16(mixed, chunk)
         else:
-            neutral = 128 if not self.samples_signed else 0
+            neutral = 128 if not self._samples_signed else 0
             mixed = bytes(max(0, min(255, sum(chunk[i] - neutral for chunk in chunks) + neutral)) for i in range(size))
         # Two, as `audiomixer/Mixer.h`'s `first_buffer` / `second_buffer`
         # are, alternated by `use_first_buffer` on every render.
-        return GET_BUFFER_MORE_DATA, self._publish(mixed, 2)
+        return _GET_BUFFER_MORE_DATA, self._publish(mixed, 2)
 
 
 __all__ = ("Mixer",)

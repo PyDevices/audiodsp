@@ -4,8 +4,8 @@
 
 """CircuitPython-compatible streaming delay effects."""
 
-from array import array
-import math
+from array import array as _array
+import math as _math
 
 import _audiodsp
 from audiofilters import _Effect
@@ -16,17 +16,19 @@ from audiofilters import _value
 
 
 class Echo(_Effect):
+    __slots__ = ("decay", "mix",)
+
     _process_silence = True
 
     def __init__(self, *, max_delay_ms=500, delay_ms=None, decay=None, filter=None, mix=None, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1, freq_shift=True):
         if not 1 <= max_delay_ms <= 4000: raise ValueError("max_delay_ms must be from 1 to 4000")
-        self.max_delay_ms, self.decay, self.mix = max_delay_ms, 0.7 if decay is None else decay, 0.25 if mix is None else mix
+        self._max_delay_ms, self.decay, self.mix = max_delay_ms, 0.7 if decay is None else decay, 0.25 if mix is None else mix
         self._delay_ms = 250 if delay_ms is None else delay_ms
         self._freq_shift = bool(freq_shift)
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
         self._sample_ms = 1000.0 / self.sample_rate
-        self._maximum_samples = int(self.sample_rate / 1000.0 * self.max_delay_ms)
-        self._echo_buffer = array(
+        self._maximum_samples = int(self.sample_rate / 1000.0 * self._max_delay_ms)
+        self._echo_buffer = _array(
             "h", (0 for _ in range(self._maximum_samples * self.channel_count))
         )
         self._recalculate(_value(self._delay_ms))
@@ -51,7 +53,7 @@ class Echo(_Effect):
         value = bool(value)
         # A change of mode starts the line again, as the native node does.
         if value != self._freq_shift:
-            self._echo_buffer[:] = array("h", [0]) * len(self._echo_buffer)
+            self._echo_buffer[:] = _array("h", [0]) * len(self._echo_buffer)
             self._left_position = self._right_position = 0
         self._freq_shift = value
         # Upstream truncates the delay to whole milliseconds here.
@@ -66,20 +68,20 @@ class Echo(_Effect):
         maximum = self._maximum_samples
         if self._freq_shift:
             self._delay_samples = maximum
-            self._rate = max(int(self.max_delay_ms / delay_ms * 256.0), 1)
+            self._rate = max(int(self._max_delay_ms / delay_ms * 256.0), 1)
         else:
             samples = int(self.sample_rate / 1000.0 * delay_ms)
-            samples = min(maximum, max(self.buffer_size // 2, samples))
+            samples = min(maximum, max(self._buffer_size // 2, samples))
             self._delay_samples = samples
             line = self._echo_buffer
             for channel in range(self.channel_count):
                 start = channel * maximum + samples
                 end = (channel + 1) * maximum
-                line[start:end] = array("h", [0]) * (end - start)
+                line[start:end] = _array("h", [0]) * (end - start)
         self._current_delay_ms = delay_ms
 
     def _reset_state(self):
-        self._echo_buffer[:] = array("h", [0]) * len(self._echo_buffer)
+        self._echo_buffer[:] = _array("h", [0]) * len(self._echo_buffer)
         self._filter_chain.reset()
 
     @property
@@ -109,7 +111,7 @@ class Echo(_Effect):
             1.0, max(0.0, _value(self.mix))) * 2.0
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
         _advance_blocks(self.sample_rate,
@@ -130,22 +132,24 @@ class Echo(_Effect):
 
 
 class Chorus(_Effect):
+    __slots__ = ("delay_ms", "voices", "mix",)
+
     def __init__(self, *, max_delay_ms=50, delay_ms=None, voices=None, mix=None, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
         if not 1 <= max_delay_ms <= 4000: raise ValueError("max_delay_ms must be from 1 to 4000")
-        self.max_delay_ms, self.delay_ms = max_delay_ms, 50 if delay_ms is None else delay_ms
+        self._max_delay_ms, self.delay_ms = max_delay_ms, 50 if delay_ms is None else delay_ms
         self.voices, self.mix = 1.0 if voices is None else voices, 0.5 if mix is None else mix
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
         self._maximum_samples = int(
-            self.sample_rate / 1000.0 * self.max_delay_ms * self.channel_count)
-        self._chorus_buffer = array(
+            self.sample_rate / 1000.0 * self._max_delay_ms * self.channel_count)
+        self._chorus_buffer = _array(
             "h", (0 for _ in range(self._maximum_samples)))
         self._position = 0
 
     def _reset_state(self):
-        self._chorus_buffer[:] = array("h", [0]) * len(self._chorus_buffer)
+        self._chorus_buffer[:] = _array("h", [0]) * len(self._chorus_buffer)
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
         _advance_blocks(self.sample_rate,
@@ -164,23 +168,25 @@ class Chorus(_Effect):
 
 
 class MultiTapDelay(_Effect):
+    __slots__ = ("decay", "mix",)
+
     _process_silence = True
     _stop_on_empty_pull = True
 
     def __init__(self, *, max_delay_ms=500, delay_ms=250, decay=None, mix=None, taps=None, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
         if not 1 <= max_delay_ms <= 4000: raise ValueError("max_delay_ms must be from 1 to 4000")
-        self.max_delay_ms, self.delay_ms = max_delay_ms, delay_ms
+        self._max_delay_ms, self.delay_ms = max_delay_ms, delay_ms
         self.decay, self.mix = 0.7 if decay is None else decay, 0.25 if mix is None else mix
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
         self._maximum_samples = int(
-            self.sample_rate / 1000.0 * self.max_delay_ms)
-        self._delay_buffer = array("h", (0 for _ in range(
+            self.sample_rate / 1000.0 * self._max_delay_ms)
+        self._delay_buffer = _array("h", (0 for _ in range(
             self._maximum_samples * self.channel_count)))
         self._position = 0
         self.taps = taps
 
     def _reset_state(self):
-        self._delay_buffer[:] = array("h", [0]) * len(self._delay_buffer)
+        self._delay_buffer[:] = _array("h", [0]) * len(self._delay_buffer)
         # The write head goes back to the top, where a fresh node's is: a
         # Time shortened later keeps the stretch of the line a fresh node
         # would (a recorded departure, docs/dev/upstream-record.md).
@@ -189,7 +195,7 @@ class MultiTapDelay(_Effect):
     def _delay_samples(self):
         delay_ms = max(1000.0 / self.sample_rate, float(self.delay_ms))
         delay_samples = int(self.sample_rate / 1000.0 * delay_ms)
-        minimum_samples = self.buffer_size // (self.channel_count * 2)
+        minimum_samples = self._buffer_size // (self.channel_count * 2)
         return min(self._maximum_samples,
                    max(minimum_samples, delay_samples))
 
@@ -206,7 +212,7 @@ class MultiTapDelay(_Effect):
         line = getattr(self, "_delay_buffer", None)
         if line is not None:
             start = self._delay_samples() * self.channel_count
-            line[start:] = array("h", [0]) * (len(line) - start)
+            line[start:] = _array("h", [0]) * (len(line) - start)
 
     @property
     def taps(self):
@@ -234,7 +240,7 @@ class MultiTapDelay(_Effect):
         self._tap_positions, self._tap_levels = tuple(positions), tuple(levels)
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
         _advance_blocks(self.sample_rate,
@@ -244,9 +250,9 @@ class MultiTapDelay(_Effect):
         # Echo's does.
         if self._position >= delay_samples:
             self._position = 0
-        offsets = array("I", (int(delay_samples * position)
+        offsets = _array("I", (int(delay_samples * position)
                               for position in self._tap_positions))
-        levels = array("d", self._tap_levels)
+        levels = _array("d", self._tap_levels)
         result, self._position = _audiodsp.multitap_s16(
             data, self._delay_buffer, self._position, delay_samples,
             self.channel_count, offsets, levels,
@@ -258,21 +264,23 @@ class MultiTapDelay(_Effect):
 
 
 class PitchShift(_Effect):
+    __slots__ = ("semitones", "mix",)
+
     # A source with nothing to give ends the pull's stretch rather than
     # spinning the loop (a recorded deviation, docs/dev/upstream-record.md).
     _stop_on_empty_pull = True
 
     def __init__(self, *, semitones=0, mix=1, window=1024, overlap=128, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
-        self.semitones, self.mix, self.window, self.overlap = semitones, mix, int(window), int(overlap)
+        self.semitones, self.mix, self._window, self._overlap = semitones, mix, int(window), int(overlap)
         # A window must hold at least one frame (upstream 6dddbda87).
-        if self.window < 2 * int(channel_count):
+        if self._window < 2 * int(channel_count):
             raise ValueError("window must be >= %d" % (2 * int(channel_count)))
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
-        self._window_samples = self.window // 2 // self.channel_count
-        self._overlap_samples = self.overlap // 2 // self.channel_count
-        self._window_buffer = array("h", (0 for _ in range(
+        self._window_samples = self._window // 2 // self.channel_count
+        self._overlap_samples = self._overlap // 2 // self.channel_count
+        self._window_buffer = _array("h", (0 for _ in range(
             self._window_samples * self.channel_count)))
-        self._overlap_buffer = array("h", (0 for _ in range(
+        self._overlap_buffer = _array("h", (0 for _ in range(
             self._overlap_samples * self.channel_count)))
         self._window_index = self._overlap_index = self._read_index = 0
         self._splice = (0, False, False)
@@ -292,15 +300,15 @@ class PitchShift(_Effect):
 
     def _reset_state(self):
         self._freeze = False
-        self._window_buffer[:] = array("h", [0]) * len(self._window_buffer)
-        self._overlap_buffer[:] = array("h", [0]) * len(self._overlap_buffer)
+        self._window_buffer[:] = _array("h", [0]) * len(self._window_buffer)
+        self._overlap_buffer[:] = _array("h", [0]) * len(self._overlap_buffer)
         # Back where a new node starts: the splice phase is the distance
         # between these, and it must not carry across a reset.
         self._window_index = self._overlap_index = self._read_index = 0
         self._splice = (0, False, False)
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
         _advance_blocks(self.sample_rate,
@@ -326,20 +334,22 @@ _FLANGER_MIX_RAMP_MAX = 96000
 
 
 class Flanger(_Effect):
+    __slots__ = ("min_delay_ms", "rate", "depth", "feedback", "mix", "invert",)
+
     # A source with nothing to give ends the pull's stretch rather than
     # spinning the loop (a recorded deviation, docs/dev/upstream-record.md).
     _stop_on_empty_pull = True
 
     def __init__(self, *, max_delay_ms=10, min_delay_ms=None, rate=None, depth=None, feedback=None, mix=None, invert=False, buffer_size=512, sample_rate=8000, bits_per_sample=16, samples_signed=True, channel_count=1):
         if not 1 <= max_delay_ms <= 100: raise ValueError("max_delay_ms must be from 1 to 100")
-        self.max_delay_ms = max_delay_ms
+        self._max_delay_ms = max_delay_ms
         self.min_delay_ms = 1.0 if min_delay_ms is None else min_delay_ms
         self.rate, self.depth = 0.5 if rate is None else rate, 0.5 if depth is None else depth
         self.feedback, self.mix = 0.5 if feedback is None else feedback, 0.5 if mix is None else mix
         self.invert = bool(invert)
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
         self._delay_buffer_frames = int(self.sample_rate / 1000.0 * max_delay_ms) + 2
-        self._delay_buffer = array(
+        self._delay_buffer = _array(
             "h", (0 for _ in range(self._delay_buffer_frames * self.channel_count)))
         self._write_pos = [0, 0]
         self._lfo_phase = [0, 0]
@@ -347,7 +357,7 @@ class Flanger(_Effect):
         self._mix_walk = None
 
     def _reset_state(self):
-        self._delay_buffer[:] = array("h", [0]) * len(self._delay_buffer)
+        self._delay_buffer[:] = _array("h", [0]) * len(self._delay_buffer)
         self._write_pos = [0, 0]
         self._lfo_phase = [0, 0]
         self._mix_walk = None
@@ -388,19 +398,19 @@ class Flanger(_Effect):
         return tri
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
-        samples = array("h")
+        samples = _array("h")
         samples.frombytes(data)
         _advance_blocks(self.sample_rate, len(samples) // self.channel_count)
         sample_ms = 1000.0 / self.sample_rate
-        min_delay = min(self.max_delay_ms, max(sample_ms, _value(self.min_delay_ms)))
+        min_delay = min(self._max_delay_ms, max(sample_ms, _value(self.min_delay_ms)))
         rate = min(20.0, max(0.0, _value(self.rate)))
         depth = min(1.0, max(0.0, _value(self.depth)))
         feedback = int(min(0.95, max(-0.95, _value(self.feedback))) * 32767)
         mix = int(min(1.0, max(0.0, _value(self.mix))) * 32767)
-        sweep_top = min_delay + depth * (self.max_delay_ms - min_delay)
+        sweep_top = min_delay + depth * (self._max_delay_ms - min_delay)
         delay_min = self._ms_to_frames_q16(
             min_delay, self.sample_rate, self._delay_buffer_frames)
         delay_span = (self._ms_to_frames_q16(
@@ -408,7 +418,7 @@ class Flanger(_Effect):
         phase_inc = int(min(rate / self.sample_rate, 0.5) * 4294967296.0) & 0xffffffff
         frames = self._delay_buffer_frames
         line = self._delay_buffer
-        output = array("h", (0 for _ in range(len(samples))))
+        output = _array("h", (0 for _ in range(len(samples))))
         walk = self._mix_aim(mix)
         # A walk passes the 1 % wire without the switch
         # (`audiodsp_flanger_process_s16`).
@@ -455,6 +465,8 @@ class Flanger(_Effect):
 
 
 class GranularPitchShift(_Effect):
+    __slots__ = ("semitones", "mix", "spread",)
+
     _MAX_GRAINS = 8
     _stop_on_empty_pull = True
 
@@ -462,19 +474,19 @@ class GranularPitchShift(_Effect):
         if grain_size < 2: raise ValueError("grain_size must be at least 2")
         if not 1 <= density <= self._MAX_GRAINS: raise ValueError("density must be from 1 to 8")
         self.semitones, self.mix = semitones, mix
-        self.grain_size, self.density = int(grain_size), int(density)
+        self._grain_size, self._density = int(grain_size), int(density)
         self.spread = min(1.0, max(0.0, float(spread)))
         self._init_format(buffer_size=buffer_size, sample_rate=sample_rate, bits_per_sample=bits_per_sample, samples_signed=samples_signed, channel_count=channel_count)
-        self._capture_len = self.grain_size * 2
-        self._capture = array(
+        self._capture_len = self._grain_size * 2
+        self._capture = _array(
             "h", (0 for _ in range(self._capture_len * self.channel_count)))
         self._write_index = 0
         self._rng_state = 0x1234abcd
-        self._grain_gain = min(1 << 15, (1 << 15) * 2 // self.density)
-        denom = (self.grain_size - 1) if self.grain_size > 1 else 1.0
-        self._envelope = array("h", (
-            int(0.5 * (1.0 - math.cos(2.0 * math.pi * n / denom)) * 32767.0)
-            for n in range(self.grain_size)))
+        self._grain_gain = min(1 << 15, (1 << 15) * 2 // self._density)
+        denom = (self._grain_size - 1) if self._grain_size > 1 else 1.0
+        self._envelope = _array("h", (
+            int(0.5 * (1.0 - _math.cos(2.0 * _math.pi * n / denom)) * 32767.0)
+            for n in range(self._grain_size)))
         self._grains = [self._empty_grain() for _ in range(self._MAX_GRAINS)]
         self._until_next = 0
         self._read_rate = int(2.0 ** (_value(self.semitones) / 12.0) * 256)
@@ -486,7 +498,7 @@ class GranularPitchShift(_Effect):
                 "phase": 0, "length": 0}
 
     def _reset_state(self):
-        self._capture[:] = array("h", [0]) * len(self._capture)
+        self._capture[:] = _array("h", [0]) * len(self._capture)
         self._grains = [self._empty_grain() for _ in range(self._MAX_GRAINS)]
         self._until_next = 0
         self._write_index = 0
@@ -507,22 +519,22 @@ class GranularPitchShift(_Effect):
                 continue
             jitter = 0
             if self.spread > 0.0:
-                max_jitter = int(self.spread * self.grain_size)
+                max_jitter = int(self.spread * self._grain_size)
                 if max_jitter > 0:
                     jitter = self._rand() % (max_jitter + 1)
-            start = (self._write_index + self._capture_len - self.grain_size - jitter) % self._capture_len
+            start = (self._write_index + self._capture_len - self._grain_size - jitter) % self._capture_len
             grain["active"] = True
             grain["read_index"] = start << 8
             grain["read_rate"] = self._read_rate
             grain["phase"] = 0
-            grain["length"] = self.grain_size
+            grain["length"] = self._grain_size
             return
 
     def _process(self, data):
-        if self.bits_per_sample != 16 or not self.samples_signed or not data:
+        if self.bits_per_sample != 16 or not self._samples_signed or not data:
             return data
         from synthio import _advance_blocks
-        samples = array("h")
+        samples = _array("h")
         samples.frombytes(data)
         _advance_blocks(self.sample_rate, len(samples) // self.channel_count)
         semitones = _value(self.semitones)
@@ -530,8 +542,8 @@ class GranularPitchShift(_Effect):
         if semitones != self._current_semitones:
             self._read_rate = int(2.0 ** (semitones / 12.0) * 256)
             self._current_semitones = semitones
-        spacing = max(1, self.grain_size // self.density)
-        output = array("h", (0 for _ in range(len(samples))))
+        spacing = max(1, self._grain_size // self._density)
+        output = _array("h", (0 for _ in range(len(samples))))
         capture = self._capture
         length = self._capture_len
         for index, sample in enumerate(samples):

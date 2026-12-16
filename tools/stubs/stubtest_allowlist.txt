@@ -19,12 +19,8 @@
 # the stubs name that type another way. Nothing imports it.
 [a-z0-9]+\._AudioSample(\..*)?
 
-# The CPython wrappers set bits_per_sample and channel_count on the instance in
-# __init__, so stubtest does not find them on the class. Every instance has them.
-[a-z0-9]+\.[A-Za-z0-9]+\.(bits_per_sample|channel_count)
-
-# The same, for the other attributes the CPython wrappers set on the instance.
-audiovoices\.Sampler\.voice|(audiomixer|audioutility)\.Mixer\.voice|synthio\.Biquad\.mode|synthio\.LFO\.waveform|(synthio|audiovoices)\.Synthesizer\.blocks
+# Sampler voices are created on each instance.
+audiovoices\.Sampler\.voice
 
 # CPython builds these four enumerations on enum.Enum and MicroPython builds
 # them as plain classes with the same members. The members and their names match.
@@ -39,10 +35,9 @@ audiograph\.Graph(\.__init__)?
 
 # --- Differences between the interpreters, kept on purpose ---
 
-# CPython's RawSample and Graph also report three fields of the sample
+# CPython's Graph also reports three fields of the sample
 # protocol that MicroPython keeps inside C. A script can read more on CPython,
 # and nothing written against the stub fails.
-audiocore\.RawSample\.(max_buffer_length|samples_signed|single_buffer)
 audiograph\.Graph\.(max_buffer_length|samples_signed|single_buffer)
 
 # These types come from the MicroPython port's native audio drivers.

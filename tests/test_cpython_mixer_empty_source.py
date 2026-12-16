@@ -25,6 +25,7 @@ import array
 import unittest
 
 import audiocore
+import audioutility
 import audiomixer
 
 SAMPLE_RATE = 48000
@@ -47,7 +48,7 @@ class _EmptyButHopeful:
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self.calls += 1
-        return audiocore.GET_BUFFER_MORE_DATA, memoryview(bytearray())
+        return audioutility.GET_BUFFER_MORE_DATA, memoryview(bytearray())
 
 
 class _OneChunkThenEmpty(_EmptyButHopeful):
@@ -56,9 +57,9 @@ class _OneChunkThenEmpty(_EmptyButHopeful):
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         self.calls += 1
         if self.calls == 1:
-            return audiocore.GET_BUFFER_MORE_DATA, memoryview(
+            return audioutility.GET_BUFFER_MORE_DATA, memoryview(
                 bytearray(BUFFER_SIZE))
-        return audiocore.GET_BUFFER_MORE_DATA, memoryview(bytearray())
+        return audioutility.GET_BUFFER_MORE_DATA, memoryview(bytearray())
 
 
 class MixerEmptySource(unittest.TestCase):
@@ -103,7 +104,7 @@ class MixerEmptySource(unittest.TestCase):
                 self.calls += 1
                 block = array.array("h",
                                     [0, 4000, 0, -4000] * (BUFFER_SIZE // 8))
-                return audiocore.GET_BUFFER_MORE_DATA, memoryview(block)
+                return audioutility.GET_BUFFER_MORE_DATA, memoryview(block)
 
         mixer.voice[0].play(Tone())
         _result, buffer = audiocore.get_buffer(mixer)
@@ -144,7 +145,7 @@ class MixerEmptySource(unittest.TestCase):
                         self.calls += 1
                         repeats = (BUFFER_SIZE // 2) // len(pattern)
                         block = array.array("h", pattern * repeats)
-                        return (audiocore.GET_BUFFER_MORE_DATA,
+                        return (audioutility.GET_BUFFER_MORE_DATA,
                                 memoryview(block))
 
                 mixer.voice[0].play(Source())
@@ -167,7 +168,7 @@ class MixerEmptySource(unittest.TestCase):
                             audio_channel=0):
                 self.calls += 1
                 block = array.array("h", [4000] * (BUFFER_SIZE // 2))
-                return audiocore.GET_BUFFER_MORE_DATA, memoryview(block)
+                return audioutility.GET_BUFFER_MORE_DATA, memoryview(block)
 
         mixer.voice[0].play(DC())
         _result, first = audiocore.get_buffer(mixer)

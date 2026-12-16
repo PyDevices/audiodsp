@@ -151,7 +151,9 @@ MicroPython; this file is the CPython binding over the same C kernel.
 import _audiodsp
 import synthio as _synthio
 from audiocore import (
-    GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA, _AudioSample, _get_bytes,
+    _GET_BUFFER_ERROR as GET_BUFFER_ERROR,
+    _GET_BUFFER_MORE_DATA as GET_BUFFER_MORE_DATA,
+    _AudioSample, _get_bytes,
 )
 
 __version__ = _audiodsp.__version__

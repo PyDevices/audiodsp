@@ -68,9 +68,13 @@ float (numpy, ulab) can feed a node every block without a temporary.
 
 import _audiodsp
 from audiocore import (
-    GET_BUFFER_DONE, GET_BUFFER_ERROR, GET_BUFFER_MORE_DATA,
+    _max_buffer_length, _signed, _single_buffer,
+    _GET_BUFFER_DONE as GET_BUFFER_DONE,
+    _GET_BUFFER_ERROR as GET_BUFFER_ERROR,
+    _GET_BUFFER_MORE_DATA as GET_BUFFER_MORE_DATA,
     _AudioSample, _borrow, _get_bytes, _reset_channels,
-    get_structure as _get_structure, raise_deinited_error,
+    get_structure as _get_structure,
+    _raise_deinited_error,
 )
 from audiomixer import Mixer as _Mixer, _LEVEL_RAMP_MAX
 
@@ -187,7 +191,7 @@ class Splitter:
 
     def tap(self, index, /):
         if self._deinited:
-            raise_deinited_error()
+            _raise_deinited_error()
         index = int(index)
         if index < 0 or index >= self._tap_count:
             raise ValueError("tap index out of range")
@@ -225,7 +229,7 @@ class Splitter:
         from before the pause, and the stream runs late by as much.
         """
         if self._deinited:
-            raise_deinited_error()
+            _raise_deinited_error()
         self._ring.clear()
         self._pending = b""
 
@@ -381,9 +385,9 @@ class Port(_AudioSample):
         self.sample_rate = int(sample.sample_rate)
         self.bits_per_sample = int(sample.bits_per_sample)
         self.channel_count = int(sample.channel_count)
-        self.samples_signed = bool(sample.samples_signed)
-        self.single_buffer = bool(getattr(sample, "single_buffer", False))
-        self.max_buffer_length = int(getattr(sample, "max_buffer_length", 0))
+        self.samples_signed = bool(_signed(sample))
+        self.single_buffer = bool(_single_buffer(sample))
+        self.max_buffer_length = int(_max_buffer_length(sample))
 
     @property
     def source(self):
@@ -414,8 +418,9 @@ class Port(_AudioSample):
         after = int(after)
         if after < 0:
             raise ValueError("after must be 0 or more")
-        for field in ("sample_rate", "bits_per_sample", "channel_count",
-                      "samples_signed"):
+        if _signed(sample) != self.samples_signed:
+            raise ValueError("The sample's samples_signed does not match")
+        for field in ("sample_rate", "bits_per_sample", "channel_count"):
             if getattr(sample, field) != getattr(self, field):
                 raise ValueError("The sample's %s does not match" % field)
         if after and self._pulled:
@@ -432,8 +437,8 @@ class Port(_AudioSample):
             # whether it has started stands.
             self._pulled = False
         self._source = sample
-        self.single_buffer = bool(getattr(sample, "single_buffer", False))
-        self.max_buffer_length = int(getattr(sample, "max_buffer_length", 0))
+        self.single_buffer = bool(_single_buffer(sample))
+        self.max_buffer_length = int(_max_buffer_length(sample))
 
     def _release(self):
         # Releasing a port releases the reference, not the graph: the nodes

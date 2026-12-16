@@ -49,6 +49,7 @@ import unittest
 from array import array
 
 import audiocore
+import audioutility
 import audiotone
 
 SAMPLE_RATE = 48000
@@ -84,10 +85,10 @@ class Dry:
 
     def _get_buffer(self, single_channel_output=False, audio_channel=0):
         if self._left <= 0:
-            return audiocore.GET_BUFFER_DONE, memoryview(b"")
+            return audioutility.GET_BUFFER_DONE, memoryview(b"")
         self._left -= 1
         block = array("h", (((index * 37) % 2001) - 1000 for index in range(512)))
-        return audiocore.GET_BUFFER_MORE_DATA, memoryview(block)
+        return audioutility.GET_BUFFER_MORE_DATA, memoryview(block)
 
 class DynamicsTest(unittest.TestCase):
     def test_it_presents_itself_as_a_stereo_sample(self):
@@ -124,12 +125,12 @@ class DynamicsTest(unittest.TestCase):
                                       sample_rate=SAMPLE_RATE)
         node.play(Dry(blocks=1))
         result, data = audiocore.get_buffer(node)
-        self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+        self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
         self.assertEqual(len(bytes(data)), 512 * 2)   # the one block it got
         # And then it keeps answering, because the graph around it is running.
         for _ in range(2):
             result, data = audiocore.get_buffer(node)
-            self.assertEqual(result, audiocore.GET_BUFFER_MORE_DATA)
+            self.assertEqual(result, audioutility.GET_BUFFER_MORE_DATA)
             self.assertEqual(bytes(data), bytes(audiotone.FRAMES * 4))
 
     def test_gain_reduction_follows_the_signal(self):

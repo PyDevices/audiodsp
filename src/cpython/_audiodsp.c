@@ -527,9 +527,9 @@ static PyGetSetDef rawsample_getset[] = {
     {"sample_rate", (getter)rawsample_get_sample_rate_locked, (setter)rawsample_set_sample_rate_locked, NULL, NULL},
     {"bits_per_sample", (getter)rawsample_get_bits_per_sample_locked, NULL, NULL, NULL},
     {"channel_count", (getter)rawsample_get_channel_count_locked, NULL, NULL, NULL},
-    {"samples_signed", (getter)rawsample_get_samples_signed_locked, NULL, NULL, NULL},
-    {"single_buffer", (getter)rawsample_get_single_buffer_locked, NULL, NULL, NULL},
-    {"max_buffer_length", (getter)rawsample_get_max_buffer_length_locked, NULL, NULL, NULL},
+    {"_samples_signed", (getter)rawsample_get_samples_signed_locked, NULL, NULL, NULL},
+    {"_single_buffer", (getter)rawsample_get_single_buffer_locked, NULL, NULL, NULL},
+    {"_max_buffer_length", (getter)rawsample_get_max_buffer_length_locked, NULL, NULL, NULL},
     {NULL, NULL, NULL, NULL, NULL},
 };
 
