@@ -289,6 +289,12 @@ typedef struct {
     // Samples in the table (0 before one is set: silence) and room for them.
     uint32_t length;
     uint32_t capacity;
+    // Contact speed is fixed by the sample rate. The phase step is fixed
+    // while the table length and the two pitch inputs stay put.
+    double ramp_step;
+    uint32_t step_length, step;
+    int32_t step_pitch;
+    float step_frequency;
     int16_t table[];
 } graph_wavetable_t;
 
@@ -316,8 +322,12 @@ typedef struct {
     // Glide depends only on the length of a render at this sample rate.
     uint32_t glide_frames;
     double alpha_horn, alpha_drum;
-    // The amplifier's coefficient depends only on the drive setting.
-    float drive, gain, norm;
+    // Delays and phase steps use the graph's fixed sample rate.
+    double seconds_per_sample;
+    float base_delay, horn_depth, drum_depth;
+    // The settings derived when a Rotary parameter changes.
+    float drive, gain, norm, volume;
+    uint8_t mode;
     // The crossover: synthio.Biquad's low-pass at 800 Hz, as LPG runs it.
     graph_lpg_t xover;
     // The horn's and the drum's bands, in counts, for the swept delays.
@@ -415,6 +425,8 @@ void audiodsp_graph_init(audiodsp_graph_t *graph, uint32_t sample_rate,
     graph->nodes = nodes;
     graph->max_nodes = max_nodes;
     graph->nnodes = 0;
+    graph->group_span_start = 0;
+    graph->rendered_groups = 0;
     graph->sounding = 0;
     graph->enable = 0xFFFFFFFFu;
     graph->pub_sounding = 0;
@@ -796,6 +808,9 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             d->accum = 0u;
             d->length = 0u;
             d->capacity = wavetable_capacity(arg);
+            const int32_t ramp_samples = (int32_t)(0.003 * (double)rate);
+            d->ramp_step = 1.0 / (double)(ramp_samples > 1 ? ramp_samples : 1);
+            d->step_length = 0u;
             node->param[AUDIODSP_GRAPH_WAVETABLE_FREQUENCY] = 130.812783f;
             break;
         }
@@ -810,6 +825,10 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             d->horn_phase = 0.0;
             d->drum_phase = 0.0;
             d->glide_frames = 0u;
+            d->seconds_per_sample = 1.0 / (double)rate;
+            d->base_delay = (float)(0.5 * 0.001 * (double)rate);
+            d->horn_depth = (float)(0.40 * 0.001 * (double)rate);
+            d->drum_depth = (float)(0.15 * 0.001 * (double)rate);
             d->drive = -1.0f;
             d->xover.cutoff = 0.0;
             node->param[AUDIODSP_GRAPH_ROTARY_SPEED] = (float)AUDIODSP_GRAPH_ROTARY_SLOW;
@@ -846,6 +865,14 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
     if (graph->shadow != NULL) {
         memcpy(audiodsp_graph_shadow(graph, graph->nnodes),
             node->param, sizeof(node->param));
+    }
+    const uint32_t index = graph->nnodes;
+    node->group_span = 1;
+    if (index % AUDIODSP_GRAPH_NODE_PAGE != 0u
+        && audiodsp_graph_node(graph, index - 1u)->group == node->group) {
+        audiodsp_graph_node(graph, graph->group_span_start)->group_span++;
+    } else {
+        graph->group_span_start = index;
     }
     return (int)graph->nnodes++;
 }
@@ -1142,6 +1169,9 @@ int audiodsp_graph_carry(audiodsp_graph_t *dst, uint32_t node,
             break;
     }
     d->ran = s->ran;
+    if (d->ran && d->group != AUDIODSP_GRAPH_ALWAYS) {
+        dst->rendered_groups |= 1u << d->group;
+    }
     const bool moved = memcmp(d->param, s->param, sizeof(d->param)) != 0;
     #if AUDIODSP_GRAPH_CARRY_FAULT == 2
     d->dirty = moved;
@@ -1320,6 +1350,8 @@ bool audiodsp_graph_reset(audiodsp_graph_t *graph, uint32_t node) {
 
 // ------------------------------------------------------------- the run --
 
+static void derive_rotary(audiodsp_graph_node_t *n);
+
 static void derive(audiodsp_graph_t *graph, audiodsp_graph_node_t *n) {
     n->dirty = false;
     switch (n->kind) {
@@ -1420,6 +1452,9 @@ static void derive(audiodsp_graph_t *graph, audiodsp_graph_node_t *n) {
             d->r = env_coeff(t[2], 0.25f, graph->sample_rate);
             break;
         }
+        case AUDIODSP_GRAPH_ROTARY:
+            derive_rotary(n);
+            break;
         default:
             break;
     }
@@ -2269,7 +2304,19 @@ static void run_pan(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         memset(graph->bufs[d->right], 0, frames * sizeof(int16_t));
         return;
     }
-    for (int side = 0; side < 2; ++side) {
+    // A centred group uses the same targets and gain history on both
+    // sides. The right mix can share the left unless that write overwrites
+    // a wire it needs to read.
+    const size_t gain_bytes = n->ninputs * sizeof(left[0]);
+    bool mirrored = memcmp(left, right, gain_bytes) == 0 &&
+        memcmp(d->left_now, d->right_now, gain_bytes) == 0;
+    for (uint32_t k = 0; mirrored && k < n->ninputs; ++k) {
+        if (n->inputs[k] != AUDIODSP_GRAPH_NONE && graph->bufs[n->inputs[k]] == out) {
+            mirrored = false;
+        }
+    }
+    const int sides = mirrored ? 1 : 2;
+    for (int side = 0; side < sides; ++side) {
         if (side) {
             // The left write can replace an input to the right side.
             for (uint32_t k = 0; k < n->ninputs; ++k) {
@@ -2308,6 +2355,10 @@ static void run_pan(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
             mix_input(acc, graph->bufs[n->inputs[k]], &now[k], gain[k], frames,
                 mode, 0.0f, dst);
         }
+    }
+    if (mirrored) {
+        memmove(graph->bufs[d->right], out, frames * sizeof(*out));
+        memcpy(d->right_now, d->left_now, gain_bytes);
     }
 }
 
@@ -3959,28 +4010,34 @@ static bool run_wavetable(const audiodsp_graph_t *graph, audiodsp_graph_node_t *
         ? graph->bufs[n->inputs[1]] : NULL;
     const int16_t *extra = n->ninputs > 2 && n->inputs[2] != AUDIODSP_GRAPH_NONE
         ? graph->bufs[n->inputs[2]] : NULL;
-    const uint32_t sr = graph->sample_rate;
-
-    float f = n->param[AUDIODSP_GRAPH_WAVETABLE_FREQUENCY];
-    if (pitch != NULL) {
-        const float octaves = (float)pitch[0] * (1.0f / AUDIODSP_GRAPH_UNIT) * 10.0f;
-        f *= (float)graph_exp2d((double)octaves);
-    }
-    // Held to 10..16000, a NaN to 10.
-    f = !(f >= 10.0f) ? 10.0f : (f > 16000.0f ? 16000.0f : f);
-    const float scaled = f * 65536.0f + 0.5f;
-    const uint64_t frequency_scaled = (uint64_t)scaled;
-
     // The tone, in out[] for now.
     const uint32_t length = d->length;
     bool played = false;
     if (length >= 2u) {
         const uint32_t span = length << 16;
-        const uint64_t rate = ((uint64_t)(sr / 2u) + frequency_scaled * length) / sr;
-        // Past Nyquist for the table the note is not played, and its
-        // accumulator stands still.
-        if (rate <= (uint64_t)(span / 2u)) {
-            const uint32_t dds = (uint32_t)rate;
+        const int32_t pitch_value = pitch != NULL ? pitch[0] : INT32_MIN;
+        const float frequency = n->param[AUDIODSP_GRAPH_WAVETABLE_FREQUENCY];
+        if (length != d->step_length || pitch_value != d->step_pitch ||
+            frequency != d->step_frequency) {
+            float f = frequency;
+            if (pitch != NULL) {
+                const float octaves = (float)pitch_value * (1.0f / AUDIODSP_GRAPH_UNIT) * 10.0f;
+                f *= (float)graph_exp2d((double)octaves);
+            }
+            // Held to 10..16000, a NaN to 10.
+            f = !(f >= 10.0f) ? 10.0f : (f > 16000.0f ? 16000.0f : f);
+            const float scaled = f * 65536.0f + 0.5f;
+            const uint64_t frequency_scaled = (uint64_t)scaled;
+            const uint32_t sr = graph->sample_rate;
+            const uint64_t rate = ((uint64_t)(sr / 2u) + frequency_scaled * length) / sr;
+            // A step past Nyquist leaves the accumulator where it is.
+            d->step = rate <= span / 2u ? (uint32_t)rate : span;
+            d->step_length = length;
+            d->step_pitch = pitch_value;
+            d->step_frequency = frequency;
+        }
+        const uint32_t dds = d->step;
+        if (dds <= span / 2u) {
             uint32_t accum = d->accum;
             if (accum >= span) {
                 accum %= span;
@@ -4028,8 +4085,7 @@ static bool run_wavetable(const audiodsp_graph_t *graph, audiodsp_graph_node_t *
         }
         return gate != NULL;
     }
-    int32_t ramp_samples = (int32_t)(0.003 * (double)sr);
-    const double step = 1.0 / (double)(ramp_samples > 1 ? ramp_samples : 1);
+    const double step = d->ramp_step;
     for (uint32_t i = 0; i < frames; ++i) {
         if (late) {
             g = g + step < 1.0 ? g + step : 1.0;
@@ -4052,13 +4108,36 @@ static double rotary_tanhd(double x) {
     return (1.0 - e) / (1.0 + e);
 }
 
+static void derive_rotary(audiodsp_graph_node_t *n) {
+    graph_rotary_t *d = n->data;
+    float speed = n->param[AUDIODSP_GRAPH_ROTARY_SPEED];
+    speed = !(speed == speed) ? 0.0f :
+        (speed > 1.0e6f ? 1.0e6f : (speed < -1.0e6f ? -1.0e6f : speed));
+    d->mode = (uint8_t)(((round_even(speed) % 3) + 3) % 3);
+
+    float drive = n->param[AUDIODSP_GRAPH_ROTARY_DRIVE];
+    drive = !(drive >= 0.0f) ? 0.0f : (drive > 10.0f ? 10.0f : drive);
+    if (drive != d->drive) {
+        const double gain = 1.0 + ((double)drive / 10.0) * 4.0;
+        d->gain = (float)gain;
+        d->norm = (double)drive <= 0.01 ? 1.0f : (float)(1.0 / rotary_tanhd(gain * 0.5) * 0.5);
+        d->drive = drive;
+    }
+
+    double volume = (double)n->param[AUDIODSP_GRAPH_ROTARY_VOLUME];
+    volume = !(volume >= 0.0) ? 0.0 : (volume > 10.0 ? 10.0 : volume);
+    d->volume = (float)((volume / 10.0) * 2.0);
+}
+
 // One microphone's read of a ring: the delay's two samples, interpolated, at
 // the swirl's amplitude, in float32 as numpy multiplies a float32 sample.
 static inline float rotary_read(const float *ring, uint32_t idx, float delay,
-    float amp) {
-    // Held inside the ring, so a high sample rate cannot outgrow it.
-    delay = delay > (float)(ROTARY_RING - 2u) ? (float)(ROTARY_RING - 2u) : delay;
-    delay = delay < 0.0f ? 0.0f : delay;
+    float amp, bool limit_delay) {
+    if (limit_delay) {
+        // A high sample rate can outgrow the ring.
+        delay = delay > (float)(ROTARY_RING - 2u) ? (float)(ROTARY_RING - 2u) : delay;
+        delay = delay < 0.0f ? 0.0f : delay;
+    }
     const int32_t whole = (int32_t)delay;
     const float frac = delay - (float)whole;
     const uint32_t r0 = (idx - (uint32_t)whole) & ROTARY_MASK;
@@ -4092,78 +4171,27 @@ static inline float rotary_cos(float turns) {
 // The fraction of a turn an angle in radians makes, in [0, 1), a quarter
 // turn on: where cos(angle) is the LFO's sine.
 static double rotary_turns(double angle) {
-    double t = angle * (1.0 / (2.0 * AUDIODSP_PI)) + 0.25;
-    const double whole = (double)(int32_t)t;
-    t -= whole > t ? whole - 1.0 : whole;
-    return t >= 1.0 ? 0.0 : t;
+    // Both phase accumulators are held in [0, 2 pi).
+    const double t = angle * (1.0 / (2.0 * AUDIODSP_PI)) + 0.25;
+    return t >= 1.0 ? t - 1.0 : t;
 }
 
-// RotarySpeakerCore.render, the block steps in double as the rack has them
-// and the samples in float32 as numpy has them. The rotors glide toward the
-// speed's targets once a block; the drive is a float32 tanh scaled back by
-// 0.5 / tanh(gain / 2); the crossover runs on the wire as the rack's bridge
-// rounds onto it; and each rotor's angle is stepped through the block in
-// float from the block's start, where the rack adds it up sample by sample in
-// double (a few 1e-7 of a radian apart, hundredths of a count).
-static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
-    int16_t *out, uint32_t frames) {
-    graph_rotary_t *d = n->data;
-    int16_t *right = graph->bufs[d->right];
-    const int16_t *in = n->inputs[0] == AUDIODSP_GRAPH_NONE
-        ? NULL : graph->bufs[n->inputs[0]];
-    const double sr = (double)graph->sample_rate;
-
-    // 1. The rotors glide toward the mode's speeds.
-    float pick = n->param[AUDIODSP_GRAPH_ROTARY_SPEED];
-    pick = !(pick == pick) ? 0.0f : (pick > 1.0e6f ? 1.0e6f : (pick < -1.0e6f ? -1.0e6f : pick));
-    const int32_t mode = ((round_even(pick) % 3) + 3) % 3;
-    static const double horn_targets[3] = {0.0, 0.8, 6.8};
-    static const double drum_targets[3] = {0.0, 0.7, 5.9};
-    if (d->glide_frames != frames) {
-        const double block_dt = (double)frames / sr;
-        d->alpha_horn = 1.0 - graph_exp2d(-block_dt / 0.35 * LPG_LOG2E);
-        d->alpha_drum = 1.0 - graph_exp2d(-block_dt / 1.35 * LPG_LOG2E);
-        d->glide_frames = frames;
-    }
-    d->horn_speed += (horn_targets[mode] - d->horn_speed) * d->alpha_horn;
-    d->drum_speed += (drum_targets[mode] - d->drum_speed) * d->alpha_drum;
-
-    // 2. The drive, held to 0..10 (a NaN to 0).
-    float drive = n->param[AUDIODSP_GRAPH_ROTARY_DRIVE];
-    drive = !(drive >= 0.0f) ? 0.0f : (drive > 10.0f ? 10.0f : drive);
-    const bool clean = (double)drive <= 0.01;
-    if (drive != d->drive) {
-        const double gain = 1.0 + ((double)drive / 10.0) * 4.0;
-        d->gain = (float)gain;
-        d->norm = clean ? 1.0f : (float)(1.0 / rotary_tanhd(gain * 0.5) * 0.5);
-        d->drive = drive;
-    }
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline void rotary_block(graph_rotary_t *d, const int16_t *in,
+    int16_t *out, int16_t *right, uint32_t frames,
+    float horn_turn, float horn_step, float drum_turn, float drum_step,
+    bool limit_delay) {
+    // The drive and volume, prepared when their parameters changed.
+    const bool clean = (double)d->drive <= 0.01;
     const float gain_f = d->gain;
     const float norm_f = d->norm;
-    double volume = (double)n->param[AUDIODSP_GRAPH_ROTARY_VOLUME];
-    volume = !(volume >= 0.0) ? 0.0 : (volume > 10.0 ? 10.0 : volume);
-    const float vol = (float)((volume / 10.0) * 2.0);
+    const float vol = d->volume;
 
-    // 3. The crossover's coefficients, once.
-    // 800 Hz, or 0.4 of the rate where that is lower: a cutoff past Nyquist
-    // makes the filter unstable.
-    const double cutoff = 800.0 < 0.4 * sr ? 800.0 : 0.4 * sr;
-    if (d->xover.cutoff != cutoff) {
-        lpg_configure(&d->xover, cutoff, graph->sample_rate);
-    }
-
-    // 4. The delays and the angles' steps.
-    const float base_d = (float)(0.5 * 0.001 * sr);
-    const float h_dop = (float)(0.40 * 0.001 * sr);
-    const float d_dop = (float)(0.15 * 0.001 * sr);
-    const double two_pi = 2.0 * AUDIODSP_PI;
-    const double d_th_horn = two_pi * d->horn_speed * (1.0 / sr);
-    const double d_th_drum = -two_pi * d->drum_speed * (1.0 / sr);
-    const float horn_turn = (float)rotary_turns(d->horn_phase);
-    const float drum_turn = (float)rotary_turns(d->drum_phase);
-    const float horn_step = (float)(d_th_horn * (1.0 / two_pi));
-    const float drum_step = (float)(d_th_drum * (1.0 / two_pi));
-
+    const float base_d = d->base_delay;
+    const float h_dop = d->horn_depth;
+    const float d_dop = d->drum_depth;
     const int32_t knee = 0x0fffffff / (32768 * 2 - 28000);
     audiodsp_biquad_state_t history = d->xover.state;
     const uint32_t w_pos = d->w_pos;
@@ -4197,18 +4225,74 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         const float cos_d = rotary_cos(drum_turn + (float)i * drum_step);
 
         const float h_l = rotary_read(d->horn_ring, idx, base_d - h_dop * cos_h,
-            0.60f + 0.40f * cos_h);
+            0.60f + 0.40f * cos_h, limit_delay);
         const float h_r = rotary_read(d->horn_ring, idx, base_d + h_dop * cos_h,
-            0.60f - 0.40f * cos_h);
+            0.60f - 0.40f * cos_h, limit_delay);
         const float d_l = rotary_read(d->drum_ring, idx, base_d - d_dop * cos_d,
-            0.75f + 0.25f * cos_d);
+            0.75f + 0.25f * cos_d, limit_delay);
         const float d_r = rotary_read(d->drum_ring, idx, base_d + d_dop * cos_d,
-            0.75f - 0.25f * cos_d);
+            0.75f - 0.25f * cos_d, limit_delay);
         out[i] = sat16((h_l + d_l) * vol);
         right[i] = sat16((h_r + d_r) * vol);
     }
     d->xover.state = history;
     d->w_pos = (w_pos + frames) & ROTARY_MASK;
+}
+
+// RotarySpeakerCore.render, the block steps in double as the rack has them
+// and the samples in float32 as numpy has them. The rotors glide toward the
+// speed's targets once a block; the drive is a float32 tanh scaled back by
+// 0.5 / tanh(gain / 2); the crossover runs on the wire as the rack's bridge
+// rounds onto it; and each rotor's angle is stepped through the block in
+// float from the block's start, where the rack adds it up sample by sample in
+// double (a few 1e-7 of a radian apart, hundredths of a count).
+static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
+    int16_t *out, uint32_t frames) {
+    graph_rotary_t *d = n->data;
+    int16_t *right = graph->bufs[d->right];
+    const int16_t *in = n->inputs[0] == AUDIODSP_GRAPH_NONE
+        ? NULL : graph->bufs[n->inputs[0]];
+    const double sr = (double)graph->sample_rate;
+
+    // 1. The rotors glide toward the mode's speeds.
+    static const double horn_targets[3] = {0.0, 0.8, 6.8};
+    static const double drum_targets[3] = {0.0, 0.7, 5.9};
+    if (d->glide_frames != frames) {
+        const double block_dt = (double)frames / sr;
+        d->alpha_horn = 1.0 - graph_exp2d(-block_dt / 0.35 * LPG_LOG2E);
+        d->alpha_drum = 1.0 - graph_exp2d(-block_dt / 1.35 * LPG_LOG2E);
+        d->glide_frames = frames;
+    }
+    d->horn_speed += (horn_targets[d->mode] - d->horn_speed) * d->alpha_horn;
+    d->drum_speed += (drum_targets[d->mode] - d->drum_speed) * d->alpha_drum;
+
+    // The crossover's coefficients, once.
+    // 800 Hz, or 0.4 of the rate where that is lower: a cutoff past Nyquist
+    // makes the filter unstable.
+    const double cutoff = 800.0 < 0.4 * sr ? 800.0 : 0.4 * sr;
+    if (d->xover.cutoff != cutoff) {
+        lpg_configure(&d->xover, cutoff, graph->sample_rate);
+    }
+
+    // The angles' steps.
+    const double two_pi = 2.0 * AUDIODSP_PI;
+    const double d_th_horn = two_pi * d->horn_speed * d->seconds_per_sample;
+    const double d_th_drum = -two_pi * d->drum_speed * d->seconds_per_sample;
+    const float horn_turn = (float)rotary_turns(d->horn_phase);
+    const float drum_turn = (float)rotary_turns(d->drum_phase);
+    const float horn_step = (float)(d_th_horn * (1.0 / two_pi));
+    const float drum_step = (float)(d_th_drum * (1.0 / two_pi));
+
+    // The sine polynomial has magnitude below 1.01. At
+    // 192 kHz even the wider horn sweep stays between zero and 174
+    // samples. The 512-sample ring only needs a clamp at higher rates.
+    if (graph->sample_rate <= 192000u) {
+        rotary_block(d, in, out, right, frames, horn_turn, horn_step,
+            drum_turn, drum_step, false);
+    } else {
+        rotary_block(d, in, out, right, frames, horn_turn, horn_step,
+            drum_turn, drum_step, true);
+    }
 
     // The angles move on by the block, held to [0, 2 pi) as Python's % holds
     // them.
@@ -4237,11 +4321,19 @@ uint32_t audiodsp_graph_run(audiodsp_graph_t *graph, int16_t *out,
     uint32_t sounding = 0;
     int16_t *const *bufs = graph->bufs;
     audiodsp_graph_node_t *n = NULL;
+    const uint32_t rendered_groups = graph->rendered_groups;
+    graph->rendered_groups = enable;
     for (uint32_t index = 0; index < graph->nnodes; ++index, ++n) {
         if (index % AUDIODSP_GRAPH_NODE_PAGE == 0u) {
             n = graph->nodes[index / AUDIODSP_GRAPH_NODE_PAGE];
         }
         if (n->group != AUDIODSP_GRAPH_ALWAYS && !((enable >> n->group) & 1u)) {
+            if (!((rendered_groups >> n->group) & 1u)) {
+                const uint32_t extra_nodes = n->group_span - 1u;
+                index += extra_nodes;
+                n += extra_nodes;
+                continue;
+            }
             if (n->ran) {
                 n->ran = false;
                 if (n->output != AUDIODSP_GRAPH_NONE) {

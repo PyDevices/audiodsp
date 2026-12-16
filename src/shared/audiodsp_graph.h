@@ -612,6 +612,8 @@ typedef struct {
     bool ran;
     // DECAY whose gate is written by a CONST on every active render.
     bool constant_gate;
+    // At the head of a same-group span within a node page, its node count.
+    uint8_t group_span;
     float param[AUDIODSP_GRAPH_MAX_PARAMS];
     // The `arg` it was built with, which carry() holds a source node to.
     float arg;
@@ -643,6 +645,9 @@ typedef struct {
     uint32_t nbufs;
     uint32_t nnodes;
     uint32_t max_nodes;
+    uint32_t group_span_start;
+    // A group with a node that may still need to clear its output.
+    uint32_t rendered_groups;
     // One block of frames samples per buffer id, each the caller's.
     int16_t **bufs;
     // max_nodes entries in pages of AUDIODSP_GRAPH_NODE_PAGE, so no one
