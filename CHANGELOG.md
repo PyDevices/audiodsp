@@ -1,3 +1,12 @@
+## v0.6.21rc7 (2026-12-16)
+
+- audiodsp: match CircuitPython audio names in the wheel (#541)
+- audiocore: restore typed samples and match stock audio calls (#540)
+- audiograph: render rotary, decay and sample-and-hold faster (#538)
+- oscillator: render pitched mono sine waves faster (#539)
+- audiograph: skip rendering muted sine oscillators (#537)
+- audiograph: skip silent mixer inputs and copy at unity gain (#536)
+
 ## v0.6.21rc6 (2026-12-15)
 
 - audiospace: Flanger builds on CircuitPython's ESP32 ports (#534)
