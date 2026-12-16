@@ -1,3 +1,7 @@
+## v0.6.21rc8 (2026-12-16)
+
+- audiograph: render organ and drum graphs with less work (#543)
+
 ## v0.6.21rc7 (2026-12-16)
 
 - audiodsp: match CircuitPython audio names in the wheel (#541)
