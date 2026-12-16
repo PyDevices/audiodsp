@@ -606,6 +606,41 @@ class SampleHold(unittest.TestCase):
                 got += rig.run(source[b * 128:(b + 1) * 128], None)
             self.assertEqual(got, want[:len(got)], rate)
 
+    def test_timed_hold_and_lag_match_the_general_kernel_in_place(self):
+        frames = 37
+        source = array("h", [v for block in held_signal(frames, 12) for v in block])
+        for rate in (RATE, 26040):
+            for lag in (0.0, 0.5):
+                with self.subTest(rate=rate, lag=lag):
+                    ref = audiotone.SampleHold(audiocore.RawSample(
+                        source, sample_rate=RATE, channel_count=1), num=RATE, den=rate)
+                    steps = array("h")
+                    while len(steps) < len(source):
+                        steps.extend(array("h", bytes(audiocore.get_buffer(ref)[1])))
+
+                    graph = ag.Graph(sample_rate=RATE, frames=frames, buffers=1, nodes=1)
+                    wire = graph.buffer()
+                    node = graph.add(ag.SAMPLE_HOLD, ag.ALWAYS, (wire,), wire)
+                    graph.set(node, ag.SH_RATE, rate)
+                    graph.set(node, ag.SH_LAG, lag)
+                    pcm = array("h", [0] * frames)
+                    value = 0.0
+                    for start in range(0, len(source), frames):
+                        graph.write(wire, source[start:start + frames])
+                        graph.run(None)
+                        graph.read(wire, pcm)
+                        want = []
+                        for step in steps[start:start + frames]:
+                            value = f32(step + f32(f32(value - step) * lag))
+                            want.append(sat(value))
+                        self.assertEqual(list(pcm), want)
+
+                    graph.set(node, ag.SH_RATE, 0)
+                    graph.set(node, ag.SH_LAG, 0)
+                    graph.run(None)
+                    graph.read(wire, pcm)
+                    self.assertEqual(list(pcm), [steps[len(source) - 1]] * frames)
+
     def test_open_clock_and_no_rate_holds(self):
         g = ag.Graph(sample_rate=RATE, frames=128, channel_count=1, buffers=2, nodes=1)
         src, out = g.buffer(), g.buffer()
@@ -2715,6 +2750,40 @@ class DecayTest(unittest.TestCase):
                                velocity=vel[0] / UNIT)
         return got, want
 
+    def test_constant_gate_matches_the_sample_scan(self):
+        frames = 16
+        graph = ag.Graph(sample_rate=RATE, frames=frames, buffers=5, nodes=5)
+        const_gate, sampled_gate, const_out, scanned_out = (
+            graph.buffer() for _ in range(4))
+        # The gate wire has been used before. Only the last writer matters.
+        graph.add(ag.NOISE, ag.ALWAYS, (), const_gate)
+        const = graph.add(ag.CONST, 0, (), const_gate)
+        graph.add(ag.DECAY, 0, (const_gate,), const_out)
+        graph.add(ag.DECAY, 0, (sampled_gate,), scanned_out)
+
+        got, want = array("h", [0] * frames), array("h", [0] * frames)
+        for level in (3276, 3277, 3277, 3276, 3277, 3276, -32768, 32767):
+            graph.set(const, 0, level)
+            graph.write(sampled_gate, array("h", [level] * frames))
+            graph.run(None)
+            graph.read(const_out, got)
+            graph.read(scanned_out, want)
+            self.assertEqual(got, want, level)
+
+    def test_a_parked_constant_writer_does_not_hide_a_late_edge(self):
+        frames = 16
+        graph = ag.Graph(sample_rate=RATE, frames=frames, buffers=4, nodes=4)
+        gate, source, out = (graph.buffer() for _ in range(3))
+        graph.add(ag.MIX, ag.ALWAYS, (source,), gate)
+        graph.add(ag.CONST, 1, (), gate)
+        graph.add(ag.DECAY, ag.ALWAYS, (gate,), out)
+        block = array("h", [0] * 7 + [12000] * 9)
+        graph.write(source, block)
+        graph.run(None, 0, 0)
+        graph.read(out, block)
+        self.assertEqual(list(block[:7]), [0] * 7)
+        self.assertGreater(block[7], 0)
+
     def test_matches_oneshotenvelopecore(self):
         frames = 128
         for decay_sec in (0.055, 0.2, 1.2):
@@ -4670,6 +4739,19 @@ class RotaryTest(unittest.TestCase):
             (got_l, got_r), (want_l, want_r) = self.compare(settings, frames)
             self.assertLessEqual(worst(got_l, want_l), 1, frames)
             self.assertLessEqual(worst(got_r, want_r), 1, frames)
+
+    def test_rotary_coefficients_follow_drive_changes(self):
+        frames = 128
+        # 0.01 rounds down on the float32 wire and still selects clean drive.
+        drives = [2.0] * 20 + [8.0] * 20 + [0.01] * 20 + [3.0] * 20
+        settings = [(ag.ROTARY_FAST, drive, 7.0) for drive in drives]
+        got, want = self.compare(settings, frames)
+        for side, reference in zip(got, want):
+            self.assertLess(self.rms(side, reference), 1.0)
+
+        clean = [(speed, 0.0 if drive == 0.01 else drive, volume)
+                 for speed, drive, volume in settings]
+        self.assertEqual(got, self.compare(clean, frames)[0])
 
     def test_knob_guards(self):
         frames = 64

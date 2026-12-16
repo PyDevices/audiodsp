@@ -313,6 +313,11 @@ typedef struct {
     double drum_speed;
     double horn_phase;
     double drum_phase;
+    // Glide depends only on the length of a render at this sample rate.
+    uint32_t glide_frames;
+    double alpha_horn, alpha_drum;
+    // The amplifier's coefficient depends only on the drive setting.
+    float drive, gain, norm;
     // The crossover: synthio.Biquad's low-pass at 800 Hz, as LPG runs it.
     graph_lpg_t xover;
     // The horn's and the drum's bands, in counts, for the swept delays.
@@ -447,6 +452,48 @@ bool audiodsp_graph_kind_built(audiodsp_graph_kind_t kind) {
     }
     #endif
     return kind < AUDIODSP_GRAPH_KINDS;
+}
+
+// Whether writing at dst would start inside the source wire.
+static bool wire_starts_in(const int16_t *dst, const int16_t *src, size_t bytes) {
+    return src != NULL && (uintptr_t)dst - (uintptr_t)src < bytes;
+}
+
+// Work back from the reader because buffer ids may be reused. A writer
+// in an independently enabled group may leave existing samples in the
+// buffer, so its output cannot be treated as constant here.
+static bool constant_gate(const audiodsp_graph_t *graph, int16_t input,
+    uint32_t group) {
+    if (input == AUDIODSP_GRAPH_NONE) {
+        return false;
+    }
+    const int16_t *gate = graph->bufs[input];
+    const size_t bytes = (size_t)graph->frames * sizeof(*gate);
+    for (uint32_t i = graph->nnodes; i > 0u; --i) {
+        const audiodsp_graph_node_t *producer = audiodsp_graph_node(graph, i - 1u);
+        if (producer->kind == AUDIODSP_GRAPH_OUT) {
+            // Its destination is supplied to render(), and can alias a wire.
+            return false;
+        }
+        const int16_t *out = graph->bufs[producer->output];
+        if (out == gate) {
+            return producer->kind == AUDIODSP_GRAPH_CONST &&
+                (producer->group == AUDIODSP_GRAPH_ALWAYS || producer->group == group);
+        }
+        if (wire_starts_in(out, gate, bytes) || wire_starts_in(gate, out, bytes)) {
+            return false;
+        }
+        if (producer->kind == AUDIODSP_GRAPH_PAN ||
+            producer->kind == AUDIODSP_GRAPH_TREMOLO ||
+            producer->kind == AUDIODSP_GRAPH_SPRING ||
+            producer->kind == AUDIODSP_GRAPH_ROTARY) {
+            const int16_t *right = graph->bufs[(int16_t)producer->arg];
+            if (wire_starts_in(right, gate, bytes) || wire_starts_in(gate, right, bytes)) {
+                return false;
+            }
+        }
+    }
+    return false;
 }
 
 int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
@@ -696,6 +743,7 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             d->high = false;
             d->ringing = false;
             d->strikes = 0u;
+            node->constant_gate = constant_gate(graph, node->inputs[0], node->group);
             d->has_table = false;
             node->param[AUDIODSP_GRAPH_DECAY_DECAY] = 0.2f;
             node->param[AUDIODSP_GRAPH_DECAY_RESTRIKE] = 0.01f;
@@ -761,6 +809,8 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             d->drum_speed = 0.7;
             d->horn_phase = 0.0;
             d->drum_phase = 0.0;
+            d->glide_frames = 0u;
+            d->drive = -1.0f;
             d->xover.cutoff = 0.0;
             node->param[AUDIODSP_GRAPH_ROTARY_SPEED] = (float)AUDIODSP_GRAPH_ROTARY_SLOW;
             node->param[AUDIODSP_GRAPH_ROTARY_DRIVE] = 2.0f;
@@ -1928,40 +1978,80 @@ static void run_sample_hold(const audiodsp_graph_t *graph,
         lag = 0.999999f;
     }
     int16_t staircase[AUDIODSP_GRAPH_MAX_FRAMES];
+    // Staging still protects a caller's wires if the output starts partway
+    // into either input and a direct write would replace unread samples.
+    const size_t bytes = (size_t)frames * sizeof(*out);
+    const bool overlap = (out != signal && wire_starts_in(out, signal, bytes)) ||
+        (out != clock && wire_starts_in(out, clock, bytes));
+    int16_t *steps = lag == 0.0f && !overlap ? out : staircase;
+    const int16_t *levels = steps;
     float held = d->held;
     if (clock != NULL) {
         // Every rising edge latches the signal's sample at that edge: the
         // clock above 0.1 on the wire is high, as an envelope's gate is.
+        const int16_t threshold = (int16_t)ENV_GATE_THRESHOLD;
         bool high = d->high;
         for (uint32_t i = 0; i < frames; ++i) {
-            const bool g = (float)clock[i] > ENV_GATE_THRESHOLD;
+            const bool g = clock[i] > threshold;
             if (g && !high) {
                 held = signal != NULL ? (float)signal[i] : 0.0f;
             }
             high = g;
-            staircase[i] = (int16_t)held;
+            steps[i] = (int16_t)held;
         }
         d->high = high;
     } else if (d->rate != 0u && signal != NULL) {
-        audiodsp_samplehold_process(&d->config, &d->state,
-            (uint8_t *)staircase, (const uint8_t *)signal, frames,
-            sizeof(int16_t));
-        held = (float)staircase[frames - 1];
+        if (d->config.num == 1u) {
+            // Every frame latches. Keep the last one for a later change of
+            // clock or rate, and use the input directly for the lag pass.
+            const int16_t last = signal[frames - 1u];
+            memcpy(d->state.held, &last, sizeof(last));
+            held = (float)last;
+            if (lag == 0.0f) {
+                if (out != signal) {
+                    memmove(out, signal, bytes);
+                }
+                levels = out;
+            } else if (overlap) {
+                memcpy(staircase, signal, bytes);
+            } else {
+                levels = signal;
+            }
+        } else {
+            int16_t last;
+            memcpy(&last, d->state.held, sizeof(last));
+            uint32_t phase = d->state.phase;
+            const uint32_t num = d->config.num;
+            const uint32_t den = d->config.den;
+            for (uint32_t i = 0; i < frames; ++i) {
+                phase += den;
+                if (phase >= num) {
+                    phase -= num;
+                    last = signal[i];
+                }
+                steps[i] = last;
+            }
+            d->state.phase = phase;
+            memcpy(d->state.held, &last, sizeof(last));
+            held = (float)last;
+        }
     } else {
         for (uint32_t i = 0; i < frames; ++i) {
-            staircase[i] = (int16_t)held;
+            steps[i] = (int16_t)held;
         }
     }
     d->held = held;
     if (lag == 0.0f) {
-        memcpy(out, staircase, frames * sizeof(int16_t));
+        if (levels != out) {
+            memcpy(out, levels, bytes);
+        }
         d->out = held;
         return;
     }
     // out slews toward what is held with a one-pole of coefficient `lag`.
     float v = d->out;
     for (uint32_t i = 0; i < frames; ++i) {
-        const float h = (float)staircase[i];
+        const float h = (float)levels[i];
         v = h + (v - h) * lag;
         out[i] = sat16(v);
     }
@@ -3404,16 +3494,26 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
 
     // The first rising edge of the trigger this block, as MODAL finds it.
     int32_t rising = -1;
-    if (gate != NULL) {
-        bool high = d->high;
-        for (uint32_t i = 0; i < frames; ++i) {
-            const bool now = (float)gate[i] > DECAY_THRESHOLD;
-            if (now && !high && rising < 0) {
-                rising = (int32_t)i;
+    if (gate != NULL && frames > 0u) {
+        // The int16 gate crosses 0.1 * 32768 at sample value 3277.
+        const int16_t threshold = (int16_t)DECAY_THRESHOLD;
+        if (n->constant_gate) {
+            const bool high = gate[0] > threshold;
+            rising = high && !d->high ? 0 : -1;
+            d->high = high;
+        } else {
+            uint32_t i = 0;
+            if (d->high) {
+                while (i < frames && gate[i] > threshold) {
+                    ++i;
+                }
             }
-            high = now;
+            while (i < frames && gate[i] <= threshold) {
+                ++i;
+            }
+            rising = i < frames ? (int32_t)i : -1;
+            d->high = gate[frames - 1u] > threshold;
         }
-        d->high = high;
     }
     // Nothing ringing and no strike this block: the envelope writes silence
     // and leaves its state as it was, so the block is that silence.
@@ -3970,11 +4070,14 @@ static inline float rotary_read(const float *ring, uint32_t idx, float delay,
 // usual case) one turn is added or taken off; beyond that, which a low sample
 // rate reaches, the whole turns are dropped.
 static inline float rotary_cos(float turns) {
+    if (turns >= 0.0f && turns < 1.0f) {
+        return lfo_sine(turns);
+    }
     if (turns >= 1.0f && turns < 2.0f) {
         turns -= 1.0f;
     } else if (turns < 0.0f && turns >= -1.0f) {
         turns += 1.0f;
-    } else if (!(turns >= 0.0f && turns < 1.0f)) {
+    } else {
         if (!(turns > -1.0e9f && turns < 1.0e9f)) {
             return lfo_sine(0.0f);
         }
@@ -4016,23 +4119,27 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
     const int32_t mode = ((round_even(pick) % 3) + 3) % 3;
     static const double horn_targets[3] = {0.0, 0.8, 6.8};
     static const double drum_targets[3] = {0.0, 0.7, 5.9};
-    const double block_dt = (double)frames / sr;
-    const double alpha_horn = 1.0 - graph_exp2d(-block_dt / 0.35 * LPG_LOG2E);
-    const double alpha_drum = 1.0 - graph_exp2d(-block_dt / 1.35 * LPG_LOG2E);
-    d->horn_speed += (horn_targets[mode] - d->horn_speed) * alpha_horn;
-    d->drum_speed += (drum_targets[mode] - d->drum_speed) * alpha_drum;
+    if (d->glide_frames != frames) {
+        const double block_dt = (double)frames / sr;
+        d->alpha_horn = 1.0 - graph_exp2d(-block_dt / 0.35 * LPG_LOG2E);
+        d->alpha_drum = 1.0 - graph_exp2d(-block_dt / 1.35 * LPG_LOG2E);
+        d->glide_frames = frames;
+    }
+    d->horn_speed += (horn_targets[mode] - d->horn_speed) * d->alpha_horn;
+    d->drum_speed += (drum_targets[mode] - d->drum_speed) * d->alpha_drum;
 
     // 2. The drive, held to 0..10 (a NaN to 0).
-    double drive = (double)n->param[AUDIODSP_GRAPH_ROTARY_DRIVE];
-    drive = !(drive >= 0.0) ? 0.0 : (drive > 10.0 ? 10.0 : drive);
-    const bool clean = drive <= 0.01;
-    float gain_f = 1.0f;
-    float norm_f = 1.0f;
-    if (!clean) {
-        const double gain = 1.0 + (drive / 10.0) * 4.0;
-        gain_f = (float)gain;
-        norm_f = (float)(1.0 / rotary_tanhd(gain * 0.5) * 0.5);
+    float drive = n->param[AUDIODSP_GRAPH_ROTARY_DRIVE];
+    drive = !(drive >= 0.0f) ? 0.0f : (drive > 10.0f ? 10.0f : drive);
+    const bool clean = (double)drive <= 0.01;
+    if (drive != d->drive) {
+        const double gain = 1.0 + ((double)drive / 10.0) * 4.0;
+        d->gain = (float)gain;
+        d->norm = clean ? 1.0f : (float)(1.0 / rotary_tanhd(gain * 0.5) * 0.5);
+        d->drive = drive;
     }
+    const float gain_f = d->gain;
+    const float norm_f = d->norm;
     double volume = (double)n->param[AUDIODSP_GRAPH_ROTARY_VOLUME];
     volume = !(volume >= 0.0) ? 0.0 : (volume > 10.0 ? 10.0 : volume);
     const float vol = (float)((volume / 10.0) * 2.0);
@@ -4128,32 +4235,35 @@ uint32_t audiodsp_graph_run(audiodsp_graph_t *graph, int16_t *out,
     const uint32_t frames = graph->frames;
     float acc[AUDIODSP_GRAPH_MAX_FRAMES];
     uint32_t sounding = 0;
-    for (uint32_t index = 0; index < graph->nnodes; ++index) {
-        audiodsp_graph_node_t *n = audiodsp_graph_node(graph, index);
-        int16_t *dst = n->output == AUDIODSP_GRAPH_NONE
-            ? NULL : graph->bufs[n->output];
+    int16_t *const *bufs = graph->bufs;
+    audiodsp_graph_node_t *n = NULL;
+    for (uint32_t index = 0; index < graph->nnodes; ++index, ++n) {
+        if (index % AUDIODSP_GRAPH_NODE_PAGE == 0u) {
+            n = graph->nodes[index / AUDIODSP_GRAPH_NODE_PAGE];
+        }
         if (n->group != AUDIODSP_GRAPH_ALWAYS && !((enable >> n->group) & 1u)) {
             if (n->ran) {
                 n->ran = false;
-                if (dst != NULL) {
-                    memset(dst, 0, frames * sizeof(int16_t));
+                if (n->output != AUDIODSP_GRAPH_NONE) {
+                    memset(bufs[n->output], 0, frames * sizeof(int16_t));
                 }
                 if (n->kind == AUDIODSP_GRAPH_PAN) {
-                    memset(graph->bufs[((graph_pan_t *)n->data)->right], 0,
+                    memset(bufs[((graph_pan_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 } else if (n->kind == AUDIODSP_GRAPH_TREMOLO) {
-                    memset(graph->bufs[((graph_tremolo_t *)n->data)->right], 0,
+                    memset(bufs[((graph_tremolo_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 } else if (n->kind == AUDIODSP_GRAPH_SPRING) {
-                    memset(graph->bufs[((graph_spring_t *)n->data)->right], 0,
+                    memset(bufs[((graph_spring_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 } else if (n->kind == AUDIODSP_GRAPH_ROTARY) {
-                    memset(graph->bufs[((graph_rotary_t *)n->data)->right], 0,
+                    memset(bufs[((graph_rotary_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 }
             }
             continue;
         }
+        int16_t *dst = n->output == AUDIODSP_GRAPH_NONE ? NULL : bufs[n->output];
         n->ran = true;
         if (n->dirty) {
             derive(graph, n);

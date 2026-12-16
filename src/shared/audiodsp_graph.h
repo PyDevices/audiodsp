@@ -606,11 +606,13 @@ typedef struct {
     // Buffer ids; AUDIODSP_GRAPH_NONE for an input left open.
     int16_t inputs[AUDIODSP_GRAPH_MAX_INPUTS];
     int16_t output;
-    float param[AUDIODSP_GRAPH_MAX_PARAMS];
     // A parameter moved: derive the kernel's config before the next run.
     bool dirty;
     // Ran last block. A node skipped after running zeroes its output once.
     bool ran;
+    // DECAY whose gate is written by a CONST on every active render.
+    bool constant_gate;
+    float param[AUDIODSP_GRAPH_MAX_PARAMS];
     // The `arg` it was built with, which carry() holds a source node to.
     float arg;
     // The kernel's config and state, sized by audiodsp_graph_node_data_size.
