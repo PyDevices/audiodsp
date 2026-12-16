@@ -13,7 +13,7 @@ pip install omnipython-audiodsp. CircuitPython has these modules built in.
 
 Run it:
 
-    micropython audiomodal_simpletest.py
+    micropython audiovoices_modal.py
 
 Tested on: the unix port of MicroPython 1.30 preview, the unix port of
 CircuitPython 11 alpha and CPython 3.12 on Linux, which write identical WAV

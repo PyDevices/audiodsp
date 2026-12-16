@@ -11,7 +11,7 @@ Needs: audiodsp, built into MicroPython or installed on CPython with
 pip install omnipython-audiodsp. CircuitPython has these modules built in.
 
 Run it:
-    micropython audiodsp_simpletest.py
+    micropython audiofilters_chord.py
 
 Tested on: the unix port of MicroPython, the unix port of CircuitPython,
 and CPython 3.12 on Linux.

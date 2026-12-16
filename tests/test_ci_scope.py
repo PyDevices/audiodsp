@@ -26,7 +26,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.jobs("VERSION", "CHANGELOG.md"), set())
 
     def test_examples_are_only_linted(self):
-        self.assertEqual(self.jobs("examples/audiodsp_simpletest.py"), {"lint"})
+        self.assertEqual(self.jobs("examples/audiofilters_chord.py"), {"lint"})
 
     def test_binding_cases_and_their_runner_reach_the_unix_build(self):
         for path in ("tests/bindings/classes.py", "tests/bindings/classes.py.exp", "tests/run_bindings.py"):

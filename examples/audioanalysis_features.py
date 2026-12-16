@@ -14,7 +14,7 @@ pip install omnipython-audiodsp, and a 16-bit PCM WAV file at 16 kHz or
 higher, mono or stereo.
 
 Run it:
-    micropython audiofeatures_simpletest.py
+    micropython audioanalysis_features.py
 
 Tested on: the unix port of MicroPython and CPython 3.12 on Linux.
 """

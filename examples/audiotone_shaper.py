@@ -14,7 +14,7 @@ pip install omnipython-audiodsp. CircuitPython has these modules built in.
 
 Run it:
 
-    micropython audioshaper_simpletest.py
+    micropython audiotone_shaper.py
 
 Tested on: the unix port of MicroPython 1.30 preview, the unix port of
 CircuitPython 11 alpha and CPython 3.12 on Linux, which write identical WAV

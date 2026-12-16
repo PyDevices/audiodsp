@@ -13,7 +13,7 @@ pip install omnipython-audiodsp.
 
 Run it:
 
-    micropython audiofm_simpletest.py
+    micropython audiovoices_fm.py
 
 Tested on: the unix port of MicroPython 1.30 preview and CPython 3.12 on
 Linux, which write identical WAV files.
