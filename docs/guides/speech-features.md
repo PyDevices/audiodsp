@@ -64,7 +64,7 @@ if fe.speaking():
 
 A wake word detector can skip the model while every flag is 0, and an
 intercom can hold the floor while `speaking()` is true.
-[`examples/audiofeatures_voice_activity.py`](../../examples/audiofeatures_voice_activity.py)
+[`examples/audioanalysis_voice_activity.py`](../../examples/audioanalysis_voice_activity.py)
 prints where the speech is in a WAV file. `readinto_raw()` takes the same
 second buffer. Attached to a tap or fed from Python, at any rate, the flags
 come with their slices through the same queue.
