@@ -14,7 +14,7 @@ pip install omnipython-audiodsp.
 
 Run it:
 
-    micropython audiodynamics_simpletest.py
+    micropython audiotone_dynamics.py
 
 Tested on: the unix ports of MicroPython 1.30 preview and CircuitPython
 11.0 alpha, and CPython 3.12 on Linux, which write identical WAV files.

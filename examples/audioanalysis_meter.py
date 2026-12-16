@@ -15,7 +15,7 @@ audioanalysis.
 
 Run it:
 
-    micropython audiometer_simpletest.py
+    micropython audioanalysis_meter.py
 
 Tested on: the unix port of MicroPython 1.30 preview and CPython 3.12 on
 Linux, which print the same lines.

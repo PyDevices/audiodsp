@@ -12,7 +12,7 @@ buf = bytearray(audioanalysis.FEATURE_SIZE * 10)
 n = fe.readinto(buf)                   # n whole slices of 40 int8
 ```
 
-[`examples/audiofeatures_simpletest.py`](../../examples/audiofeatures_simpletest.py)
+[`examples/audioanalysis_features.py`](../../examples/audioanalysis_features.py)
 prints the slices of a WAV file, one row of characters each.
 
 On a board it can listen without Python touching a sample.

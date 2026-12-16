@@ -13,7 +13,7 @@ pip install omnipython-audiodsp.
 
 Run it:
 
-    micropython audioconvolve_simpletest.py
+    micropython audiospace_convolve.py
 
 Tested on: the unix port of MicroPython 1.30 preview and CPython 3.12 on
 Linux, which write identical WAV files.
