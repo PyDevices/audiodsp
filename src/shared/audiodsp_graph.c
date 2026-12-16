@@ -4235,32 +4235,35 @@ uint32_t audiodsp_graph_run(audiodsp_graph_t *graph, int16_t *out,
     const uint32_t frames = graph->frames;
     float acc[AUDIODSP_GRAPH_MAX_FRAMES];
     uint32_t sounding = 0;
-    for (uint32_t index = 0; index < graph->nnodes; ++index) {
-        audiodsp_graph_node_t *n = audiodsp_graph_node(graph, index);
-        int16_t *dst = n->output == AUDIODSP_GRAPH_NONE
-            ? NULL : graph->bufs[n->output];
+    int16_t *const *bufs = graph->bufs;
+    audiodsp_graph_node_t *n = NULL;
+    for (uint32_t index = 0; index < graph->nnodes; ++index, ++n) {
+        if (index % AUDIODSP_GRAPH_NODE_PAGE == 0u) {
+            n = graph->nodes[index / AUDIODSP_GRAPH_NODE_PAGE];
+        }
         if (n->group != AUDIODSP_GRAPH_ALWAYS && !((enable >> n->group) & 1u)) {
             if (n->ran) {
                 n->ran = false;
-                if (dst != NULL) {
-                    memset(dst, 0, frames * sizeof(int16_t));
+                if (n->output != AUDIODSP_GRAPH_NONE) {
+                    memset(bufs[n->output], 0, frames * sizeof(int16_t));
                 }
                 if (n->kind == AUDIODSP_GRAPH_PAN) {
-                    memset(graph->bufs[((graph_pan_t *)n->data)->right], 0,
+                    memset(bufs[((graph_pan_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 } else if (n->kind == AUDIODSP_GRAPH_TREMOLO) {
-                    memset(graph->bufs[((graph_tremolo_t *)n->data)->right], 0,
+                    memset(bufs[((graph_tremolo_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 } else if (n->kind == AUDIODSP_GRAPH_SPRING) {
-                    memset(graph->bufs[((graph_spring_t *)n->data)->right], 0,
+                    memset(bufs[((graph_spring_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 } else if (n->kind == AUDIODSP_GRAPH_ROTARY) {
-                    memset(graph->bufs[((graph_rotary_t *)n->data)->right], 0,
+                    memset(bufs[((graph_rotary_t *)n->data)->right], 0,
                         frames * sizeof(int16_t));
                 }
             }
             continue;
         }
+        int16_t *dst = n->output == AUDIODSP_GRAPH_NONE ? NULL : bufs[n->output];
         n->ran = true;
         if (n->dirty) {
             derive(graph, n);

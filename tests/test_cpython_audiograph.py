@@ -66,6 +66,33 @@ class TheModule(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("GRAPH PASS", result.stdout)
 
+    def test_parked_stereo_outputs_clear_once_across_node_pages(self):
+        def render(padding):
+            graph = ag.Graph(frames=8, buffers=4, nodes=padding + 2)
+            unused, signal, left, right = (graph.buffer() for _ in range(4))
+            for _ in range(padding):
+                graph.add(ag.CONST, ag.ALWAYS, (), unused)
+            source = graph.add(ag.CONST, ag.ALWAYS, (), signal)
+            graph.set(source, 0, 8000)
+            graph.add(ag.PAN, 0, (signal,), left, right)
+            pcm = array("h", [0] * 8)
+            blocks = []
+            for enable in (1, 0, 0, 1):
+                graph.run(None, 0, enable)
+                for wire in (left, right):
+                    graph.read(wire, pcm)
+                    blocks.append(tuple(pcm))
+                    if not enable:
+                        graph.write(wire, array("h", [1234] * 8))
+            return blocks
+
+        before, after = render(0), render(63)
+        self.assertEqual(after, before)
+        self.assertTrue(all(before[0]) and all(before[1]))
+        self.assertEqual(before[2:4], [(0,) * 8] * 2)
+        self.assertEqual(before[4:6], [(1234,) * 8] * 2)
+        self.assertEqual(before[6:], before[:2])
+
     def test_every_name_the_board_exports(self):
         table = (ROOT / "src" / "audiograph" / "module.c").read_text()
         names = set(re.findall(r"MP_ROM_QSTR\(MP_QSTR_(\w+)\)", table))
