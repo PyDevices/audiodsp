@@ -470,6 +470,52 @@ static void render_sine(
     state->phase = phase;
 }
 
+// Mono with a contiguous pitch wire. Convert CV to a step only when the
+// pitch sample changes. Phase still advances through every rounded addition.
+static void render_mono_pitched_sine(
+    const audiodsp_oscillator_config_t *config,
+    audiodsp_oscillator_state_t *state, int16_t *out, uint32_t frames,
+    const int16_t *pitch) {
+    const float gain = config->gain;
+    const float base = config->frequency * config->inv_rate;
+    const float pitch_scale = config->pitch_scale;
+    float phase = state->phase;
+    bool high = state->pulse_high != 0;
+    float sine = state->pending[SINE];
+    int32_t last = pitch[0];
+    float ratio = state->pitch_ratio;
+    if (last != state->pitch_last || pitch_scale != state->pitch_scale) {
+        ratio = audiodsp_exp2_poly((float)last * pitch_scale);
+    }
+    float dt = clampf(base * ratio, config->dt_min, config->dt_max);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const int32_t value = pitch[i];
+        if (value != last) {
+            last = value;
+            ratio = audiodsp_exp2_poly((float)last * pitch_scale);
+            dt = clampf(base * ratio, config->dt_min, config->dt_max);
+        }
+        phase += dt;
+        if (phase >= 1.0f) {
+            phase -= 1.0f;
+            high = true;
+        }
+        out[i] = to_s16((0.0f + sine) * gain);
+        sine = 0.0f + sin_cycle(phase);
+    }
+    state->pitch_last = last;
+    state->pitch_scale = pitch_scale;
+    state->pitch_ratio = ratio;
+    state->phase = phase;
+    // Within the final cycle phase can only advance. Only a wrap can raise
+    // the pulse again, so its fall can be checked at the final phase.
+    state->pulse_high = high && phase < config->pulse_width;
+    state->pending[SAW] = 0.0f;
+    state->pending[PULSE] = 0.0f;
+    state->pending[TRIANGLE] = 0.0f;
+    state->pending[SINE] = sine;
+}
+
 // A mono saw with its pitch, its pulse width or both patched in: every synth
 // voice's oscillator. The loop below, sample for sample, with what a saw never
 // reads left out and what it carries from sample to sample kept in locals
@@ -560,7 +606,12 @@ void audiodsp_oscillator_process_s16(
             }
             if (config->waveform[0] == AUDIODSP_OSCILLATOR_SINE &&
                 (channels == 1u || config->waveform[1] == AUDIODSP_OSCILLATOR_SINE)) {
-                render_sine(config, state, out, frames, channels, pitch, strides[0]);
+                if (channels == 1u && pitch != NULL && strides[0] == 1u &&
+                    config->pitch_scale == config->pitch_scale) {
+                    render_mono_pitched_sine(config, state, out, frames, pitch);
+                } else {
+                    render_sine(config, state, out, frames, channels, pitch, strides[0]);
+                }
                 return;
             }
         }
