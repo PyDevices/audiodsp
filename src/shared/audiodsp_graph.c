@@ -454,6 +454,48 @@ bool audiodsp_graph_kind_built(audiodsp_graph_kind_t kind) {
     return kind < AUDIODSP_GRAPH_KINDS;
 }
 
+// Whether writing at dst would start inside the source wire.
+static bool wire_starts_in(const int16_t *dst, const int16_t *src, size_t bytes) {
+    return src != NULL && (uintptr_t)dst - (uintptr_t)src < bytes;
+}
+
+// Work back from the reader because buffer ids may be reused. A writer
+// in an independently enabled group may leave existing samples in the
+// buffer, so its output cannot be treated as constant here.
+static bool constant_gate(const audiodsp_graph_t *graph, int16_t input,
+    uint32_t group) {
+    if (input == AUDIODSP_GRAPH_NONE) {
+        return false;
+    }
+    const int16_t *gate = graph->bufs[input];
+    const size_t bytes = (size_t)graph->frames * sizeof(*gate);
+    for (uint32_t i = graph->nnodes; i > 0u; --i) {
+        const audiodsp_graph_node_t *producer = audiodsp_graph_node(graph, i - 1u);
+        if (producer->kind == AUDIODSP_GRAPH_OUT) {
+            // Its destination is supplied to render(), and can alias a wire.
+            return false;
+        }
+        const int16_t *out = graph->bufs[producer->output];
+        if (out == gate) {
+            return producer->kind == AUDIODSP_GRAPH_CONST &&
+                (producer->group == AUDIODSP_GRAPH_ALWAYS || producer->group == group);
+        }
+        if (wire_starts_in(out, gate, bytes) || wire_starts_in(gate, out, bytes)) {
+            return false;
+        }
+        if (producer->kind == AUDIODSP_GRAPH_PAN ||
+            producer->kind == AUDIODSP_GRAPH_TREMOLO ||
+            producer->kind == AUDIODSP_GRAPH_SPRING ||
+            producer->kind == AUDIODSP_GRAPH_ROTARY) {
+            const int16_t *right = graph->bufs[(int16_t)producer->arg];
+            if (wire_starts_in(right, gate, bytes) || wire_starts_in(gate, right, bytes)) {
+                return false;
+            }
+        }
+    }
+    return false;
+}
+
 int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
     uint32_t group, const int16_t *inputs, uint32_t ninputs, int16_t output,
     void *data, float arg) {
@@ -701,6 +743,7 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             d->high = false;
             d->ringing = false;
             d->strikes = 0u;
+            node->constant_gate = constant_gate(graph, node->inputs[0], node->group);
             d->has_table = false;
             node->param[AUDIODSP_GRAPH_DECAY_DECAY] = 0.2f;
             node->param[AUDIODSP_GRAPH_DECAY_RESTRIKE] = 0.01f;
@@ -3411,16 +3454,26 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
 
     // The first rising edge of the trigger this block, as MODAL finds it.
     int32_t rising = -1;
-    if (gate != NULL) {
-        bool high = d->high;
-        for (uint32_t i = 0; i < frames; ++i) {
-            const bool now = (float)gate[i] > DECAY_THRESHOLD;
-            if (now && !high && rising < 0) {
-                rising = (int32_t)i;
+    if (gate != NULL && frames > 0u) {
+        // The int16 gate crosses 0.1 * 32768 at sample value 3277.
+        const int16_t threshold = (int16_t)DECAY_THRESHOLD;
+        if (n->constant_gate) {
+            const bool high = gate[0] > threshold;
+            rising = high && !d->high ? 0 : -1;
+            d->high = high;
+        } else {
+            uint32_t i = 0;
+            if (d->high) {
+                while (i < frames && gate[i] > threshold) {
+                    ++i;
+                }
             }
-            high = now;
+            while (i < frames && gate[i] <= threshold) {
+                ++i;
+            }
+            rising = i < frames ? (int32_t)i : -1;
+            d->high = gate[frames - 1u] > threshold;
         }
-        d->high = high;
     }
     // Nothing ringing and no strike this block: the envelope writes silence
     // and leaves its state as it was, so the block is that silence.

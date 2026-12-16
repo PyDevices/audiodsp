@@ -2692,6 +2692,40 @@ class DecayTest(unittest.TestCase):
                                velocity=vel[0] / UNIT)
         return got, want
 
+    def test_constant_gate_matches_the_sample_scan(self):
+        frames = 16
+        graph = ag.Graph(sample_rate=RATE, frames=frames, buffers=5, nodes=5)
+        const_gate, sampled_gate, const_out, scanned_out = (
+            graph.buffer() for _ in range(4))
+        # The gate wire has been used before. Only the last writer matters.
+        graph.add(ag.NOISE, ag.ALWAYS, (), const_gate)
+        const = graph.add(ag.CONST, 0, (), const_gate)
+        graph.add(ag.DECAY, 0, (const_gate,), const_out)
+        graph.add(ag.DECAY, 0, (sampled_gate,), scanned_out)
+
+        got, want = array("h", [0] * frames), array("h", [0] * frames)
+        for level in (3276, 3277, 3277, 3276, 3277, 3276, -32768, 32767):
+            graph.set(const, 0, level)
+            graph.write(sampled_gate, array("h", [level] * frames))
+            graph.run(None)
+            graph.read(const_out, got)
+            graph.read(scanned_out, want)
+            self.assertEqual(got, want, level)
+
+    def test_a_parked_constant_writer_does_not_hide_a_late_edge(self):
+        frames = 16
+        graph = ag.Graph(sample_rate=RATE, frames=frames, buffers=4, nodes=4)
+        gate, source, out = (graph.buffer() for _ in range(3))
+        graph.add(ag.MIX, ag.ALWAYS, (source,), gate)
+        graph.add(ag.CONST, 1, (), gate)
+        graph.add(ag.DECAY, ag.ALWAYS, (gate,), out)
+        block = array("h", [0] * 7 + [12000] * 9)
+        graph.write(source, block)
+        graph.run(None, 0, 0)
+        graph.read(out, block)
+        self.assertEqual(list(block[:7]), [0] * 7)
+        self.assertGreater(block[7], 0)
+
     def test_matches_oneshotenvelopecore(self):
         frames = 128
         for decay_sec in (0.055, 0.2, 1.2):
