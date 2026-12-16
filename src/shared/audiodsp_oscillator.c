@@ -472,28 +472,37 @@ static void render_sine(
 
 // Mono with a contiguous pitch wire. Convert CV to a step only when the
 // pitch sample changes. Phase still advances through every rounded addition.
-static void render_mono_pitched_sine(
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline void render_mono_sine(
     const audiodsp_oscillator_config_t *config,
     audiodsp_oscillator_state_t *state, int16_t *out, uint32_t frames,
-    const int16_t *pitch) {
+    const int16_t *pitch, bool varying_pitch) {
     const float gain = config->gain;
     const float base = config->frequency * config->inv_rate;
     const float pitch_scale = config->pitch_scale;
     float phase = state->phase;
     bool high = state->pulse_high != 0;
     float sine = state->pending[SINE];
-    int32_t last = pitch[0];
+    int32_t last = 0;
     float ratio = state->pitch_ratio;
-    if (last != state->pitch_last || pitch_scale != state->pitch_scale) {
-        ratio = audiodsp_exp2_poly((float)last * pitch_scale);
-    }
-    float dt = clampf(base * ratio, config->dt_min, config->dt_max);
-    for (uint32_t i = 0; i < frames; ++i) {
-        const int32_t value = pitch[i];
-        if (value != last) {
-            last = value;
+    float dt = config->base_dt;
+    if (pitch != NULL) {
+        last = pitch[0];
+        if (last != state->pitch_last || pitch_scale != state->pitch_scale) {
             ratio = audiodsp_exp2_poly((float)last * pitch_scale);
-            dt = clampf(base * ratio, config->dt_min, config->dt_max);
+        }
+        dt = clampf(base * ratio, config->dt_min, config->dt_max);
+    }
+    for (uint32_t i = 0; i < frames; ++i) {
+        if (varying_pitch) {
+            const int32_t value = pitch[i];
+            if (value != last) {
+                last = value;
+                ratio = audiodsp_exp2_poly((float)last * pitch_scale);
+                dt = clampf(base * ratio, config->dt_min, config->dt_max);
+            }
         }
         phase += dt;
         if (phase >= 1.0f) {
@@ -503,9 +512,11 @@ static void render_mono_pitched_sine(
         out[i] = to_s16((0.0f + sine) * gain);
         sine = 0.0f + sin_cycle(phase);
     }
-    state->pitch_last = last;
-    state->pitch_scale = pitch_scale;
-    state->pitch_ratio = ratio;
+    if (pitch != NULL) {
+        state->pitch_last = last;
+        state->pitch_scale = pitch_scale;
+        state->pitch_ratio = ratio;
+    }
     state->phase = phase;
     // Within the final cycle phase can only advance. Only a wrap can raise
     // the pulse again, so its fall can be checked at the final phase.
@@ -606,9 +617,20 @@ void audiodsp_oscillator_process_s16(
             }
             if (config->waveform[0] == AUDIODSP_OSCILLATOR_SINE &&
                 (channels == 1u || config->waveform[1] == AUDIODSP_OSCILLATOR_SINE)) {
-                if (channels == 1u && pitch != NULL && strides[0] == 1u &&
+                if (channels == 1u && pitch == NULL) {
+                    render_mono_sine(config, state, out, frames, NULL, false);
+                } else if (channels == 1u && pitch != NULL && strides[0] == 1u &&
                     config->pitch_scale == config->pitch_scale) {
-                    render_mono_pitched_sine(config, state, out, frames, pitch);
+                    // A pitch envelope at rest or with zero depth gives a
+                    // zero wire. Prove that once in blocks of up to 256.
+                    static const int16_t zero_pitch[256];
+                    if (frames <= sizeof(zero_pitch) / sizeof(zero_pitch[0]) &&
+                        pitch[0] == 0 && pitch[frames - 1] == 0 &&
+                        memcmp(pitch, zero_pitch, frames * sizeof(*pitch)) == 0) {
+                        render_mono_sine(config, state, out, frames, pitch, false);
+                    } else {
+                        render_mono_sine(config, state, out, frames, pitch, true);
+                    }
                 } else {
                     render_sine(config, state, out, frames, channels, pitch, strides[0]);
                 }
