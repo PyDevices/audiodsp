@@ -1,3 +1,8 @@
+## v0.6.21rc9 (2026-12-17)
+
+- ci: bump pypa/cibuildwheel from 4.3.5 to 4.4.0 in the actions group (#506)
+- examples: a simpletest for every module, under its current name (#545)
+
 ## v0.6.21rc8 (2026-12-16)
 
 - audiograph: render organ and drum graphs with less work (#543)
