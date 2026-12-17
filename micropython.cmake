@@ -517,4 +517,16 @@ if(AUDIODSP_METER_IRAM AND (CONFIG_IDF_TARGET_ARCH_RISCV OR CONFIG_IDF_TARGET_AR
         "AUDIODSP_METER_HOT=__attribute__((section(\".iram1.audiometer\")))")
 endif()
 
+# A firmware built for size still compiles audiodsp's own C for speed: at -Os
+# the instruments and effects take 10-15% longer to render each block. ESP-IDF
+# compiles these sources in two directories, so the option goes on both; it
+# comes after the firmware's -Os on the command line, which makes it win.
+if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
+    get_target_property(_mpaudio_c_sources usermod_mpaudio INTERFACE_SOURCES)
+    list(FILTER _mpaudio_c_sources INCLUDE REGEX "^${MPAUDIO_SRC_DIR}/.*[.]c$")
+    set_property(SOURCE ${_mpaudio_c_sources}
+        DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}"
+        APPEND PROPERTY COMPILE_OPTIONS -O2)
+endif()
+
 target_link_libraries(usermod INTERFACE usermod_mpaudio)
