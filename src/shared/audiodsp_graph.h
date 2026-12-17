@@ -678,6 +678,11 @@ typedef struct {
     // nodes' (audiodsp_graph_shadow()): what set() last stored, so get()
     // reads back the same value whoever renders. NULL for none.
     float **shadow;
+#ifdef AUDIODSP_GRAPH_PROFILE
+    uint64_t *node_cycles;
+    uint64_t run_cycles;
+    uint32_t run_blocks;
+#endif
 } audiodsp_graph_t;
 
 // The tables are paged so that a large patch never asks a fragmented heap

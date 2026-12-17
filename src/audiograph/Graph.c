@@ -200,6 +200,9 @@ static mp_obj_t audiograph_graph_make_new(const mp_obj_type_t *type,
         (uint32_t)frames, (uint32_t)channels, bufs, (uint32_t)buffers, table,
         (uint32_t)nodes);
     audiodsp_graph_queue_init(&self->graph, records, (uint32_t)queue, shadow);
+#ifdef AUDIODSP_GRAPH_PROFILE
+    self->graph.node_cycles = graph_alloc(chain, sizeof(uint64_t) * (size_t)nodes);
+#endif
     self->out = graph_alloc(&self->out_blocks, sizeof(int16_t) * 2u * (size_t)frames * (size_t)channels);
     self->which = 0;
     self->pumped = false;
@@ -663,6 +666,47 @@ static mp_obj_t audiograph_graph_stats(mp_obj_t self_in) {
 static MP_DEFINE_CONST_FUN_OBJ_1(audiograph_graph_stats_obj,
     audiograph_graph_stats);
 
+#ifdef AUDIODSP_GRAPH_PROFILE
+// None resets counters. A writable buffer receives <QII then <QII per node:
+// The header stores cycles, blocks and node count. Each row stores cycles, index and kind.
+static mp_obj_t audiograph_graph_cycle_profile(mp_obj_t self_in, mp_obj_t output) {
+    audiograph_graph_obj_t *self = graph_self(self_in);
+    audiodsp_graph_t *graph = &self->graph;
+    const uint32_t count = graph->nnodes;
+    if (output == mp_const_none) {
+        audiodsp_pump_lock_acquire();
+        memset(graph->node_cycles, 0, sizeof(uint64_t) * count);
+        graph->run_cycles = 0;
+        graph->run_blocks = 0;
+        audiodsp_pump_lock_release();
+        return mp_const_none;
+    }
+
+    mp_buffer_info_t info;
+    mp_get_buffer_raise(output, &info, MP_BUFFER_WRITE);
+    if (info.len < 16u * (count + 1u)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("cycle profile buffer is too small"));
+    }
+
+    uint8_t *dest = info.buf;
+    audiodsp_pump_lock_acquire();
+    memcpy(dest, &graph->run_cycles, 8);
+    memcpy(dest + 8, &graph->run_blocks, 4);
+    memcpy(dest + 12, &count, 4);
+    for (uint32_t index = 0; index < count; ++index) {
+        const uint32_t kind = audiodsp_graph_node(graph, index)->kind;
+        dest += 16;
+        memcpy(dest, &graph->node_cycles[index], 8);
+        memcpy(dest + 8, &index, 4);
+        memcpy(dest + 12, &kind, 4);
+    }
+    audiodsp_pump_lock_release();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(audiograph_graph_cycle_profile_obj,
+    audiograph_graph_cycle_profile);
+#endif
+
 // run(out=None, block=0, enable=0xFFFFFFFF): renders one block into `out`
 // at block `block` (frames * channel_count samples each), and returns the
 // mask of groups whose envelopes are still sounding.
@@ -814,6 +858,9 @@ static const mp_rom_map_elem_t audiograph_graph_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_commit), MP_ROM_PTR(&audiograph_graph_commit_obj) },
     { MP_ROM_QSTR(MP_QSTR_sounding), MP_ROM_PTR(&audiograph_graph_sounding_obj) },
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&audiograph_graph_stats_obj) },
+#ifdef AUDIODSP_GRAPH_PROFILE
+    { MP_ROM_QSTR(MP_QSTR_cycle_profile), MP_ROM_PTR(&audiograph_graph_cycle_profile_obj) },
+#endif
     { MP_ROM_QSTR(MP_QSTR__set_now), MP_ROM_PTR(&audiograph_graph_set_now_obj) },
     AUDIOSAMPLE_FIELDS,
     { MP_ROM_QSTR(MP_QSTR_buffer), MP_ROM_PTR(&audiograph_graph_buffer_obj) },

@@ -412,6 +412,11 @@ void audiodsp_graph_init(audiodsp_graph_t *graph, uint32_t sample_rate,
     graph->nodes = nodes;
     graph->max_nodes = max_nodes;
     graph->nnodes = 0;
+#ifdef AUDIODSP_GRAPH_PROFILE
+    graph->node_cycles = NULL;
+    graph->run_cycles = 0;
+    graph->run_blocks = 0;
+#endif
     graph->sounding = 0;
     graph->enable = 0xFFFFFFFFu;
     graph->pub_sounding = 0;
@@ -2031,6 +2036,12 @@ static void mix_input(float *acc, const int16_t *in, float *now, float g1,
     uint32_t frames, uint32_t mode, float base, int16_t *out) {
     const float g0 = *now;
     *now = g1;
+    if (mode == (MIX_FIRST | MIX_LAST) && base == 0.0f && g0 == 1.0f && g1 == 1.0f) {
+        if (out != in) {
+            memcpy(out, in, frames * sizeof(int16_t));
+        }
+        return;
+    }
     if (g0 == g1) {
         switch (mode) {
             case MIX_FIRST:
@@ -2073,6 +2084,23 @@ static void mix_input(float *acc, const int16_t *in, float *now, float g1,
     }
 }
 
+// An input known silent can be dropped if its entire gain ramp is finite.
+static bool silent_gain(float now, float target) {
+    return fabsf(now) <= 0x1p125f && fabsf(target) <= 0x1p125f;
+}
+
+static uint32_t silent_inputs(const audiodsp_graph_t *graph,
+    const audiodsp_graph_node_t *n, uint32_t frames) {
+    uint32_t silent = 0;
+    for (uint32_t k = 0; k < n->ninputs; ++k) {
+        if (n->inputs[k] == AUDIODSP_GRAPH_NONE ||
+            silent16(graph->bufs[n->inputs[k]], frames)) {
+            silent |= 1u << k;
+        }
+    }
+    return silent;
+}
+
 AUDIODSP_GRAPH_HOT
 static void run_mix(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
     int16_t *out, uint32_t frames, float *acc) {
@@ -2084,34 +2112,28 @@ static void run_mix(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         }
         d->primed = true;
     }
-    if (offset == 0.0f) {
-        bool quiet = true;
-        for (uint32_t k = 0; k < n->ninputs && quiet; ++k) {
+    const uint32_t silent = silent_inputs(graph, n, frames);
+    const bool quiet = offset == 0.0f && silent == ((1u << n->ninputs) - 1u);
+    if (quiet) {
+        for (uint32_t k = 0; k < n->ninputs; ++k) {
             if (n->inputs[k] != AUDIODSP_GRAPH_NONE) {
-                quiet = silent16(graph->bufs[n->inputs[k]], frames);
+                d->gain_now[k] = n->param[k];
             }
         }
-        if (quiet) {
-            // Where each gain ends up, as mix_input leaves it.
-            for (uint32_t k = 0; k < n->ninputs; ++k) {
-                if (n->inputs[k] != AUDIODSP_GRAPH_NONE) {
-                    d->gain_now[k] = n->param[k];
-                }
-            }
-            memset(out, 0, frames * sizeof(int16_t));
-            return;
-        }
+        memset(out, 0, frames * sizeof(int16_t));
+        return;
     }
-    // The inputs that add anything: an input held at a gain of 0 adds 0 to
-    // every sample, which leaves the sum as it was.
     uint32_t live[AUDIODSP_GRAPH_MAX_INPUTS];
     uint32_t count = 0;
     for (uint32_t k = 0; k < n->ninputs; ++k) {
         if (n->inputs[k] == AUDIODSP_GRAPH_NONE) {
             continue;
         }
-        if (d->gain_now[k] == n->param[k] && n->param[k] == 0.0f) {
-            d->gain_now[k] = n->param[k];
+        const float now = d->gain_now[k];
+        const float gain = n->param[k];
+        if ((now == gain && gain == 0.0f) ||
+            ((silent & (1u << k)) && silent_gain(now, gain))) {
+            d->gain_now[k] = gain;
             continue;
         }
         live[count++] = k;
@@ -2152,13 +2174,8 @@ static void run_pan(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         }
         d->primed = true;
     }
-    bool quiet = true;
-    for (uint32_t k = 0; k < n->ninputs && quiet; ++k) {
-        if (n->inputs[k] != AUDIODSP_GRAPH_NONE) {
-            quiet = silent16(graph->bufs[n->inputs[k]], frames);
-        }
-    }
-    if (quiet) {
+    uint32_t silent = silent_inputs(graph, n, frames);
+    if (silent == ((1u << n->ninputs) - 1u)) {
         for (uint32_t k = 0; k < n->ninputs; ++k) {
             if (n->inputs[k] != AUDIODSP_GRAPH_NONE) {
                 d->left_now[k] = left[k];
@@ -2170,6 +2187,14 @@ static void run_pan(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         return;
     }
     for (int side = 0; side < 2; ++side) {
+        if (side) {
+            // The left write can replace an input to the right side.
+            for (uint32_t k = 0; k < n->ninputs; ++k) {
+                if (n->inputs[k] == n->output) {
+                    silent &= ~(1u << k);
+                }
+            }
+        }
         float *now = side ? d->right_now : d->left_now;
         const float *gain = side ? right : left;
         int16_t *dst = side ? graph->bufs[d->right] : out;
@@ -2181,6 +2206,10 @@ static void run_pan(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
                 continue;
             }
             if (now[k] == gain[k] && gain[k] == 0.0f) {
+                continue;
+            }
+            if ((silent & (1u << k)) && silent_gain(now[k], gain[k])) {
+                now[k] = gain[k];
                 continue;
             }
             live[count++] = k;
@@ -2247,6 +2276,13 @@ static void run_out(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         return;
     }
     if (graph->channel_count == 2) {
+        if (scale == 1.0f) {
+            for (uint32_t i = 0; i < frames; ++i) {
+                out[2 * i] = left[i];
+                out[2 * i + 1] = right[i];
+            }
+            return;
+        }
         GRAPH_UNROLL
         for (uint32_t i = 0; i < frames; ++i) {
             out[2 * i] = sat16_flat((float)left[i] * scale);
@@ -4145,8 +4181,20 @@ static void run_rotary(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
     d->drum_phase = th_d;
 }
 
+#ifdef AUDIODSP_GRAPH_PROFILE
+static inline uint32_t graph_cycle_count(void) {
+    uint32_t cycles;
+    __asm__ volatile ("rdcycle %0" : "=r"(cycles) :: "memory");
+    return cycles;
+}
+#endif
+
 uint32_t audiodsp_graph_run(audiodsp_graph_t *graph, int16_t *out,
     uint32_t enable) {
+#ifdef AUDIODSP_GRAPH_PROFILE
+    const uint32_t run_start = graph_cycle_count();
+    uint64_t *node_cycles = graph->node_cycles;
+#endif
     const uint32_t frames = graph->frames;
     float acc[AUDIODSP_GRAPH_MAX_FRAMES];
     uint32_t sounding = 0;
@@ -4176,6 +4224,9 @@ uint32_t audiodsp_graph_run(audiodsp_graph_t *graph, int16_t *out,
             }
             continue;
         }
+#ifdef AUDIODSP_GRAPH_PROFILE
+        const uint32_t node_start = graph_cycle_count();
+#endif
         n->ran = true;
         if (n->dirty) {
             derive(graph, n);
@@ -4353,8 +4404,18 @@ uint32_t audiodsp_graph_run(audiodsp_graph_t *graph, int16_t *out,
             default:
                 break;
         }
+#ifdef AUDIODSP_GRAPH_PROFILE
+        const uint32_t node_elapsed = graph_cycle_count() - node_start;
+        if (node_cycles != NULL) {
+            node_cycles[index] += node_elapsed;
+        }
+#endif
     }
     graph->sounding = sounding;
+#ifdef AUDIODSP_GRAPH_PROFILE
+    graph->run_cycles += graph_cycle_count() - run_start;
+    graph->run_blocks++;
+#endif
     return sounding;
 }
 
