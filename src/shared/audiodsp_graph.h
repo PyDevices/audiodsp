@@ -488,7 +488,7 @@ enum {
     AUDIODSP_GRAPH_DECAY_RISE,
     // 1 adds a re-strike to the level (and rise) still ringing, as
     // SweptOscillatorDrumCore.trigger does; 0 replaces the envelope. Ignored
-    // with a burst table.
+    // with a burst table, an attack or a fast stage.
     AUDIODSP_GRAPH_DECAY_CARRY,
     // 1 makes the output a one-sample pulse of UNIT at each strike that finds
     // the envelope silent, and 0 everywhere else, to sync an oscillator that
