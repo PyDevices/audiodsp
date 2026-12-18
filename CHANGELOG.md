@@ -1,3 +1,7 @@
+## v0.6.21rc10 (2026-12-18)
+
+- audiograph: DECAY adds a re-strike to the ringing level and pulses on strikes from silence (#547)
+
 ## v0.6.21rc9 (2026-12-17)
 
 - ci: bump pypa/cibuildwheel from 4.3.5 to 4.4.0 in the actions group (#506)
