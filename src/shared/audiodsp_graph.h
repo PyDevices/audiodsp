@@ -486,6 +486,14 @@ enum {
     // BridgedTDrumCore and SweptOscillatorDrumCore build as amp minus rise.
     // 0 is no rise. Ignored with a burst table.
     AUDIODSP_GRAPH_DECAY_RISE,
+    // 1 adds a re-strike to the level (and rise) still ringing, as
+    // SweptOscillatorDrumCore.trigger does; 0 replaces the envelope. Ignored
+    // with a burst table, an attack or a fast stage.
+    AUDIODSP_GRAPH_DECAY_CARRY,
+    // 1 makes the output a one-sample pulse of UNIT at each strike that finds
+    // the envelope silent, and 0 everywhere else, to sync an oscillator that
+    // should restart only from silence. The envelope runs as usual inside it.
+    AUDIODSP_GRAPH_DECAY_IDLE_PULSE,
 };
 
 //: Re-strikes in one DECAY node's burst table.

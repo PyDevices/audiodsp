@@ -2679,7 +2679,8 @@ class DecayRiseRef:
     `rise_sec`, and the rise is subtracted. Silence is checked once per
     block."""
 
-    def __init__(self, decay_sec, rise_sec):
+    def __init__(self, decay_sec, rise_sec, carry=False):
+        self.carry = carry
         self.d_amp = decay_coeff(decay_sec)
         self.d_rise = decay_coeff(rise_sec)
         self.level = 0.0
@@ -2702,10 +2703,14 @@ class DecayRiseRef:
         rise = self.rise
         for i in range(n):
             if rising == i:
-                self.ringing = True
                 step = f32(velocity)
-                level = step
-                rise = step
+                if self.carry and self.ringing:
+                    level += step
+                    rise += step
+                else:
+                    level = step
+                    rise = step
+                self.ringing = True
                 rising = -1
             if not self.ringing:
                 continue
@@ -3039,6 +3044,82 @@ class DecayTest(unittest.TestCase):
         # step itself.
         self.assertEqual(
             got[0], sat(UNIT * (decay_coeff(0.12) - decay_coeff(0.001 * LN_100))))
+
+    def restrike_gate(self, frames, blocks, strikes):
+        """A gate that rises at each (block, sample) in ``strikes`` and falls a sample later."""
+        gate = [[0] * frames for _ in range(blocks)]
+        for b, i in strikes:
+            gate[b][i] = UNIT
+        return gate
+
+    def test_carry_adds_a_restrike_to_the_ringing_level(self):
+        """SweptOscillatorDrumCore.trigger: a second strike adds to amp and rise."""
+        frames, blocks = 128, 120
+        strikes = ((0, 0), (8, 17), (9, 100))
+        gate = self.restrike_gate(frames, blocks, strikes)
+        vels = [[int(0.7 * UNIT)] * frames for _ in range(blocks)]
+        rig = Rig(frames, ag.DECAY, 2)
+        rig.set(ag.DECAY_DECAY, 0.12)
+        rig.set(ag.DECAY_RISE, 0.001 * LN_100)
+        rig.set(ag.DECAY_CARRY, 1)
+        ref = DecayRiseRef(0.12, 0.001 * LN_100, carry=True)
+        got, want = [], []
+        for block, vel in zip(gate, vels):
+            got += rig.run(block, vel)
+            want += ref.render([x / UNIT for x in block], velocity=vel[0] / UNIT)
+        self.assertLessEqual(worst(got, want), 1)
+        # The second strike lands on a level still ringing, so it stacks.
+        at = 8 * frames + 17
+        replaced = Rig(frames, ag.DECAY, 2)
+        replaced.set(ag.DECAY_DECAY, 0.12)
+        replaced.set(ag.DECAY_RISE, 0.001 * LN_100)
+        plain = []
+        for block, vel in zip(gate, vels):
+            plain += replaced.run(block, vel)
+        self.assertGreater(got[at + 100], plain[at + 100] + 3000)
+
+    def test_without_carry_a_restrike_replaces_the_level(self):
+        """The default is unchanged: the second strike starts from the velocity."""
+        frames, blocks = 128, 120
+        gate = self.restrike_gate(frames, blocks, ((0, 0), (30, 17)))
+        vels = [[UNIT] * frames for _ in range(blocks)]
+        got, want = self.compare_rise(0.12, 0.001 * LN_100, gate, vels)
+        self.assertLessEqual(worst(got, want), 1)
+
+    def test_carry_from_silence_is_a_plain_strike(self):
+        """With nothing ringing, a carried strike matches a replaced one."""
+        frames, blocks = 128, 200
+        gate = self.restrike_gate(frames, blocks, ((0, 5), (150, 9)))
+        vels = [[UNIT] * frames for _ in range(blocks)]
+        outs = []
+        for carry in (0, 1):
+            rig = Rig(frames, ag.DECAY, 2)
+            rig.set(ag.DECAY_DECAY, 0.05)
+            rig.set(ag.DECAY_RISE, 0.001 * LN_100)
+            rig.set(ag.DECAY_CARRY, carry)
+            out = []
+            for block, vel in zip(gate, vels):
+                out += rig.run(block, vel)
+            outs.append(out)
+        self.assertEqual(outs[0], outs[1])
+        self.assertGreater(max(outs[0][150 * frames:]), 8000)
+
+    def test_idle_pulse_marks_only_strikes_from_silence(self):
+        """One UNIT sample at a strike that finds the envelope silent, none on a re-strike."""
+        frames, blocks = 128, 260
+        strikes = ((2, 5), (10, 40), (200, 77))
+        gate = self.restrike_gate(frames, blocks, strikes)
+        vels = [[UNIT] * frames for _ in range(blocks)]
+        rig = Rig(frames, ag.DECAY, 2)
+        rig.set(ag.DECAY_DECAY, 0.05)
+        rig.set(ag.DECAY_CARRY, 1)
+        rig.set(ag.DECAY_IDLE_PULSE, 1)
+        out = []
+        for block, vel in zip(gate, vels):
+            out += rig.run(block, vel)
+        marks = [i for i, v in enumerate(out) if v]
+        self.assertEqual(marks, [2 * frames + 5, 200 * frames + 77])
+        self.assertEqual({out[i] for i in marks}, {int(UNIT)})
 
     def test_only_the_first_rising_edge_in_a_block_retriggers(self):
         """A second gate pulse in the same block does not restart the envelope."""
