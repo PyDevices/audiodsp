@@ -763,6 +763,8 @@ int audiodsp_graph_add(audiodsp_graph_t *graph, audiodsp_graph_kind_t kind,
             node->param[AUDIODSP_GRAPH_DECAY_FAST] = 0.0f;
             node->param[AUDIODSP_GRAPH_DECAY_FAST_SEC] = 0.0f;
             node->param[AUDIODSP_GRAPH_DECAY_RISE] = 0.0f;
+            node->param[AUDIODSP_GRAPH_DECAY_CARRY] = 0.0f;
+            node->param[AUDIODSP_GRAPH_DECAY_IDLE_PULSE] = 0.0f;
             break;
         }
         case AUDIODSP_GRAPH_PINK: {
@@ -3619,6 +3621,8 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         d_fast = decay_coeff(fast_sec, rate);
     }
     const bool use_rise = rise_sec > 0.0f;
+    const bool carry = n->param[AUDIODSP_GRAPH_DECAY_CARRY] > 0.5f;
+    const bool idle_pulse = n->param[AUDIODSP_GRAPH_DECAY_IDLE_PULSE] > 0.5f;
     const float d_rise = use_rise ? decay_coeff(rise_sec, rate) : 0.0f;
     const float silent = fast_n > 0u ? DECAY_SILENT_FAST : DECAY_SILENT;
 
@@ -3642,7 +3646,7 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         }
     }
 
-    if (!burst && attack_n == 0u && fast_n == 0u) {
+    if (!burst && attack_n == 0u && fast_n == 0u && !idle_pulse) {
         // The plain exponential, with or without its subtracted rise: the
         // general loop below, sample for sample, cut into the stretch before
         // a strike and the stretch from it, so each runs without the
@@ -3653,9 +3657,12 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
                 velocity = vel != NULL
                     ? (float)vel[i] * (1.0f / AUDIODSP_GRAPH_UNIT) : 1.0f;
                 sample = 0u;
+                // A carried strike adds to what still rings; a silent
+                // envelope has nothing to add to.
+                const bool add = carry && ringing;
+                rise = use_rise ? velocity + (add ? rise : 0.0f) : 0.0f;
+                level = velocity + (add ? level : 0.0f);
                 ringing = true;
-                rise = use_rise ? velocity : 0.0f;
-                level = velocity;
                 rising = -1;
             }
             const uint32_t end = rising > (int32_t)i ? (uint32_t)rising : frames;
@@ -3697,20 +3704,27 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
         }
     } else {
         for (uint32_t i = 0; i < frames; ++i) {
+            bool idle_strike = false;
             if (rising == (int32_t)i) {
-                // A new strike replaces the envelope, as trigger() does.
+                // A new strike replaces the envelope, as trigger() does, or
+                // with DECAY_CARRY adds to the one still ringing.
                 velocity = vel != NULL
                     ? (float)vel[i] * (1.0f / AUDIODSP_GRAPH_UNIT) : 1.0f;
                 sample = 0u;
+                idle_strike = !ringing;
+                const bool add = carry && ringing && !burst
+                    && attack_n == 0u && fast_n == 0u;
+                const float old_rise = add ? rise : 0.0f;
+                const float old_level = add ? level : 0.0f;
                 ringing = true;
-                rise = use_rise && !burst ? velocity : 0.0f;
+                rise = use_rise && !burst ? velocity + old_rise : 0.0f;
                 next_spike = 0u;
                 // linear_segment starts at -v/n so the first ramp sample is 0;
                 // exp_segment starts at the velocity and writes v * coeff first.
                 if (attack_n > 0u && !burst) {
                     level = -velocity / (float)attack_n;
                 } else {
-                    level = velocity;
+                    level = velocity + old_level;
                 }
                 rising = -1;
             }
@@ -3748,7 +3762,8 @@ static void run_decay(const audiodsp_graph_t *graph, audiodsp_graph_node_t *n,
                 rise *= d_rise;
                 written -= rise;
             }
-            out[i] = sat16(written * AUDIODSP_GRAPH_UNIT);
+            out[i] = idle_pulse ? (idle_strike ? (int16_t)AUDIODSP_GRAPH_UNIT : (int16_t)0)
+                : sat16(written * AUDIODSP_GRAPH_UNIT);
         }
     }
     // The rack cores check silence once per block, after the block is written

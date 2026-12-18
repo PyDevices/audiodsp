@@ -100,7 +100,7 @@ rather than its last block.
 | `STRUCK` | strike, velocity | `STRUCK_FREQUENCY` Hz, `STRUCK_HARDNESS` 0..1, `STRUCK_LEVEL`, `STRUCK_SHAPE` (`STRUCK_HAMMER`, `STRUCK_PLUCK`); `table(node, modes)` sets up to `STRUCK_MODES` (24) `(ratio, decay, gain)` triples | a hammer/pluck exciter into a 24-mode struck bar bank, [below](#struck-bar) |
 | `PICKUP` | audio | `PICKUP_MODE` (`PICKUP_ELECTROMAGNETIC`, `PICKUP_ELECTROSTATIC`), `PICKUP_DRIVE`, `PICKUP_OFFSET`, `PICKUP_LEVEL` | electromagnetic or electrostatic pickup nonlinearity with DC removal, [below](#pickup) |
 | `TREMOLO` | audio, rate CV, depth CV | `TREMOLO_RATE` Hz, `TREMOLO_DEPTH` 0..1, `TREMOLO_MODE` (`TREMOLO_PAN`, `TREMOLO_AMPLITUDE`); built with `arg` = the right side's buffer | stereo auto-pan or mono amplitude tremolo into `(output, arg)`, [below](#tremolo) |
-| `DECAY` | trigger, velocity | `DECAY_DECAY`, `DECAY_RESTRIKE`, `DECAY_ATTACK`, `DECAY_FAST`, `DECAY_FAST_SEC`, `DECAY_RISE` in seconds; `table(node, strikes)` sets up to `DECAY_STRIKES` (16) `(delay s, level)` pairs | a one-shot exponential envelope, a burst of re-strikes, or the two-stage, soft-attack and rise shapes the rack drums use, [below](#decay) |
+| `DECAY` | trigger, velocity | `DECAY_DECAY`, `DECAY_RESTRIKE`, `DECAY_ATTACK`, `DECAY_FAST`, `DECAY_FAST_SEC`, `DECAY_RISE` in seconds, `DECAY_CARRY`, `DECAY_IDLE_PULSE`; `table(node, strikes)` sets up to `DECAY_STRIKES` (16) `(delay s, level)` pairs | a one-shot exponential envelope, a burst of re-strikes, or the two-stage, soft-attack and rise shapes the rack drums use, [below](#decay) |
 | `PINK` | white | `PINK_LEVEL` | pink noise: Paul Kellet's pinking filter on the white input, [below](#pink) |
 | `CRUSH` | audio | `CRUSH_BITS` 1..15 | the audio rounded to that many bits, [below](#crush) |
 | `ACID` | audio, env, accent | `ACID_CUTOFF_HZ`, `ACID_RESONANCE` 0..1, `ACID_ENVMOD` 0..1 | acid303's diode ladder with its accent circuit, [below](#acid) |
@@ -394,6 +394,21 @@ Without a table the envelope falls by `DECAY_DECAY` seconds to −40 dB —
   `SweptOscillatorDrumCore` let a 1 ms rise bite into the strike. The two
   share the velocity, so the first sample is
   `velocity · (d_decay − d_rise)`.
+
+Two options change what a strike does, and both are off by default, so a graph
+that doesn't set them renders as it always did:
+
+- `DECAY_CARRY` 1 adds a strike that lands on a ringing envelope to its level
+  (and to its rise) rather than replacing it, as
+  `SweptOscillatorDrumCore.trigger` does with `amp += velocity`. A strike on a
+  silent envelope is a plain strike. It has no effect with a table, an attack
+  or a fast stage.
+- `DECAY_IDLE_PULSE` 1 turns the node into a strike detector: its output is one
+  `UNIT` sample at each strike that finds the envelope silent, and 0 everywhere
+  else. Give it the same decay, rise and carry as the envelope it shadows and
+  patch the output to an `OSC`'s sync input, and the oscillator restarts when a
+  hit starts from silence but runs on through a re-strike, as the rack's
+  oscillator does.
 
 With a table, the node plays the bursts the three rack cores play: a spike of
 `velocity · level` at each strike's sample, a fall of `DECAY_RESTRIKE` seconds

@@ -180,6 +180,10 @@ DECAY_FAST_SEC: int
 """`DECAY` parameter: how long the fast fall lasts, in seconds."""
 DECAY_RISE: int
 """`DECAY` parameter: seconds to fall by 40 dB of a second envelope that is subtracted from the first."""
+DECAY_CARRY: int
+"""`DECAY` parameter: 1 adds a re-strike to the level still ringing instead of replacing it; 0 (the default) replaces."""
+DECAY_IDLE_PULSE: int
+"""`DECAY` parameter: 1 makes the output a one-sample pulse at each strike that finds the envelope silent; 0 (the default) writes the envelope."""
 DECAY_STRIKES: int
 """The most strikes `Graph.table` takes for a `DECAY` node: 16."""
 
