@@ -46,8 +46,8 @@
 //|     ) -> None:
 //|         """Read ``ring`` and play it at ``sample_rate``.
 //|
-//|         ``sample_rate`` is the output's rate: the Ring's own (the default)
-//|         up to twice it. ``target`` is the fill to hold, in frames, half the
+//|         ``sample_rate`` is the output's rate: half to twice the Ring's rate
+//|         (the default is the Ring's rate). ``target`` is the fill to hold, in frames, half the
 //|         Ring's capacity by default. ``max_ppm`` bounds how far the ratio
 //|         moves from nominal, up to 10000. ``bandwidth`` is how fast the loop
 //|         follows the clocks once settled, in hertz, from 0.001 to 0.1; it
@@ -89,7 +89,7 @@ static mp_obj_t audiopump_driftresampler_make_new(const mp_obj_type_t *type,
     }
     if (!audiodsp_drift_rates_ok(in_rate, out_rate)) {
         mp_raise_ValueError(MP_ERROR_TEXT(
-            "sample_rate must be from the ring's rate to twice it"));
+            "sample_rate must be from half the ring's rate to twice it"));
     }
     if (max_ppm < 0 || max_ppm > (mp_int_t)AUDIODSP_DRIFT_MAX_PPM) {
         mp_raise_ValueError(MP_ERROR_TEXT("max_ppm must be from 0 to 10000"));

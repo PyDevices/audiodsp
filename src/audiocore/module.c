@@ -37,8 +37,13 @@ static audiosample_base_t *audiocore_check(mp_obj_t sample_in) {
     return sample;
 }
 
-static mp_obj_t audiocore_get_buffer(mp_obj_t sample_in) {
+static mp_obj_t audiocore_get_buffer(size_t n_args, const mp_obj_t *args) {
+    mp_obj_t sample_in = args[0];
     audiosample_base_t *sample = audiocore_check(sample_in);
+    mp_buffer_info_t dest;
+    if (n_args == 2) {
+        mp_get_buffer_raise(args[1], &dest, MP_BUFFER_WRITE);
+    }
     uint8_t *buffer = NULL;
     uint32_t buffer_length = 0;
     audioio_get_buffer_result_t gbr = audiosample_get_buffer(sample_in,
@@ -46,7 +51,15 @@ static mp_obj_t audiocore_get_buffer(mp_obj_t sample_in) {
 
     mp_obj_t result[2] = { mp_obj_new_int_from_uint(gbr), mp_const_none };
 
-    if (gbr != GET_BUFFER_ERROR) {
+    if (n_args == 2) {
+        if (gbr != GET_BUFFER_ERROR && buffer_length > dest.len) {
+            mp_raise_ValueError(MP_ERROR_TEXT("buffer too small"));
+        }
+        if (gbr != GET_BUFFER_ERROR && buffer_length) {
+            memmove(dest.buf, buffer, buffer_length);
+        }
+        result[1] = mp_obj_new_int_from_uint(gbr == GET_BUFFER_ERROR ? 0 : buffer_length);
+    } else if (gbr != GET_BUFFER_ERROR) {
         // The view must survive the producer reusing its buffer.
         void *result_buf = m_malloc(buffer_length);
         if (buffer_length) {
@@ -64,7 +77,7 @@ static mp_obj_t audiocore_get_buffer(mp_obj_t sample_in) {
 
     return mp_obj_new_tuple(2, result);
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(audiocore_get_buffer_obj, audiocore_get_buffer);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiocore_get_buffer_obj, 1, 2, audiocore_get_buffer);
 
 static mp_obj_t audiocore_get_structure(mp_obj_t sample_in) {
     bool single_buffer, samples_signed;

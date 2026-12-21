@@ -9,8 +9,8 @@
 A Ring is written on a schedule that runs fast or slow against the pulls, by
 an integer accumulator, so every target sees the same writes. The node starts
 at its target, steers to the producer's rate, rides out a stall (an
-underrun) and a moved target, and converts 44.1 kHz up to 48 kHz. Each case
-prints a checksum of everything played, the underrun counts and the ratio's
+underrun) and a moved target, converts 44.1 kHz up to 48 kHz, and converts
+down to 44.1 kHz and half-rate outputs. Each case prints a checksum of everything played, the underrun counts and the ratio's
 offset rounded to a whole ppm. The material is integer and the kernel is
 shared C, so MicroPython, CircuitPython and CPython print the same lines.
 """
@@ -95,3 +95,13 @@ run("retarget", 2, 48000, 48000, 64, 16, 3000, 0, 64,
     retarget=(1500, 300), max_ppm=10000, bandwidth=0.0625)
 run("up_44k1", 2, 44100, 48000, 64, 16, 3000, 500, 49,
     max_ppm=2000, bandwidth=0.0625)
+
+# Exercise both correction directions and the lowest accepted output rate.
+run("down_44k1_fast", 2, 48000, 44100, 64, 16, 3000, 3000, 48,
+    max_ppm=5000, bandwidth=0.0625)
+run("down_44k1_slow", 1, 48000, 44100, 64, 16, 3000, -3000, 48,
+    max_ppm=5000, bandwidth=0.0625)
+run("down_half_fast", 1, 48000, 24000, 64, 16, 3000, 3000, 48,
+    max_ppm=5000, bandwidth=0.0625)
+run("down_half_slow", 2, 48000, 24000, 64, 16, 3000, -3000, 48,
+    max_ppm=5000, bandwidth=0.0625)

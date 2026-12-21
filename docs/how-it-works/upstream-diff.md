@@ -100,7 +100,13 @@ channel index to read one channel. Use the same arguments with
 
 `audiocore.get_buffer(sample)` returns a view of signed or unsigned samples.
 For 256 signed 16-bit samples, `len(view)` is 256 and `len(bytes(view))` is
-512. Both helpers copy the block, so you can keep it across reads.
+512. These forms copy the block, so you can keep it across reads.
+Pass `audiocore.get_buffer(sample, buffer)` to fill a writable buffer you can
+reuse and get back the status and byte count. Allocate
+`bytearray(audiocore.get_structure(sample)[2])` to fit the largest block.
+A short destination raises `ValueError` after consuming the block.
+On CPython, a source that does not report a maximum returns 0; use the
+one-argument form for that source instead.
 
 On the wheel, import `GET_BUFFER_DONE`, `GET_BUFFER_MORE_DATA` and
 `GET_BUFFER_ERROR` from `audioutility`. Use `audiocore.get_structure(sample)`

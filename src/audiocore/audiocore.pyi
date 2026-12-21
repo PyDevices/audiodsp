@@ -114,13 +114,18 @@ class WaveFile:
 
 def get_buffer(
     sample: RawSample | WaveFile | object,
+    buffer: object = ...,
     /,
-) -> tuple[int, memoryview | None]:
+) -> tuple[int, memoryview | int | None]:
     """Read the next block of audio from a sample.
 
     Args:
         sample: Any audio sample: a `RawSample`, a `WaveFile`, or a node from
             another audiodsp module.
+        buffer: An optional writable destination. To fit any block, allocate
+            `bytearray(get_structure(sample)[2])` using the maximum byte length
+            reported by the sample. A short destination raises `ValueError`
+            after consuming the block.
 
     Returns:
         ``(status, block)``. ``status`` is 0 when this was the last block, 1
@@ -130,10 +135,14 @@ def get_buffer(
         `audioutility.get_buffer` for bytes. A sample that has nothing left,
         such as a `WaveFile` not yet rewound with `reset_buffer`, gives
         ``(0, block)`` with an empty block.
+        With a destination, returns ``(status, bytes_written)`` instead;
+        an error writes no bytes. Bytes after the block are left unchanged.
 
     Raises:
-        TypeError: ``sample`` is not an audio sample.
+        TypeError: ``sample`` is not an audio sample, or the destination is
+            not writable.
         ValueError: The sample was deinitialised.
+        ValueError: The destination is too small for the block.
     """
 
 def reset_buffer(

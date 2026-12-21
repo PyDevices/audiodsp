@@ -47,6 +47,10 @@ class _Effect(_AudioSample):
     _stop_on_empty_pull = False
     _lane = 0
 
+    @property
+    def _structure_buffer_length(self):
+        return self._buffer_size
+
     def _init_format(self, *, buffer_size, sample_rate, bits_per_sample, samples_signed, channel_count):
         if channel_count not in (1, 2): raise ValueError("channel_count must be 1 or 2")
         if bits_per_sample not in (8, 16): raise ValueError("bits_per_sample must be 8 or 16")

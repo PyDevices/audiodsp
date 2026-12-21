@@ -1997,7 +1997,7 @@ static int drift_state_init(audiodsp_drift_object_t *self, PyObject *args,
     }
     if (!audiodsp_drift_rates_ok(in_rate, out_rate)) {
         PyErr_SetString(PyExc_ValueError,
-            "sample_rate must be from the ring's rate to twice it");
+            "sample_rate must be from half the ring's rate to twice it");
         return -1;
     }
     if (max_ppm > AUDIODSP_DRIFT_MAX_PPM) {
@@ -2023,7 +2023,7 @@ static int drift_state_init(audiodsp_drift_object_t *self, PyObject *args,
     const uint32_t work = audiodsp_drift_capacity(frames, in_rate, out_rate,
         max_ppm);
     PyMem_Free(self->work);
-    self->work = PyMem_Malloc(sizeof(float) * work * channels);
+    self->work = PyMem_Malloc(sizeof(float) * (work * channels + (in_rate > out_rate ? AUDIODSP_DRIFT_TABLE_FLOATS : 0u)));
     if (self->work == NULL) {
         PyErr_NoMemory();
         return -1;

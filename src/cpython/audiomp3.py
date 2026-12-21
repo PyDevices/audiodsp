@@ -36,6 +36,8 @@ class MP3Decoder(_AudioSample):
     buffer, as it does there.
     """
 
+    _structure_buffer_length = _MAX_BUFFER_LEN
+
     def __init__(self, file, buffer=None, /):
         self._input_bytes = _INPUT_BYTES
         if buffer is not None:

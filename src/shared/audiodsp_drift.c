@@ -7,6 +7,7 @@
 
 #include "shared/audiodsp_drift.h"
 #include "shared/audiodsp_drift_table.h"
+#include "shared/audiodsp_drift_basis.h"
 
 #include <string.h>
 
@@ -36,8 +37,8 @@ bool audiodsp_drift_rates_ok(uint32_t in_rate, uint32_t out_rate) {
     if (in_rate == 0u || out_rate == 0u) {
         return false;
     }
-    // From 1/2 (doubling the rate) up to 1 (the same rate).
-    return in_rate <= out_rate &&
+    // From 1/2 to 2 input frames per output frame.
+    return (uint64_t)in_rate <= (uint64_t)out_rate * 2u &&
            (uint64_t)in_rate * AUDIODSP_DRIFT_MIN_RATIO_DEN >=
            (uint64_t)out_rate * AUDIODSP_DRIFT_MIN_RATIO_NUM;
 }
@@ -81,6 +82,26 @@ void audiodsp_drift_reset(audiodsp_drift_t *d) {
     d->skip = 0u;
 }
 
+// The fixed basis avoids platform libm differences at initialization.
+static void drift_make_table(float *table, float cutoff) {
+    for (uint32_t p = 0; p <= AUDIODSP_DRIFT_PHASES; p++) {
+        float sum = 0.0f;
+        float *row = table + p * AUDIODSP_DRIFT_TAPS;
+        for (uint32_t k = 0; k < AUDIODSP_DRIFT_TAPS; k++) {
+            int32_t offset = ((int32_t)k - 15) * 128 - (int32_t)p;
+            uint32_t distance = (uint32_t)(offset < 0 ? -offset : offset);
+            float x = (float)distance * cutoff;
+            uint32_t i = (uint32_t)x;
+            float fraction = x - (float)i;
+            float sinc = (float)drift_sinc[i] + fraction *
+                ((float)drift_sinc[i + 1u] - (float)drift_sinc[i]);
+            row[k] = sinc * (float)drift_window[distance];
+            sum += row[k];
+        }
+        for (uint32_t k = 0; k < AUDIODSP_DRIFT_TAPS; k++) row[k] /= sum;
+    }
+}
+
 void audiodsp_drift_init(audiodsp_drift_t *d, float *work, uint32_t channels,
     uint32_t frames, uint32_t in_rate, uint32_t out_rate, uint32_t target,
     uint32_t max_ppm, float bandwidth) {
@@ -98,6 +119,15 @@ void audiodsp_drift_init(audiodsp_drift_t *d, float *work, uint32_t channels,
     d->target = target;
     d->work = work;
     d->capacity = audiodsp_drift_capacity(frames, in_rate, out_rate, max_ppm);
+    d->down_table = NULL;
+    if (in_rate > out_rate) {
+        d->down_table = work + (size_t)d->capacity * channels;
+        // A fixed 0.085 input-rate transition guard reaches the stopband at
+        // the lowest output Nyquist, including positive drift.
+        const float cutoff = 0.5f * (float)out_rate /
+            ((float)in_rate * (1.0f + d->max_dev)) - 0.085f;
+        drift_make_table(d->down_table, cutoff);
+    }
     d->underruns = 0u;
     audiodsp_drift_reset(d);
 }
@@ -220,8 +250,8 @@ void audiodsp_drift_render(audiodsp_drift_t *d, int16_t *out) {
         const uint32_t p = frac >> (32u - AUDIODSP_DRIFT_PHASE_BITS);
         const float a = (float)((frac << AUDIODSP_DRIFT_PHASE_BITS) >> 8) *
             (1.0f / 16777216.0f);
-        const float *h0 = audiodsp_drift_table[p];
-        const float *h1 = audiodsp_drift_table[p + 1u];
+        const float *h0 = d->down_table ? d->down_table + p * AUDIODSP_DRIFT_TAPS : audiodsp_drift_table[p];
+        const float *h1 = d->down_table ? h0 + AUDIODSP_DRIFT_TAPS : audiodsp_drift_table[p + 1u];
         for (uint32_t k = 0; k < AUDIODSP_DRIFT_TAPS; k++) {
             h[k] = h0[k] + a * (h1[k] - h0[k]);
         }
