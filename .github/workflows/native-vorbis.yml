@@ -46,7 +46,6 @@ jobs:
       - id: spec
         run: |
           python3 tests/natmod/test_package_json.py
-          python3 tests/natmod/test_release_evidence.py
           {
             echo "archs=$(PYTHONPATH=natmod python3 -c 'import build, json; print(json.dumps(sorted(build.ARCHS)))')"
             echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")"
@@ -81,6 +80,9 @@ jobs:
       - uses: ./.github/actions/native-toolchain
         with:
           arch: ${{ matrix.arch }}
+      - name: Test the release evidence probe and validation
+        if: matrix.arch == 'x64'
+        run: python tests/natmod/test_release_evidence.py
       - name: Build and check the release files
         env:
           ARCH: ${{ matrix.arch }}

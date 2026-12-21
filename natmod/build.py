@@ -234,7 +234,7 @@ class Toolchain:
     def object_repr_probe(self):
         """Read and validate the representation from the native preprocessor."""
         compiler = [self.tool("gcc"), *self.flags]
-        text = run([*compiler, *self.includes, "-E", "-P", "-x", "c", HERE / "object_repr.h"])
+        text = run([*compiler, *self.includes, "-E", "-P", "-x", "c", KIT / "object_repr.h"])
         matches = re.findall(r"^enum \{ NATMOD_OBJECT_REPR_[ABCD] \};$", text, re.MULTILINE)
         declaration = re.search(r"^typedef char natmod_object_repr_valid\[.*?\];", text, re.MULTILINE | re.DOTALL)
         if len(matches) != 1 or declaration is None:
