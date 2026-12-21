@@ -182,6 +182,11 @@ RawSample = _audiodsp.RawSample
 
 
 class WaveFile(_AudioSample):
+    @property
+    def _structure_buffer_length(self):
+        frame_size = self.channel_count * self.bits_per_sample // 8
+        return (max(self._block_bytes, frame_size) + 3) & ~3
+
     def __init__(self, file, buffer=None, /):
         if buffer is not None:
             # The native binding's checks. Each half has to hold whole 32-bit
@@ -343,7 +348,7 @@ def get_structure(sample, /):
     _sample_method(sample, "_get_buffer")
     return (int(bool(_single_buffer(sample))),
             int(bool(_signed(sample, default=True))),
-            int(_max_buffer_length(sample)), 1)
+            int(getattr(sample, "_structure_buffer_length", _max_buffer_length(sample))), 1)
 
 
 __all__ = ("RawSample", "WaveFile", "get_buffer", "reset_buffer", "get_structure")

@@ -208,6 +208,10 @@ del MixerVoice
 
 
 class Mixer(_AudioSample):
+    @property
+    def _structure_buffer_length(self):
+        return self._render_size
+
     def __init__(self, *, voice_count=2, buffer_size=1024, channel_count=2,
                  bits_per_sample=16, samples_signed=True, sample_rate=8000):
         if not 1 <= voice_count <= 255: raise ValueError("voice_count must be from 1 to 255")

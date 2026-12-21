@@ -35,6 +35,10 @@ class VorbisDecoder(_AudioSample):
     Mono and stereo files play; a file with more channels is refused.
     """
 
+    @property
+    def _structure_buffer_length(self):
+        return self._frames * self.channel_count * 2
+
     def __init__(self, file, buffer=None, /):
         self._frames = _FRAMES
         if buffer is not None:

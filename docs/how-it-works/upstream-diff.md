@@ -105,6 +105,8 @@ Pass `audiocore.get_buffer(sample, buffer)` to fill a writable buffer you can
 reuse and get back the status and byte count. Allocate
 `bytearray(audiocore.get_structure(sample)[2])` to fit the largest block.
 A short destination raises `ValueError` after consuming the block.
+On CPython, a source that does not report a maximum returns 0; use the
+one-argument form for that source instead.
 
 On the wheel, import `GET_BUFFER_DONE`, `GET_BUFFER_MORE_DATA` and
 `GET_BUFFER_ERROR` from `audioutility`. Use `audiocore.get_structure(sample)`

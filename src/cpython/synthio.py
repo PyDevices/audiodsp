@@ -344,6 +344,10 @@ class Synthesizer(_AudioSample):
 
     max_polyphony = 64
 
+    @property
+    def _structure_buffer_length(self):
+        return 256 * self.channel_count * 2
+
     def __setattr__(self, name, value):
         if name == "refused":
             raise AttributeError(name)
@@ -742,6 +746,10 @@ class Synthesizer(_AudioSample):
 
 class MidiTrack(_AudioSample):
     _samples_signed = True
+
+    @property
+    def _structure_buffer_length(self):
+        return self._synth._structure_buffer_length
 
     @property
     def bits_per_sample(self):
