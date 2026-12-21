@@ -10,6 +10,7 @@ on:
       - 'third_party/tremor/**'
       - 'patches/adafruit_mp3/**'
       - 'tests/natmod/test_package_json.py'
+      - 'tests/natmod/test_release_evidence.py'
       - 'DEPENDENCIES.lock'
       - 'scripts/fetch_deps.sh'
       - '.github/actions/native-toolchain/**'
@@ -45,6 +46,7 @@ jobs:
       - id: spec
         run: |
           python3 tests/natmod/test_package_json.py
+          python3 tests/natmod/test_release_evidence.py
           {
             echo "archs=$(PYTHONPATH=natmod python3 -c 'import build, json; print(json.dumps(sorted(build.ARCHS)))')"
             echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")"
@@ -88,11 +90,13 @@ jobs:
           python natmod/build.py --mpy-dir micropython --arch "$ARCH" --out build-natmod -j 4 "${modules[@]}"
           python - "$ARCH" <<'PY'
           import json
+          import subprocess
           import sys
           from pathlib import Path
 
           import build
           import mpy_ld
+          import release_evidence
 
           arch = sys.argv[1]
           # The FPU build can be downloaded separately, but the loader gives
@@ -108,13 +112,19 @@ jobs:
               asset = dist / native["asset"].format(arch=arch)
               if data[:3] != expected:
                   sys.exit(f"{asset}: header {data[:3].hex()} does not match {expected.hex()}")
-              asset.write_bytes(data)
+              with (Path("build-natmod") / arch / "work/object_repr.i").open() as probe:
+                  subprocess.run([sys.executable, ".deps/natmod-kit/natmod/evidence.py",
+                                  str(Path("build-natmod") / arch / native["module"]), str(asset)],
+                                 stdin=probe, check=True)
+              release_evidence.validate(asset, expected)
               print(f"{asset}: {len(data)} bytes")
           PY
       - uses: actions/upload-artifact@v7
         with:
           name: audiodsp-native-${{ matrix.arch }}
-          path: dist/*.mpy
+          path: |
+            dist/*.mpy
+            dist/*.mpy.json
           if-no-files-found: error
 
   attach:
@@ -134,7 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
-        run: gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- "$TAG" dist/*.mpy
+        run: gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- "$TAG" dist/*.mpy dist/*.mpy.json
 
   # The library index reads the native files from the release. Request indexing
   # through the audiodsp native release's existing audiovorbis profile.
