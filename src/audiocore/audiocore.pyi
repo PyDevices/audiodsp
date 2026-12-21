@@ -16,7 +16,7 @@ of nodes produces.
 """
 
 from types import TracebackType
-from typing import Self, overload
+from typing import Self
 
 __version__: str
 """The audiodsp release this module came from."""
@@ -112,25 +112,20 @@ class WaveFile:
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
 
 
-@overload
 def get_buffer(
     sample: RawSample | WaveFile | object,
+    buffer: object = ...,
     /,
-) -> tuple[int, memoryview | None]: ...
-
-@overload
-def get_buffer(
-    sample: RawSample | WaveFile | object,
-    buffer: object,
-    /,
-) -> tuple[int, int]:
+) -> tuple[int, memoryview | int | None]:
     """Read the next block of audio from a sample.
 
     Args:
         sample: Any audio sample: a `RawSample`, a `WaveFile`, or a node from
             another audiodsp module.
-        buffer: A writable destination for the block, in bytes. Its size must
-            fit the entire block. If too small, the block has already been read.
+        buffer: An optional writable destination. To fit any block, allocate
+            `bytearray(get_structure(sample)[2])` using the maximum byte length
+            reported by the sample. A short destination raises `ValueError`
+            after consuming the block.
 
     Returns:
         ``(status, block)``. ``status`` is 0 when this was the last block, 1

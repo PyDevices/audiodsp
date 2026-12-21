@@ -42,10 +42,13 @@ Ring: it is the Ring's only reader. On every runtime, CircuitPython included.
 
 | Argument | Meaning |
 | --- | --- |
-| `sample_rate` | The output's rate: the Ring's own (the default) up to twice it. |
+| `sample_rate` | The output rate, from half the Ring's rate to twice it. Defaults to the Ring's rate. |
 | `target` | The fill to hold, in frames. Half the Ring by default; at least a block, and at most the Ring less 16 frames, the filter's look-ahead. Settable while playing; the fill moves there at the loop's pace. |
 | `max_ppm` | How far the ratio may move from nominal, 0 to 10000. |
 | `bandwidth` | How fast the loop follows the clocks once locked, 0.001 to 0.1 Hz. It starts eight times faster and narrows over about a minute. |
+
+Downsampling reduces treble to prevent aliasing. It can attenuate frequencies
+below the output's Nyquist limit. See [the downsampling response](../how-it-works/drift-resampler.md).
 
 The Ring's block must be 16 to 1024 frames. `ppm` (the ratio's offset from
 nominal), `fill` (the smoothed fill it is holding) and `rate` (Ring frames per
