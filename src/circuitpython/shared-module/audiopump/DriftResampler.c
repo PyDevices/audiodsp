@@ -23,7 +23,8 @@ void audiopump_driftresampler_construct(audiopump_driftresampler_obj_t *self,
         out_rate, max_ppm);
 
     self->ring = ring;
-    self->work = m_malloc(sizeof(float) * work_frames * channels);
+    self->work = m_malloc(sizeof(float) * (work_frames * channels +
+        (in_rate > out_rate ? AUDIODSP_DRIFT_TABLE_FLOATS : 0u)));
     self->scratch_frames = least;
     self->scratch = m_malloc(sizeof(int16_t) * least * channels);
     self->out[0] = m_malloc(frames * frame);

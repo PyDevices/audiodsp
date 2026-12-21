@@ -301,7 +301,22 @@ def _max_buffer_length(sample):
     return getattr(sample, "max_buffer_length", 0)
 
 
-def get_buffer(sample, /):
+_NO_BUFFER = object()
+
+
+def get_buffer(sample, buffer=_NO_BUFFER, /):
+    if buffer is not _NO_BUFFER:
+        destination = memoryview(buffer).cast("B")
+        if destination.readonly:
+            raise TypeError("buffer must be writable")
+        result, data = _sample_method(sample, "_get_buffer")(False, 0)
+        if result == _GET_BUFFER_ERROR:
+            return int(result), 0
+        data = memoryview(data).cast("B")
+        if len(data) > len(destination):
+            raise ValueError("buffer too small")
+        destination[:len(data)] = data
+        return int(result), len(data)
     result, data = _get_bytes(sample)
     if result == _GET_BUFFER_ERROR:
         return result, None

@@ -129,7 +129,7 @@ static mp_obj_t audiopump_drift_make_new(const mp_obj_type_t *type,
     }
     if (!audiodsp_drift_rates_ok(in_rate, out_rate)) {
         mp_raise_ValueError(MP_ERROR_TEXT(
-            "sample_rate must be from the ring's rate to twice it"));
+            "sample_rate must be from half the ring's rate to twice it"));
     }
     if (max_ppm < 0 || max_ppm > (mp_int_t)AUDIODSP_DRIFT_MAX_PPM) {
         mp_raise_ValueError(MP_ERROR_TEXT("max_ppm must be from 0 to 10000"));
@@ -152,7 +152,7 @@ static mp_obj_t audiopump_drift_make_new(const mp_obj_type_t *type,
     self->ring = ring_in;
     const uint32_t work_frames = audiodsp_drift_capacity(frames, in_rate,
         out_rate, (uint32_t)max_ppm);
-    self->work = m_new(float, work_frames * channels);
+    self->work = m_new(float, work_frames * channels + (in_rate > out_rate ? AUDIODSP_DRIFT_TABLE_FLOATS : 0u));
     self->scratch_frames = least;
     self->scratch = m_new(int16_t, least * channels);
     self->out[0] = m_new(int16_t, frames * channels);

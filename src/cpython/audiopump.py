@@ -1217,7 +1217,7 @@ class DriftResampler(_AudioSample):
     with a 32-tap windowed sinc, and a slow PI loop steers the ratio to hold
     the Ring at `target` frames. It must be the Ring's only consumer.
 
-    `sample_rate` is the output's rate, from the Ring's own up to twice it.
+    `sample_rate` is the output's rate, from half the Ring's rate up to twice it.
     `target` defaults to half the Ring. `max_ppm` bounds the correction and
     `bandwidth` (hertz, 0.001 to 0.1) is how fast the loop follows once it
     has locked; it starts eight times faster and narrows over about a minute.

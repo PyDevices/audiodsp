@@ -51,17 +51,26 @@ it is a checked-in constant rather than something each runtime computes,
 because CircuitPython's floats are single precision and its libm is not
 glibc's, and every target has to render the node identically.
 
-The cutoff is set for the input rate, so the node converts up or across,
-never down: an output rate from the Ring's own up to twice it. Converting
-down would fold everything between the two Nyquist frequencies back into
-the band.
+For downsampling, the node constructs a table at initialization from a fixed
+integer sinc and window basis. The cutoff is the lowest output Nyquist allowed
+by `max_ppm`, less 0.085 times the input rate. This guard gives the 32-tap
+filter room to transition before frequencies can alias. It accepts an output
+rate from half the Ring's rate up to twice it. Equal and higher output rates
+use the fixed table above.
+
+The transition sacrifices high frequencies: for 48 kHz input and 24 kHz
+output with `max_ppm=10000`, the passband checked to within 0.1 dB ends at
+about 3.7 kHz. For 44.1 kHz output it ends at about 13.6 kHz. A numerical
+check at output/input ratios 0.5, 44.1/48 and 0.99999, with `max_ppm` 0 and
+10000, found at least 55 dB attenuation from the lowest drift-adjusted output
+Nyquist to input Nyquist at the sampled frequencies and all 129 table phases.
+These are sampled filter responses, not measurements of a running device.
 
 **Cost.** Per output frame: 32 coefficient blends, then 32 multiply-adds a
-channel, all single-precision float. That is about 96 floating-point
-multiply-adds a stereo frame, 4.6 million a second at 48 kHz, or roughly 3%
-of one ESP32-P4 core at 360 MHz. That figure is an estimate from the
-operation count; it has not been timed on a board. The work buffer is the block plus 36
-frames, as floats.
+channel, all single-precision float. The downsampling table adds 16,512 bytes
+of RAM per instance and is constructed once. The integer basis occupies
+6,148 bytes before alignment. Its board CPU and total flash costs
+have not been measured. The work buffer holds the block plus filter history.
 
 ## Control
 

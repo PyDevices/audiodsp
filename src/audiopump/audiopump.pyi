@@ -476,8 +476,8 @@ class DriftResampler:
 
     Args:
         ring: The `Ring` to play.
-        sample_rate: The output rate, from the ring's own rate (the default)
-            up to twice it.
+        sample_rate: The output rate, from half the ring's rate up to twice it.
+            The default is the ring's rate.
         target: The fill to hold, in frames. It must cover a block and fit in
             the ring less the filter's look-ahead of 16 frames. The default
             is half the ring.

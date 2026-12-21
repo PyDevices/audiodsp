@@ -16,7 +16,7 @@ of nodes produces.
 """
 
 from types import TracebackType
-from typing import Self
+from typing import Self, overload
 
 __version__: str
 """The audiodsp release this module came from."""
@@ -112,15 +112,25 @@ class WaveFile:
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None, /) -> None: ...
 
 
+@overload
 def get_buffer(
     sample: RawSample | WaveFile | object,
     /,
-) -> tuple[int, memoryview | None]:
+) -> tuple[int, memoryview | None]: ...
+
+@overload
+def get_buffer(
+    sample: RawSample | WaveFile | object,
+    buffer: object,
+    /,
+) -> tuple[int, int]:
     """Read the next block of audio from a sample.
 
     Args:
         sample: Any audio sample: a `RawSample`, a `WaveFile`, or a node from
             another audiodsp module.
+        buffer: A writable destination for the block, in bytes. Its size must
+            fit the entire block. If too small, the block has already been read.
 
     Returns:
         ``(status, block)``. ``status`` is 0 when this was the last block, 1
@@ -130,10 +140,14 @@ def get_buffer(
         `audioutility.get_buffer` for bytes. A sample that has nothing left,
         such as a `WaveFile` not yet rewound with `reset_buffer`, gives
         ``(0, block)`` with an empty block.
+        With a destination, returns ``(status, bytes_written)`` instead;
+        an error writes no bytes. Bytes after the block are left unchanged.
 
     Raises:
-        TypeError: ``sample`` is not an audio sample.
+        TypeError: ``sample`` is not an audio sample, or the destination is
+            not writable.
         ValueError: The sample was deinitialised.
+        ValueError: The destination is too small for the block.
     """
 
 def reset_buffer(

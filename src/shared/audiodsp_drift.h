@@ -39,9 +39,7 @@
 //: The largest block, in output frames.
 #define AUDIODSP_DRIFT_MAX_FRAMES 1024u
 //: Bounds on max_ppm and on the nominal ratio (input rate over output rate).
-//: The filter's cutoff is set for the input rate, so the node converts up or
-//: across, never down: going down would fold everything between the two
-//: Nyquist frequencies back into the band.
+//: Rates may differ by up to a factor of two in either direction.
 #define AUDIODSP_DRIFT_MAX_PPM 10000u
 #define AUDIODSP_DRIFT_MIN_RATIO_NUM 1u
 #define AUDIODSP_DRIFT_MIN_RATIO_DEN 2u
@@ -79,6 +77,7 @@ typedef struct {
     // Resampling state. `work` is interleaved float frames; `idx` is the
     // frame the read position is in, `frac` how far past it.
     float *work;
+    float *down_table;      // rate-specific coefficients, or NULL
     uint32_t capacity;      // frames work holds
     uint32_t have;          // frames work holds now
     uint32_t idx;
@@ -110,7 +109,10 @@ uint32_t audiodsp_drift_max_target(uint32_t ring_frames);
 //: (audiodsp_drift_min_target) if half the ring is less.
 uint32_t audiodsp_drift_default_target(uint32_t least, uint32_t ring_frames);
 
-//: `work` is `audiodsp_drift_capacity(...) * channels` floats. `bandwidth`
+#define AUDIODSP_DRIFT_TABLE_FLOATS ((AUDIODSP_DRIFT_PHASES + 1u) * AUDIODSP_DRIFT_TAPS)
+
+//: `work` holds capacity * channels floats plus a downsampling table when
+//: in_rate > out_rate. `bandwidth`
 //: is in hertz and positive; the bindings check every argument.
 void audiodsp_drift_init(audiodsp_drift_t *d, float *work, uint32_t channels,
     uint32_t frames, uint32_t in_rate, uint32_t out_rate, uint32_t target,

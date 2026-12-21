@@ -161,6 +161,59 @@ class TestSound(unittest.TestCase):
         self.assertEqual(node.underruns, 0)
 
 
+class TestDownsampling(unittest.TestCase):
+
+    def render_tone(self, frequency, channels, block, output_rate=44100):
+        ring = audiopump.Ring(sample_rate=48000, channel_count=channels,
+                              frames=block, capacity=16)
+        node = audiopump.DriftResampler(ring, sample_rate=output_rate,
+                                        target=block * 4, max_ppm=0)
+        produced = 0
+        output = []
+        for block_index in range(300):
+            # Variable-size writes exercise the ring wrap and filter history.
+            while ring.level() // (2 * channels) < block * 5:
+                count = 37
+                n = np.arange(produced, produced + count)
+                tone = np.round(16000 * np.sin(2 * math.pi * frequency * n / 48000))
+                samples = tone.astype("<i2")
+                if channels == 2:
+                    samples = np.column_stack((samples, -samples)).ravel()
+                ring.write(samples.tobytes())
+                produced += count
+            data = np.frombuffer(bytes(audiocore.get_buffer(node)[1]), "<i2")
+            self.assertEqual(len(data), block * channels)
+            output.append(data.reshape(-1, channels))
+            consumed = produced - ring.level() // (2 * channels)
+            if block_index == 0:
+                first_consumed = consumed
+        self.assertEqual(node.underruns, 0)
+        self.assertAlmostEqual(node.rate, 48000 / output_rate, places=6)
+        expected = 299 * block * 48000 / output_rate
+        self.assertLess(abs(consumed - first_consumed - expected), 2)
+        return np.concatenate(output)[block * 10:].astype(float)
+
+    def test_cadence_and_alias_rejection(self):
+        for channels, block in ((1, 63), (2, 128)):
+            with self.subTest(channels=channels, block=block):
+                passed = self.render_tone(1000, channels, block)
+                rejected = self.render_tone(23000, channels, block)
+                pass_rms = np.sqrt(np.mean(passed[:, 0] ** 2))
+                alias_rms = np.sqrt(np.mean(rejected[:, 0] ** 2))
+                self.assertGreater(pass_rms, 10000)
+                self.assertLess(alias_rms / pass_rms, 0.0032)
+                if channels == 2:
+                    self.assertLess(np.max(np.abs(passed[:, 0] + passed[:, 1])), 2)
+
+    def test_half_rate_passband_and_alias(self):
+        passed = self.render_tone(3000, 1, 64, output_rate=24000)
+        rejected = self.render_tone(12960, 1, 64, output_rate=24000)
+        pass_rms = np.sqrt(np.mean(passed[:, 0] ** 2))
+        alias_rms = np.sqrt(np.mean(rejected[:, 0] ** 2))
+        self.assertGreater(pass_rms, 10000)
+        self.assertLess(alias_rms / pass_rms, 0.0032)
+
+
 class TestBehaviour(unittest.TestCase):
 
     def test_starts_at_target(self):
@@ -232,7 +285,7 @@ class TestArguments(unittest.TestCase):
 
     def test_bounds(self):
         ring = self.ring()
-        for options in (dict(sample_rate=44100), dict(sample_rate=96001),
+        for options in (dict(sample_rate=23999), dict(sample_rate=96001),
                         dict(max_ppm=-1), dict(max_ppm=10001),
                         dict(bandwidth=0.0005), dict(bandwidth=0.2),
                         dict(target=100), dict(target=2033)):
@@ -251,6 +304,14 @@ class TestArguments(unittest.TestCase):
         node = audiopump.DriftResampler(self.ring(sample_rate=24000),
                                         sample_rate=RATE)
         self.assertAlmostEqual(node.rate, 0.5, places=6)
+
+    def test_down_to_half(self):
+        for max_ppm in (0, 10000):
+            with self.subTest(max_ppm=max_ppm):
+                node = audiopump.DriftResampler(self.ring(),
+                                                sample_rate=24000,
+                                                max_ppm=max_ppm)
+                self.assertAlmostEqual(node.rate, 2.0, places=6)
 
     def test_target_setter(self):
         node = audiopump.DriftResampler(self.ring())
