@@ -11,6 +11,10 @@ runs:
       env:
         ARCH: ${{ inputs.arch }}
       run: |
+        if [[ "$ARCH" == all || "$ARCH" == armv6m || "$ARCH" == armv7emsp ]]; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi > /dev/null
+        fi
         if [[ "$ARCH" == all || "$ARCH" == rv32imc || "$ARCH" == rv32imafc ]]; then
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf > /dev/null

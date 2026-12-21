@@ -21,7 +21,8 @@ You need `audiocore` in your firmware or installed separately. On stock
 MicroPython, you can also download the file for your architecture from the
 [audiodsp release](https://github.com/PyDevices/audiodsp/releases) and copy it to
 `/lib/audiovorbis.mpy`. The ready-made files target MicroPython v1.29.0 on
-`x64`, `xtensawin` and `rv32imc` (also used on ESP32-P4).
+`x64`, `xtensawin`, `rv32imc`, `rv32imafc`, `armv6m` and `armv7emsp`.
+The release includes `audiocore` for the same architectures.
 
 Build the other modules on a computer.
 
@@ -44,6 +45,8 @@ python natmod/build.py --mpy-dir ../micropython --arch xtensawin --out build-nat
 | ESP32-S3, ESP32 | `xtensawin` | `xtensa-esp32-elf-gcc`, which comes with ESP-IDF |
 | ESP32-P4 | `rv32imafc` | `riscv64-unknown-elf-gcc` with picolibc |
 | ESP32-C3, ESP32-C6 | `rv32imc` | `riscv64-unknown-elf-gcc` with picolibc |
+| RP2040 | `armv6m` | `arm-none-eabi-gcc` with newlib |
+| Cortex-M4 with a single-precision FPU | `armv7emsp` | `arm-none-eabi-gcc` with newlib |
 | Linux on x86-64 | `x64` | `gcc` |
 
 The synthesis and effects modules have run on an ESP32-S3 with stock MicroPython
