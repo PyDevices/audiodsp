@@ -231,6 +231,20 @@ class Toolchain:
         extra = self.version if path.name == "audiodsp_build.c" else []
         return share_variables(run([self.tool("gcc"), "-E", *self.flags, *self.includes, *extra, path]))
 
+    def object_repr_probe(self):
+        """Read and validate the representation from the native preprocessor."""
+        compiler = [self.tool("gcc"), *self.flags]
+        text = run([*compiler, *self.includes, "-E", "-P", "-x", "c", KIT / "object_repr.h"])
+        matches = re.findall(r"^enum \{ NATMOD_OBJECT_REPR_[ABCD] \};$", text, re.MULTILINE)
+        declaration = re.search(r"^typedef char natmod_object_repr_valid\[.*?\];", text, re.MULTILINE | re.DOTALL)
+        if len(matches) != 1 or declaration is None:
+            raise BuildError("object representation probe produced invalid output")
+        # The full preprocessed prefix contains qstr placeholders, which the
+        # native builder rewrites before compilation. Check the expanded probe
+        # alone so undefined representation identifiers cannot act like zero.
+        run([*compiler, "-fsyntax-only", "-x", "c", "-"], input=declaration.group() + "\n")
+        return matches[0] + "\n"
+
     def compile(self, text, stem):
         """Compile preprocessed text, reusing the object if it's unchanged."""
         key = hashlib.sha1((" ".join([self.cross, *self.flags]) + text).encode()).hexdigest()[:20]
@@ -641,6 +655,8 @@ def main():
     work = out / "work"
     (work / "obj").mkdir(parents=True, exist_ok=True)
     tools = Toolchain(args.arch, args.mpy_dir.resolve(), args.cross, work, find_mp3("audiomp3" in wanted), args.jobs)
+    marker = tools.object_repr_probe()
+    (work / "object_repr.i").write_text(marker, encoding="utf-8")
     pool = Pool(tools)
     (work / "failed.txt").write_text("\n\n".join(f"{n}: {e}" for n, e in sorted(pool.failed.items())))
     failed = 0
