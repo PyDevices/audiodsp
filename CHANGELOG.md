@@ -1,3 +1,8 @@
+## v0.6.21rc13 (2026-12-22)
+
+- audiopump: return zero at the end of a MicroPython WAV (#558)
+- audiopump: return zero at the end of a CircuitPython WAV (#556)
+
 ## v0.6.21rc12 (2026-12-22)
 
 - Build audiovorbis native releases for ARM MicroPython (#553)
