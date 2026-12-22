@@ -1,3 +1,7 @@
+## v0.6.21rc12 (2026-12-22)
+
+- Build audiovorbis native releases for ARM MicroPython (#553)
+
 ## v0.6.21rc11 (2026-12-22)
 
 - audiodsp: attach object representation evidence to native releases (#551)
