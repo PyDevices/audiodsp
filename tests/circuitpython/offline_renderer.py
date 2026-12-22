@@ -2,9 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Check that CircuitPython renders into caller-owned buffers without allocating."""
+"""Check allocation-free rendering and WaveFile EOF on CircuitPython."""
 
 import gc
+import os
+import struct
 from array import array
 
 import audiocore
@@ -44,5 +46,39 @@ def check():
         raise AssertionError("a short ring dropped the block silently")
 
 
+def check_wavefile_eof():
+    path = "offline_renderer_wavefile.wav"
+    pcm = struct.pack("<8h", -12000, 2700, -3000, 14000, -1, 1, 32767, -32768)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + len(pcm), b"WAVE", b"fmt ", 16, 1, 2, 8000, 32000,
+        4, 16, b"data", len(pcm),
+    )
+    try:
+        with open(path, "wb") as wav:
+            wav.write(header)
+            wav.write(pcm)
+        renderer = audiopump._OfflineRenderer(128)
+        untouched = bytes([0xA5] * 32)
+        out = bytearray(untouched)
+        with open(path, "rb") as wav:
+            sample = audiocore.WaveFile(wav)
+            audiocore.reset_buffer(sample)
+            count = renderer.pull_into(sample, out)
+            assert count == 4 * 4  # Four stereo frames of signed 16-bit PCM.
+            assert out[:count] == pcm
+            assert out[count:] == untouched[count:]
+            print("WaveFile rendered %d frames with matching PCM" % (count // 4))
+
+            for _ in range(2):
+                assert renderer.pull_into(sample, out) == 0
+                assert out[:count] == pcm
+                assert out[count:] == untouched[count:]
+            print("WaveFile EOF returned 0 twice and left the output intact")
+    finally:
+        os.remove(path)
+
+
 check()
+check_wavefile_eof()
 print("ALL PASS")
