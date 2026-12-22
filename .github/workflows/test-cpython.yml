@@ -65,11 +65,14 @@ jobs:
         #
         # A pull request runs five cells: the oldest and the free-threaded
         # Python on ubuntu-latest, and 3.13 once on each other system. Every
-        # push to main, the weekly run and a manual run carry the full matrix,
-        # every system by every Python.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest", "ubuntu-24.04-arm"]') }}
+        # push to main, the weekly run and a manual run carry every Python on
+        # Linux, Windows and aarch64. macOS runs the oldest and the newest
+        # Python only: GitHub's Apple Silicon runners are scarce, and seven
+        # macOS jobs queued at once were often cancelled before any got a
+        # runner.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm"]') }}
         python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.15t"]' || '["3.11", "3.12", "3.13", "3.14", "3.15", "3.15t"]') }}
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"windows-latest","python":"3.13"}, {"os":"macos-latest","python":"3.13"}, {"os":"ubuntu-24.04-arm","python":"3.13"}]' || '[]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"windows-latest","python":"3.13"}, {"os":"macos-latest","python":"3.13"}, {"os":"ubuntu-24.04-arm","python":"3.13"}]' || '[{"os":"macos-latest","python":"3.11"}, {"os":"macos-latest","python":"3.15"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
