@@ -5,7 +5,7 @@
   "native_release": {
     "micropython": "v1.29.0",
     "mpy": "6.3",
-    "archs": ["x64", "xtensawin", "rv32imc"],
+    "archs": ["x64", "xtensawin", "rv32imc", "armv6m", "armv7emsp"],
     "asset": "audiocore-{arch}.mpy",
     "module": "audiocore.mpy"
   }
