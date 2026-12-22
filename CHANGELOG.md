@@ -1,3 +1,8 @@
+## v0.6.21rc11 (2026-12-22)
+
+- audiodsp: attach object representation evidence to native releases (#551)
+- Audio: reuse caller buffers and resample to lower rates (#549)
+
 ## v0.6.21rc10 (2026-12-18)
 
 - audiograph: DECAY adds a re-strike to the ringing level and pulses on strikes from silence (#547)
