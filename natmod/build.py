@@ -56,6 +56,9 @@ COMMON = [
 ARCHS = {
     "x64": ("x86_64-linux-gnu-", ["-fno-stack-protector"], "DOUBLE"),
     "xtensawin": ("xtensa-esp32-elf-", [], "FLOAT"),
+    "armv6m": ("arm-none-eabi-", ["-mthumb", "-mcpu=cortex-m0"], "FLOAT"),
+    "armv7emsp": ("arm-none-eabi-", [
+        "-mthumb", "-mcpu=cortex-m4", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"], "FLOAT"),
     "rv32imc": ("riscv64-unknown-elf-", [
         "-march=rv32imc", "-mabi=ilp32", "-mno-relax", "-msmall-data-limit=0",
         "-specs=picolibc.specs"], "FLOAT"),

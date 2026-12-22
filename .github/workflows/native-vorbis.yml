@@ -88,9 +88,12 @@ jobs:
           ARCH: ${{ matrix.arch }}
           PYTHONPATH: natmod:micropython/tools
         run: |
-          mapfile -t modules < <(jq -r '.stands_in_for' natmod/*/package.json)
+          # A tuned variant builds the same packages as its loader architecture.
+          loader_arch=$(python -c 'import build, sys; print(build.LOADS_AS.get(sys.argv[1], sys.argv[1]))' "$ARCH")
+          mapfile -t modules < <(jq -r --arg arch "$loader_arch" \
+            'select(.native_release.archs | index($arch)) | .stands_in_for' natmod/*/package.json)
           python natmod/build.py --mpy-dir micropython --arch "$ARCH" --out build-natmod -j 4 "${modules[@]}"
-          python - "$ARCH" <<'PY'
+          python - "$ARCH" "${modules[@]}" <<'PY'
           import json
           import subprocess
           import sys
@@ -100,13 +103,14 @@ jobs:
           import mpy_ld
           import release_evidence
 
-          arch = sys.argv[1]
+          arch, *modules = sys.argv[1:]
           # The FPU build can be downloaded separately, but the loader gives
           # both RISC-V builds the same architecture in the .mpy header.
           feature = mpy_ld.ARCH_DATA[build.LOADS_AS.get(arch, arch)].mpy_feature
           dist = Path("dist")
           dist.mkdir(exist_ok=True)
-          for spec in sorted(Path("natmod").glob("*/package.json")):
+          for module in modules:
+              spec = Path("natmod") / module / "package.json"
               native = json.loads(spec.read_text(encoding="utf-8"))["native_release"]
               major, minor = map(int, native["mpy"].split("."))
               expected = bytes((ord("M"), major, feature | minor))
