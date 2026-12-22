@@ -46,11 +46,15 @@ static mp_obj_t audiopump_offlinerenderer_pull_into(mp_obj_t self_in,
     mp_get_buffer_raise(into, &out, MP_BUFFER_WRITE);
     uint8_t *buffer = NULL;
     uint32_t length = 0;
-    if (audiosample_get_buffer(sample, false, 0, &buffer, &length) == GET_BUFFER_ERROR) {
+    audioio_get_buffer_result_t result = audiosample_get_buffer(sample, false, 0, &buffer, &length);
+    if (result == GET_BUFFER_ERROR) {
         audiosample_check_for_deinit(audiosample_cast_obj(sample));
         mp_raise_RuntimeError(MP_ERROR_TEXT("a node in the graph returned no buffer"));
     }
     if (buffer == NULL) {
+        if (result == GET_BUFFER_DONE && length == 0) {
+            return MP_OBJ_NEW_SMALL_INT(0);
+        }
         mp_raise_RuntimeError(MP_ERROR_TEXT("a node in the graph returned a null buffer"));
     }
     if (length > self->ring_bytes) {
