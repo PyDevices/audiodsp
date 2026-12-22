@@ -130,6 +130,19 @@ with open("song.mid", "rb") as stream:
     track = synthio.from_file(stream)
 ```
 
+### Source errors during offline rendering
+
+On MicroPython, `SpeedChanger` and `Resampler` report a source error if a
+read fails or a source sends a block too short to hold a full frame. An empty
+block at the end of a stream still signals normal completion. For example,
+`audiodev.pump.OfflineRenderer` raises `RuntimeError` for a truncated
+`WaveFile` behind either node. If the pull already produced audio, you get
+those frames before the next pull raises. After fixing the source, call
+`audiocore.reset_buffer(node)` to clear the error and rewind the source.
+
+**On CircuitPython:** a source read error behind either node can appear as
+the end of the stream.
+
 ## Pulls that hang on CircuitPython return here
 
 On CircuitPython each of these pulls goes round its loop forever. On a board,

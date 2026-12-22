@@ -53,6 +53,7 @@ void common_hal_audiospeed_speedchanger_construct(audiospeed_speedchanger_obj_t 
     self->src_sample_count = 0;
     self->source_done = false;
     self->source_exhausted = false;
+    self->source_error = false;
 
     self->base.sample_rate = src_base->sample_rate;
     self->base.channel_count = src_base->channel_count;
@@ -89,23 +90,21 @@ uint32_t common_hal_audiospeed_speedchanger_get_rate(audiospeed_speedchanger_obj
 
 // Fetch the next buffer from the source. Returns false if no data available.
 static bool fetch_source_buffer(audiospeed_speedchanger_obj_t *self) {
-    if (self->source_exhausted) {
+    if (self->source_exhausted || self->source_error) {
         return false;
     }
     uint8_t *buf = NULL;
     uint32_t len = 0;
     audioio_get_buffer_result_t result = audiosample_get_buffer(self->source, false, 0, &buf, &len);
-    if (result == GET_BUFFER_ERROR) {
+    if (result == GET_BUFFER_DONE && len == 0) {
         self->source_exhausted = true;
         return false;
     }
     uint8_t bytes_per_frame = (self->base.bits_per_sample / 8) * self->base.channel_count;
-    if (len < bytes_per_frame) {
-        // Upstream tests `len == 0`. A buffer holding less than one whole
-        // frame has to be caught here too: with the carry below, the
-        // accumulator would never get past a zero-frame buffer, where
-        // upstream's unconditional `src_index = 0` reads off the end of it.
-        self->source_exhausted = true;
+    if (result == GET_BUFFER_ERROR || buf == NULL || len < bytes_per_frame) {
+        // A block that can't supply a frame must not become clean EOF or
+        // keep the phase accumulator pulling without making progress.
+        self->source_error = true;
         return false;
     }
     // Carry the accumulator across the boundary rather than zeroing it. What
@@ -151,19 +150,12 @@ void audiospeed_speedchanger_reset_buffer(audiospeed_speedchanger_obj_t *self,
     self->src_sample_count = 0;
     self->source_done = false;
     self->source_exhausted = false;
+    self->source_error = false;
 }
 
 audioio_get_buffer_result_t audiospeed_speedchanger_get_buffer(audiospeed_speedchanger_obj_t *self,
     bool single_channel_output, uint8_t channel,
     uint8_t **buffer, uint32_t *buffer_length) {
-
-    if (self->src_buffer == NULL) {
-        if (!fetch_source_buffer(self)) {
-            *buffer = NULL;
-            *buffer_length = 0;
-            return GET_BUFFER_DONE;
-        }
-    }
 
     uint8_t bytes_per_sample = self->base.bits_per_sample / 8;
     uint8_t channels = self->base.channel_count;
@@ -201,12 +193,17 @@ audioio_get_buffer_result_t audiospeed_speedchanger_get_buffer(audiospeed_speedc
         }
     }
 
+    if (out_frames == 0) {
+        // A looping pump rewinds on DONE only if it gets a non-null buffer.
+        *buffer = self->src_buffer != NULL && !self->source_error
+            ? self->output_buffer : NULL;
+        *buffer_length = 0;
+        return self->source_error ? GET_BUFFER_ERROR : GET_BUFFER_DONE;
+    }
+    // Keep frames already rendered before a source error. The next pull
+    // sees the latched error after the caller has consumed this block.
     *buffer = self->output_buffer;
     *buffer_length = out_frames * bytes_per_frame;
-
-    if (out_frames == 0) {
-        return GET_BUFFER_DONE;
-    }
     return self->source_exhausted ? GET_BUFFER_DONE : GET_BUFFER_MORE_DATA;
 }
 
