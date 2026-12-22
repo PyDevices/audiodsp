@@ -1449,7 +1449,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             break;
         }
         if (buffer == NULL) {
-            error = 2;
+            // A one-shot source can report EOF without a final block.
+            // Keep an empty looping source from spinning without output.
+            error = result == AUDIODSP_BUFFER_DONE && length == 0 && !ctx->loop
+                ? 3 : 2;
             break;
         }
         // A stop that arrived while the pull was running must not be followed

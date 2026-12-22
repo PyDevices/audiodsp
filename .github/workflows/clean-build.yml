@@ -263,6 +263,9 @@ jobs:
       - name: Caller-owned audio buffer
         run: timeout 30 ./micropython/ports/unix/build-standard/micropython audiodsp/tests/pump/audiocore_into_probe.py
 
+      - name: Offline WaveFile PCM and end of stream
+        run: timeout 30 ./micropython/ports/unix/build-standard/micropython audiodsp/tests/pump/offline_wavefile_probe.py
+
       # The native half of the deinit surface. Nothing else in CI runs on a
       # MicroPython build, and this is the gate for #58/#59/#60/#63: every
       # node type releases, and every way back into the audio path raises
