@@ -709,18 +709,34 @@ the index the accumulator names lands inside one, instead of assuming it lands
 on frame 0. `reset_buffer` still zeroes, because a reset resets the source too
 and the stream genuinely restarts there.
 
-Two things the carry made necessary and that upstream does not have. A source
-handing back a buffer shorter than one frame is now treated as exhausted; with
-the carry, upstream's `src_index = 0` against a zero-frame buffer would be an
-unbounded loop rather than the out-of-bounds read it is today. And the
-subtraction is guarded (`phase >= consumed`), so the accumulator cannot wrap
-below zero. Neither changes anything for a well-formed source.
+A source buffer shorter than one frame stops the pull. With the carry,
+upstream's `src_index = 0` against a zero-frame buffer would turn an
+out-of-bounds read into an unbounded loop. The subtraction checks
+`phase >= consumed` before subtracting so the accumulator cannot wrap below
+zero.
 
 Upstream's `phase` is `uint32_t` in Q16, so a source buffer longer than 65535
 frames cannot be indexed at all. That limit is upstream's and this change
 neither widens nor narrows it.
 
 Found by audioeffects' `Bitcrusher` (audiocomponents#71).
+
+## `audiospeed` reports source errors during offline pulls (audiodsp#558)
+
+Upstream treats a source error as exhaustion. On MicroPython,
+[`SpeedChanger` and `Resampler`](../../src/audiospeed/SpeedChanger.c) share
+callbacks that keep the error latched until reset. A nonempty buffer shorter
+than one frame or an empty buffer marked `MORE_DATA` also latches an error.
+An empty `DONE` still ends the stream normally.
+Once a source block has been cached, a zero-byte `DONE` keeps the output
+buffer pointer so a looping pump can rewind at an exact block boundary.
+
+If a pull has already produced complete output frames when it encounters
+the error, it returns them with `MORE_DATA`. The next pull reports `ERROR`
+with zero bytes. A pull with no output frames reports the error immediately.
+This lets `audiopump.pull` deliver the valid PCM before reporting the failure.
+[`offline_wavefile_probe.py`](../../tests/pump/offline_wavefile_probe.py)
+checks this with a truncated `WaveFile` and a sub-frame `RawSample`.
 
 ## `audiodelays.Echo`: a delay line shorter than one buffer stays inside its allocation
 

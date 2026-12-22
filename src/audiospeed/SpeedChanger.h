@@ -32,6 +32,7 @@ typedef struct {
     uint32_t rate_fp; // 16.16 fixed-point rate
     bool source_done;      // source returned DONE on last get_buffer
     bool source_exhausted; // source DONE and we consumed all of it
+    bool source_error;     // read or malformed buffer error, latched until reset
 } audiospeed_speedchanger_obj_t;
 
 extern const mp_obj_type_t audiospeed_speedchanger_type;
