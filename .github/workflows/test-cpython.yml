@@ -52,9 +52,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest (Apple Silicon) delivers the org macOS posture:
-        # everything CI can prove — build, import, unit tests, parity —
-        # runs on the macOS runner too.
+        # The unit and parity suites run on Apple Silicon. The wheel
+        # matrix below tests installed wheels on both kinds of Mac.
         #
         # ubuntu-24.04-arm is the same posture for aarch64, and it is the
         # SBC story: Raspberry Pi OS 64-bit is aarch64. A native ARM runner
@@ -172,21 +171,33 @@ jobs:
           done
           echo "every probe ran"
 
-  # Non-publishing proof of the macOS wheel claim: run the same cibuildwheel
-  # the release path uses (pypa/cibuildwheel, [tool.cibuildwheel] in
-  # pyproject.toml) on macos-latest, compiling the native extension for
-  # cp311–cp314 arm64 and running the configured import/smoke test-command
-  # in each wheel. Nothing is uploaded anywhere. Release wheels still come
-  # from the org reusable workflow; this job proves they would build.
+  # Build and test each macOS wheel on its own architecture. The release
+  # runner builds both, including x86_64 by cross-compilation.
   macos-wheels:
+    name: macOS wheels (${{ matrix.arch }})
     needs: scope
     if: needs.scope.outputs.wheels == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
     steps:
       - uses: actions/checkout@v7
-      - name: Build macOS wheels (no publish)
+      - name: Build and test installed wheels
         uses: pypa/cibuildwheel@v4.4.0
-      - run: ls -l wheelhouse/
+        env:
+          CIBW_ARCHS_MACOS: ${{ matrix.arch }}
+      - name: List the six wheels
+        run: |
+          set -- wheelhouse/*.whl
+          printf '%s\n' "$@"
+          test -f "$1" && test "$#" -eq 6
 
   # The same non-publishing proof for Linux aarch64, on a native ARM
   # runner. This job is currently the ONLY thing that builds an ARM wheel:

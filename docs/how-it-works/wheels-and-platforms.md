@@ -6,31 +6,23 @@ and why. The steps to build and release are in
 
 ## What a release builds
 
-A release builds and validates exactly **30** wheels
-(`expected-wheel-count` in `.github/workflows/publish-release-packages.yml`
-is the number that counts; if this page and that value disagree, the workflow
-is right):
+A release builds and validates 36 wheels. The targets are
 
 - CPython 3.11 to 3.15, plus the free-threaded 3.15t, on manylinux_2_28
-  x86_64, manylinux_2_28 aarch64, Windows AMD64 and macosx_arm64: 24.
+  x86_64, manylinux_2_28 aarch64, Windows AMD64, and macOS arm64 and x86_64 (30 wheels).
 - CPython 3.13 to 3.14, Android API 21 arm64_v8a and x86_64: 4.
 - CPython 3.13 to 3.14, Pyodide wasm32: 2.
 
-## macOS: CI-proven
+## macOS
 
-macOS is enabled at the CI-proven tier: ship everything for macOS that CI
-can prove. `test-cpython.yml` builds, installs and runs the unit, contract
-and parity suite and `tools/validate_api.py` on `macos-latest`, and its
-`macos-wheels` job runs the same cibuildwheel a release uses, compiling the
-native extension for CPython 3.11 to 3.15 and 3.15t and running an import
-smoke test in each wheel, on every push. It publishes nothing. Hardware audio
-output on a real Mac is community-verified: a field report is what would
-promote that claim.
+You can install a compiled wheel on Apple Silicon and Intel Macs with
+CPython 3.11 through 3.15, including free-threaded 3.15. CI builds and installs
+all six wheels on a native runner for each architecture. Each wheel imports
+its native extensions and renders a block of 16-bit audio with positive and
+negative samples. The unit and parity suites run on Apple Silicon.
 
-The wheel is **`macosx_arm64` only**. The runner is Apple Silicon, and an
-x86_64 or universal2 wheel cross-compiled there couldn't run its test
-command. An untested wheel is a claim, not a capability, so an Intel Mac
-field report is what would add x86_64.
+The release workflow builds both sets of wheels on Apple Silicon, compiling
+the Intel wheels for x86_64 there. CI checks rendered samples in memory.
 
 ## Linux aarch64: CI-proven and shipped
 
