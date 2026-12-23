@@ -12,6 +12,10 @@ a MicroPython build, or a CircuitPython build. Once it's installed,
 python -m pip install omnipython-audiodsp
 ```
 
+On macOS, pip uses a compiled wheel on Apple Silicon (arm64) and Intel
+(x86_64) Macs. See [Wheels and platforms](../how-it-works/wheels-and-platforms.md)
+for the Python versions and architectures with wheels.
+
 This gets you `audiocore`, `synthio`, `audiomixer`, `audiofilters`,
 `audiodelays`, `audiofreeverb`, `audiospeed`, `audiomp3`, `audioanalysis`,
 `audiospace`, `audiotone`, `audioutility`, `audiovoices`, `audiopump`,

@@ -68,20 +68,10 @@ jobs:
       distribution-name: omnipython-audiodsp
       # The native .mpy assets for the OmniPython index are published by
       # native-vorbis.yml. This workflow publishes the Python distribution.
-      # 18: twelve desktop wheels (cp311-cp314 on manylinux x86_64, win_amd64
-      # and macosx_arm64), four Android (cp313, cp314 on arm64_v8a and x86_64)
-      # and two wasm (cp313, cp314). It was 21 until Python 3.10 was dropped
-      # on 2026-09-10 (5bdd3e9): cibuildwheel filters its selector by
-      # requires-python, so the three cp310 wheels stopped being built, and
-      # this number did not follow. The first release afterwards, v0.5.0,
-      # tagged and then published nothing (#122).
-      # 24 since 3.15 (2026-10-15): six more desktop wheels, cp315 and
-      # cp315t on each of the three desktops; Android and wasm stay at
-      # cp313/cp314 (pyproject.toml's skip list).
-      # 30 since Linux aarch64 (publishing-v21's linux-aarch64): six more,
-      # cp311-cp315 and cp315t on manylinux aarch64, built on a native ARM
-      # runner, for 64-bit Raspberry Pi OS and other ARM Linux machines.
-      expected-wheel-count: 30
+      # 30 desktop wheels: cp311-cp315 and cp315t on Linux x86_64 and
+      # aarch64, Windows AMD64, and macOS arm64 and x86_64.
+      # Four Android and two Pyodide wheels for cp313 and cp314.
+      expected-wheel-count: 36
       linux-aarch64: true
       wheel-filename-prefix: omnipython_audiodsp
       # PyPI, every version, pre-releases included. Its Trusted Publisher

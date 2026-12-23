@@ -108,12 +108,11 @@ archs = ["auto64"]
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 
-# arm64 only, matching the runner: an x86_64 wheel cross-compiled on an
-# Apple Silicon runner could not run its test-command there, and an
-# untested wheel is a claim, not a capability.
-# A field report from an Intel Mac is what would add x86_64.
+# The release runner builds both architectures. Test CPython also runs
+# cibuildwheel on a native runner for each architecture.
 [tool.cibuildwheel.macos]
-archs = ["arm64"]
+archs = ["arm64", "x86_64"]
+test-sources = ["tools/smoke_macos_wheel.py"]
 
 [tool.cibuildwheel.windows]
 archs = ["AMD64"]
@@ -125,6 +124,11 @@ environment = { ANDROID_API_LEVEL = "21" }
 # 404 that cibuildwheel's own download gives up on (audiodsp#194).
 before-all = "python3 tools/prefetch_android_python.py"
 test-skip = "*"
+
+[[tool.cibuildwheel.overrides]]
+select = "*-macosx_*"
+inherit.test-command = "append"
+test-command = "python -I tools/smoke_macos_wheel.py"
 
 [[tool.cibuildwheel.overrides]]
 select = "*-android_*"
