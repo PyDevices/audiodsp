@@ -28,6 +28,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On a release pull request: the version is well formed and above the latest
+  # tag, and CHANGELOG.md has its section. The scope below already leaves the
+  # suites out of one.
+  release:
+    uses: PyDevices/.github/.github/workflows/reusable-release-pr-check.yml@publishing-v37
+
   # What this change can reach (tools/ci_scope.py). A pull request is diffed
   # against its base and a push to main from the commit it moved from; a manual
   # or weekly run, or a base git can't find, runs everything.
