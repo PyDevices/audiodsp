@@ -3,6 +3,10 @@
 - wheels: build and test Intel Mac wheels (#561)
 - CI: macOS runs the oldest and newest Python on main, not all six (#560)
 
+## v0.6.22 (2026-12-25)
+
+- Throwaway section to prove the release check
+
 ## v0.6.21rc13 (2026-12-22)
 
 - audiopump: return zero at the end of a MicroPython WAV (#558)
