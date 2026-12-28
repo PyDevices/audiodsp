@@ -89,11 +89,14 @@ static audioio_get_buffer_result_t AUDIODSP_HOT decode_get_buffer(
     // had its last block padded and written, so once the ring holds less than
     // a block there is nothing more to come. Say so, or a mixer voice plays
     // silence for ever. A looping stream never reaches DONE.
-    if (self->stream != NULL
-        && audiopump_ring_readable(MP_OBJ_TO_PTR(self->ring)) < self->base.max_buffer_length) {
+    // The state is read first: the worker publishes the last block before it
+    // sets DONE, so a DONE seen here means the ring count read next is final.
+    audiopump_decode_stream_t *stream = self->stream;
+    if (stream != NULL) {
         audiopump_decode_stats_t st;
-        audiopump_decode_stats(self->stream, &st);
-        if (st.state == AUDIOPUMP_DECODE_DONE) {
+        audiopump_decode_stats(stream, &st);
+        if (st.state == AUDIOPUMP_DECODE_DONE
+            && audiopump_ring_readable(MP_OBJ_TO_PTR(self->ring)) < self->base.max_buffer_length) {
             *buffer = NULL;
             *buffer_length = 0;
             return GET_BUFFER_DONE;
@@ -213,14 +216,13 @@ static MP_DEFINE_CONST_FUN_OBJ_1(decode_stats_obj, decode_stats);
 // --- letting go -------------------------------------------------------------
 
 static bool decode_release(audiopump_decode_obj_t *self) {
-    if (self->stream == NULL) {
-        return true;
+    if (self->stream != NULL) {
+        if (!audiopump_decode_stop(self->stream)) {
+            return false;
+        }
+        audiopump_decode_free(self->stream);
+        self->stream = NULL;
     }
-    if (!audiopump_decode_stop(self->stream)) {
-        return false;
-    }
-    audiopump_decode_free(self->stream);
-    self->stream = NULL;
     if (self->held >= 0) {
         MP_STATE_VM(audiopump_decode_rings)[self->held] = MP_OBJ_NULL;
         self->held = -1;
@@ -232,13 +234,15 @@ static bool decode_release(audiopump_decode_obj_t *self) {
 // over its whole body, and this one waits for the worker before it takes it.
 static mp_obj_t decode_close(mp_obj_t self_in) {
     audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    // Marked first, under the lock: the graph stops pulling from a deinited
+    // sample, so the pump thread is not in get_buffer while the stream goes.
+    audiodsp_pump_lock_acquire();
+    audiosample_mark_deinit(&self->base);
+    audiodsp_pump_lock_release();
     if (!decode_release(self)) {
         mp_raise_msg(&mp_type_OSError,
             MP_ERROR_TEXT("the decode worker did not stop"));
     }
-    audiodsp_pump_lock_acquire();
-    audiosample_mark_deinit(&self->base);
-    audiodsp_pump_lock_release();
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(decode_close_obj, decode_close);
@@ -304,7 +308,11 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
 
     audiopump_decode_obj_t *self = mp_obj_malloc_with_finaliser(
         audiopump_decode_obj_t, &audiopump_decode_type);
-    self->held = -1;
+    // Claim the place now. The file's own readinto runs Python, which can build
+    // another Decode before this one has a ring, and that one must not find
+    // this place free. The placeholder is replaced by the ring below.
+    MP_STATE_VM(audiopump_decode_rings)[held] = mp_const_none;
+    self->held = held;
     self->file = args[ARG_file].u_obj;
     self->loop = args[ARG_loop].u_bool;
 
@@ -312,6 +320,8 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     self->stream = audiopump_decode_create((uint32_t)args[ARG_ahead].u_int,
         DECODE_MIN_INPUT, self->loop, &err);
     if (self->stream == NULL) {
+        MP_STATE_VM(audiopump_decode_rings)[held] = MP_OBJ_NULL;
+        self->held = -1;
         mp_raise_msg_varg(&mp_type_OSError,
             MP_ERROR_TEXT("Decode could not allocate (%d)"), err);
     }
@@ -332,6 +342,8 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     if (err != 0) {
         audiopump_decode_free(self->stream);
         self->stream = NULL;
+        MP_STATE_VM(audiopump_decode_rings)[held] = MP_OBJ_NULL;
+        self->held = -1;
         mp_raise_msg(&mp_type_ValueError,
             err == AUDIOPUMP_DECODE_ECHANNELS
             ? MP_ERROR_TEXT("Decode takes mono or stereo")
@@ -350,7 +362,6 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     self->ring_proto = mp_proto_get(MP_QSTR_protocol_audiosample,
         self->ring);
     MP_STATE_VM(audiopump_decode_rings)[held] = self->ring;
-    self->held = held;
 
     audiosample_base_t *ring_base = MP_OBJ_TO_PTR(self->ring);
     self->base.sample_rate = ring_base->sample_rate;

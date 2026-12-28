@@ -26,6 +26,8 @@ there is nothing to test and the probe says so.
     between the passes.
 ``finish``    A mixer voice playing a ``Decode`` of a file that does not loop
     stops once the file has played out, rather than playing silence for ever.
+``nested``     A file whose first read builds another ``Decode``: both work, eight
+    streams fill the eight places and a ninth is refused.
 ``starved``   With nothing feeding it, the worker counts a packet's worth of
     input it did not have, and carries on once it is fed.
 ``unload``    Shutting the pump down stops and releases the worker with
@@ -232,6 +234,54 @@ def unload(fault):
     return ok
 
 
+class Nesting:
+    """A file whose first read builds another Decode, as a file object that
+    opens things of its own can."""
+
+    def __init__(self, f, made):
+        self.f = f
+        self.made = made
+
+    def readinto(self, buf):
+        if not self.made:
+            inner = open(FILE, "rb")
+            self.made.append((inner, audiopump.Decode(inner)))
+        return self.f.readinto(buf)
+
+
+def nested(fault):
+    # The outer Decode picks its place before it reads the file; the Decode
+    # built inside that read must get another. Eight in all fill the eight
+    # places and the ninth is refused. (The stream limit is also eight, so this
+    # shows the nested construction works and gives its places back; it cannot
+    # tell a shared place from a separate one.)
+    made = []
+    files = []
+    ds = []
+    f = open(FILE, "rb")
+    files.append(f)
+    ds.append(audiopump.Decode(Nesting(f, made)))
+    ds.append(made[0][1])
+    files.append(made[0][0])
+    for _ in range(6):
+        g = open(FILE, "rb")
+        files.append(g)
+        ds.append(audiopump.Decode(g))
+    refused = False
+    try:
+        extra = open(FILE, "rb")
+        audiopump.Decode(extra)
+        extra.close()
+    except OSError:
+        refused = True
+    ok = say("nested", refused, "eight streams, one built inside another's read: a ninth is refused")
+    for d in ds:
+        d.deinit()
+    for g in files:
+        g.close()
+    return ok
+
+
 def surface(fault):
     ok = say("surface", hasattr(audiopump, "Decode"), "audiopump.Decode is there")
     import _pumpsink
@@ -272,7 +322,7 @@ def surface(fault):
     return ok
 
 
-CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish),
+CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested),
          ("starved", starved), ("unload", unload))
 
 
