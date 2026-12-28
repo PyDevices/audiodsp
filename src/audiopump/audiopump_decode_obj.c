@@ -53,6 +53,7 @@ typedef struct {
     bool loop;
     bool at_eof;                        // the file returned 0 bytes
     bool input_ended;
+    bool busy;                          // the file's Python is running for us
     int held;                           // its place in audiopump_decode_rings
 } audiopump_decode_obj_t;
 
@@ -158,9 +159,7 @@ static uint32_t decode_fill(audiopump_decode_obj_t *self) {
 }
 
 // feed(): move compressed bytes from the file to the worker. Returns how many.
-static mp_obj_t decode_feed(mp_obj_t self_in) {
-    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
-    decode_check_alive(self);
+static mp_obj_t decode_feed_body(audiopump_decode_obj_t *self) {
     uint32_t moved = 0;
     if (self->loop && audiopump_decode_rewind_pending(self->stream)) {
         // The worker has played the file to its end and parked. Start it over
@@ -192,6 +191,43 @@ static mp_obj_t decode_feed(mp_obj_t self_in) {
         self->input_ended = true;
     }
     return MP_OBJ_NEW_SMALL_INT(moved);
+}
+
+// Run `body` with the object marked busy. The file's Python runs inside it
+// and has the input ring's memory in a memoryview, so a deinit() from there
+// would free what that Python is about to write: deinit() refuses while the
+// flag is up. An exception clears it too.
+static mp_obj_t decode_run_busy(audiopump_decode_obj_t *self,
+    mp_obj_t (*body)(audiopump_decode_obj_t *)) {
+    const bool was = self->busy;
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        self->busy = true;
+        mp_obj_t ret = body(self);
+        self->busy = was;
+        nlr_pop();
+        return ret;
+    }
+    self->busy = was;
+    nlr_jump(nlr.ret_val);
+}
+
+static mp_obj_t decode_fill_body(audiopump_decode_obj_t *self) {
+    return mp_obj_new_int_from_uint(decode_fill(self));
+}
+
+static uint32_t decode_fill_busy(audiopump_decode_obj_t *self) {
+    return (uint32_t)mp_obj_get_int(decode_run_busy(self, decode_fill_body));
+}
+
+static mp_obj_t decode_feed(mp_obj_t self_in) {
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    decode_check_alive(self);
+    if (self->busy) {
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("Decode is already reading its file"));
+    }
+    return decode_run_busy(self, decode_feed_body);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(decode_feed_obj, decode_feed);
 
@@ -237,6 +273,10 @@ static bool decode_release(audiopump_decode_obj_t *self) {
 // over its whole body, and this one waits for the worker before it takes it.
 static mp_obj_t decode_close(mp_obj_t self_in) {
     audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (self->busy) {
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("Decode is reading its file: deinit it afterwards"));
+    }
     // Marked first, under the lock: the graph stops pulling from a deinited
     // sample, so the pump thread is not in get_buffer while the stream goes.
     audiodsp_pump_lock_acquire();
@@ -341,9 +381,10 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
 
     // The head of the file, so the decoder can read its headers and its first
     // packet here, on this thread, where allocating is safe.
-    for (int i = 0; i < 4 && !self->at_eof
-         && audiopump_decode_input_level(self->stream) < DECODE_MIN_INPUT; i++) {
-        decode_fill(self);
+    // Fill until the input holds `ahead` bytes or the file ends, however short
+    // its reads are: a header can be several KiB. A read that gives nothing
+    // yet (None) stops it.
+    while (!self->at_eof && decode_fill_busy(self) > 0) {
     }
     if (self->at_eof) {
         audiopump_decode_input_end(self->stream);

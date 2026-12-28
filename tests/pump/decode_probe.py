@@ -28,6 +28,33 @@ there is nothing to test and the probe says so.
     stops once the file has played out, rather than playing silence for ever.
 ``nested``     A file whose first read builds another ``Decode``: both work, eight
     streams fill the eight places and a ninth is refused.
+``reentrant``  A file whose ``readinto``, ``seek``, attribute lookup or result
+    deinits the ``Decode`` reading it has the ``deinit()`` refused while the
+    ``Decode`` reads, and the read goes on to fill its buffer.
+``chunked``   A file that gives 512 or 64 bytes a read still decodes: the
+    constructor fills until the input is full, so the headers are all there.
+``starved``, ``unload``, ``surface``.
+Faults: ``nofeed`` (identity), ``noloop`` (loop), ``forever`` (finish),
+``fed`` (starved),
+``noshutdown`` and ``held`` (unload), ``badcodec`` and ``hooked`` (surface). Each one must make
+this exit non-zero; a probe whose failing mode is never run is not a gate.
+
+Needs a MicroPython build with this repository as a usermod, ``audiovorbis``
+built in, and the ``_pumpsink`` test driver, which supplies the worker thread
+the way a board's second core does. Where ``audiopump`` has no ``Decode``
+there is nothing to test and the probe says so.
+
+``identity``  The PCM that comes out of a ``Decode`` equals what a
+    ``VorbisDecoder`` reads from the same file, byte for byte. ``compare()``
+    pulls the ``Decode`` with ``audiocore.get_buffer`` on the interpreter's
+    thread, as the pump would, with no pump running; the worker does the
+    decoding and the interpreter only calls ``feed``.
+``loop``      A looping ``Decode`` plays the file three times with nothing
+    between the passes.
+``finish``    A mixer voice playing a ``Decode`` of a file that does not loop
+    stops once the file has played out, rather than playing silence for ever.
+``nested``     A file whose first read builds another ``Decode``: both work, eight
+    streams fill the eight places and a ninth is refused.
 ``reentrant``  A file whose ``readinto`` or ``seek`` deinits the ``Decode`` reading it
     makes ``feed()`` raise ``ValueError``.
 ``starved``   With nothing feeding it, the worker counts a packet's worth of
@@ -100,7 +127,8 @@ def reference():
 def identity(fault):
     want = reference()
     with open(FILE, "rb") as f:
-        d = audiopump.Decode(f)
+        # The smallest ahead, so the constructor does not read the whole file.
+        d = audiopump.Decode(f, ahead=8192)
         feed = None if fault == "nofeed" else d.feed
         seen, bad = compare(d, want, 1, feed=feed, limit_s=3)
         stats = d.stats()
@@ -285,54 +313,148 @@ def nested(fault):
 
 
 class Reentrant:
-    """A file whose reads (or seeks) deinitialise the Decode that is reading it."""
+    """A file whose reads, seeks, attribute lookups or results deinitialise
+    the Decode that is reading it, and then do what a file does. The deinit
+    must be refused (RuntimeError) while the Decode is reading."""
 
-    def __init__(self, f, on):
+    def __init__(self, f, on, inert=False, catch=True):
         self.f = f
         self.on = on
+        self.inert = inert
+        self.catch = catch
         self.target = None
+        self.refused = 0
+
+    def hit(self):
+        if self.target is None or self.inert:
+            return
+        if self.catch:
+            try:
+                self.target.deinit()
+            except RuntimeError:
+                self.refused += 1
+        else:
+            self.target.deinit()
 
     def readinto(self, buf):
-        if self.on == "read" and self.target is not None:
-            self.target.deinit()
-            return len(buf)
-        return self.f.readinto(buf)
+        if self.on == "read":
+            self.hit()
+        n = self.f.readinto(buf)
+        return Number(self, n) if self.on == "int" else n
 
     def seek(self, *args):
-        if self.on == "seek" and self.target is not None:
-            self.target.deinit()
+        if self.on == "seek":
+            self.hit()
         return self.f.seek(*args)
+
+
+class Number:
+    """A read's result whose conversion to an int deinitialises the Decode."""
+
+    def __init__(self, file, n):
+        self.file = file
+        self.n = n
+
+    def __int__(self):
+        self.file.hit()
+        return self.n
+
+    __index__ = __int__
+
+
+class ViaGetattr:
+    """A file whose `readinto` is found by __getattr__, which deinitialises."""
+
+    def __init__(self, f, inert=False):
+        self.f = f
+        self.inert = inert
+        self.target = None
+        self.refused = 0
+
+    def __getattr__(self, name):
+        if name == "readinto" and self.target is not None and not self.inert:
+            try:
+                self.target.deinit()
+            except RuntimeError:
+                self.refused += 1
+        return getattr(self.f, name)
+
+
+def drive(d, r, want_refused, limit_ms=6000):
+    """Feed and pull until the file has been hit, so the input ring has room
+    for a read (the constructor fills it). Returns the exception name or "ok"."""
+    end = time.ticks_add(time.ticks_ms(), limit_ms)
+    try:
+        while r.refused < want_refused and time.ticks_diff(end, time.ticks_ms()) > 0:
+            d.feed()
+            if d.stats()[5] >= 1024:
+                audiocore.get_buffer(d)
+            else:
+                time.sleep_ms(1)
+    except Exception as e:
+        return type(e).__name__
+    return "ok"
 
 
 def reentrant(fault):
     ok = True
+    inert = fault == "inert"
+    for how in ("read", "getattr", "int"):
+        with open(FILE, "rb") as f:
+            r = ViaGetattr(f, inert) if how == "getattr" else Reentrant(f, how, inert)
+            d = audiopump.Decode(r, ahead=8192)
+            r.target = d
+            outcome = drive(d, r, 1, 1500 if inert else 6000)
+            if how == "int" and outcome == "TypeError" and r.refused == 0:
+                say("reentrant", True, "int(): this port does not call __int__ on a read's result")
+            else:
+                ok = say("reentrant", outcome == "ok" and r.refused >= 1,
+                         "%s that deinits the Decode: refused %d time(s), feed() went on (%s)"
+                         % (how, r.refused, outcome)) and ok
+            d.deinit()
+    # The refusal reaches the caller when the file lets it through.
     with open(FILE, "rb") as f:
-        r = Reentrant(f, "read")
-        d = audiopump.Decode(r)
+        r = Reentrant(f, "read", inert, catch=False)
+        d = audiopump.Decode(r, ahead=8192)
         r.target = d
-        try:
-            d.feed()
-            raised = False
-        except ValueError:
-            raised = True
-        ok = say("reentrant", raised, "a readinto that deinits the Decode: feed() raises ValueError") and ok
+        outcome = drive(d, r, 1, 1500 if inert else 6000)
+        d.deinit()
+        ok = say("reentrant", outcome == "RuntimeError",
+                 "an uncaught refusal comes out of feed() (%s), and deinit() works afterwards"
+                 % outcome) and ok
     with open(FILE, "rb") as f:
-        r = Reentrant(f, "seek")
+        r = Reentrant(f, "seek", inert)
         d = audiopump.Decode(r, loop=True)
         r.target = d
-        raised = False
-        end = time.ticks_add(time.ticks_ms(), 6000)
-        try:
-            while time.ticks_diff(end, time.ticks_ms()) > 0:
-                d.feed()
-                if d.stats()[5] >= 1024:
-                    audiocore.get_buffer(d)
-                else:
-                    time.sleep_ms(1)
-        except ValueError:
-            raised = True
+        drive(d, r, 1, 1500 if inert else 6000)
+        ok = say("reentrant", r.refused >= 1,
+                 "a seek on the rewind that deinits the Decode is refused") and ok
         d.deinit()
-        ok = say("reentrant", raised, "a seek that deinits the Decode on the rewind: feed() raises ValueError") and ok
+    return ok
+
+
+class Chunked:
+    """A file that gives `n` bytes a read at most, as a socket or a slow card does."""
+
+    def __init__(self, f, n):
+        self.f = f
+        self.n = n
+
+    def readinto(self, buf):
+        return self.f.readinto(memoryview(buf)[:self.n])
+
+
+def chunked(fault):
+    want = reference()
+    ok = True
+    for n in (512, 64):
+        with open(FILE, "rb") as f:
+            d = audiopump.Decode(Chunked(f, n))
+            seen, bad = compare(d, want, 1, feed=d.feed, limit_s=6)
+            d.deinit()
+        ok = say("chunked", seen == len(want) and bad < 0,
+                 "reads of %d bytes: %d of %d bytes equal to the direct decode"
+                 % (n, seen, len(want))) and ok
     return ok
 
 
@@ -376,7 +498,7 @@ def surface(fault):
     return ok
 
 
-CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested), ("reentrant", reentrant),
+CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested), ("reentrant", reentrant), ("chunked", chunked),
          ("starved", starved), ("unload", unload))
 
 

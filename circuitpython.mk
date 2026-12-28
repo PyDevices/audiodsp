@@ -54,6 +54,19 @@ AUDIODSP_CP_SOURCES += \
 ifneq ($(filter audiopump,$(AUDIODSP_CP_SELECTED)),)
 AUDIODSP_CP_SOURCES += $(AUDIODSP_CP_SRC)/audiopump/audiopump_tap.c
 endif
+# audiopump.Decode is built where the driver's flags define
+# AUDIOPUMP_DECODE_WORKER, as on MicroPython; no CircuitPython build does yet,
+# so nothing here compiles it by default. audiodsp_vorbis.c is already in the
+# DSP list below.
+ifneq ($(filter audiopump,$(AUDIODSP_CP_SELECTED)),)
+ifneq ($(filter audiovorbis,$(AUDIODSP_CP_SELECTED)),)
+ifneq ($(filter -DAUDIOPUMP_DECODE_WORKER=1,$(CFLAGS_USERMOD)),)
+AUDIODSP_CP_SOURCES += \
+    $(AUDIODSP_CP_SRC)/audiopump/audiopump_decode.c \
+    $(AUDIODSP_CP_SRC)/audiopump/audiopump_decode_obj.c
+endif
+endif
+endif
 ifneq ($(filter audiovoices,$(AUDIODSP_CP_SELECTED)),)
 AUDIODSP_CP_SOURCES += $(addprefix $(AUDIODSP_CP_SRC)/, \
     synthio/__init__.c synthio/Note.c synthio/Synthesizer.c \
