@@ -6,6 +6,10 @@
 # this check reads the sources without the preprocessor, so it sees them.
 audiopump\.Tap\.(play|stop|playing)
 
+# Decode is not in the module's table: a module __getattr__ hands it out only
+# where the driver has a decode worker, so that hasattr() answers the question.
+audiopump\.Decode
+
 # The function table native effects modules look up, not for Python callers.
 audiocore\._api
 

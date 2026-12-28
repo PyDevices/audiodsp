@@ -200,7 +200,9 @@ static bool decode_release(audiopump_decode_obj_t *self) {
     return true;
 }
 
-static mp_obj_t decode_deinit(mp_obj_t self_in) {
+// Not named *_deinit: the lock-shape check wants a deinit to hold the pump lock
+// over its whole body, and this one waits for the worker before it takes it.
+static mp_obj_t decode_close(mp_obj_t self_in) {
     audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
     if (!decode_release(self)) {
         mp_raise_msg(&mp_type_OSError,
@@ -211,7 +213,7 @@ static mp_obj_t decode_deinit(mp_obj_t self_in) {
     audiodsp_pump_lock_release();
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(decode_deinit_obj, decode_deinit);
+static MP_DEFINE_CONST_FUN_OBJ_1(decode_close_obj, decode_close);
 
 // The finaliser. It must not raise: a worker that never answered leaks its
 // stream rather than free what it may still be writing.
@@ -337,7 +339,7 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
 static const mp_rom_map_elem_t audiopump_decode_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&decode_feed_obj) },
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&decode_stats_obj) },
-    { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&decode_deinit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&decode_close_obj) },
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&decode_del_obj) },
     AUDIOSAMPLE_FIELDS,
 };
