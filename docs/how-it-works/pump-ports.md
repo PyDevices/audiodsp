@@ -109,6 +109,8 @@ anyway, as a desktop's does.
 
 Optional, and all three or none. They start one more thread, beside the pump's, that decodes compressed audio into a ring so the interpreter thread only moves compressed bytes. `worker_start(entry, arg, cfg, &where)` runs `entry(arg)` on a task of its own, a negative `core` or `prio` in `cfg` meaning the driver's pick, and stores where it ran in `where`. `worker_wake()` cuts the worker's idle wait short; the worker also wakes on its own through `sleep_us`, so a driver that can do no better may leave it empty. `worker_release()` joins or deletes the thread once `entry` has returned.
 
+The three sit at the end of `audiodsp_port_ops_t`. A native module built earlier reads the table by member offsets, so the table only ever grows at its end.
+
 Leave all three NULL on a chip with one core, or where a second thread would only take time from the pump. Nothing decodes in a worker then, and the code that asks for one finds it unavailable.
 
 ### The sink — `sink_open`, `sink_close`, `sink_ready`, `sink_write`, `sink_dma_bytes`, `sink_rx_bytes`

@@ -8,12 +8,14 @@
 //
 //     decode_worker_test <case> <fixture.ogg> [--fault WHICH]
 //
-// Cases: crc, chain, loop, starve, slots, stop, alloc. Faults: flip (crc,
+// Cases: crc, chain, loop, race, restart, shutdown, starve, slots, stop, alloc. Faults: flip (crc,
 // chain), nofeed (starve), skip (slots), and the two the script plants in the
-// worker with -DAUDIOPUMP_DECODE_FAULT (deaf for stop, alloc for alloc).
+// worker with -DAUDIOPUMP_DECODE_FAULT (deaf for stop, alloc for alloc, rewind-flush for race, and stale-ack for
+// restart).
 
 #define _GNU_SOURCE
 #include <inttypes.h>
+#include <stddef.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,6 +96,15 @@ static void *t_alloc(size_t n) { note_alloc(); return malloc(n); }
 static void *t_realloc(void *p, size_t n) { note_alloc(); return realloc(p, n); }
 static void t_free(void *p) { note_alloc(); free(p); }
 
+// The table is part of the native-module ABI, so it only grows at the end: the
+// worker trio is the newest, and nothing follows it.
+_Static_assert(offsetof(audiodsp_port_ops_t, worker_start) > offsetof(audiodsp_port_ops_t, render_kick),
+    "worker_start sits after render_kick");
+_Static_assert(offsetof(audiodsp_port_ops_t, worker_wake) > offsetof(audiodsp_port_ops_t, worker_start),
+    "worker_wake follows worker_start");
+_Static_assert(sizeof(audiodsp_port_ops_t) == offsetof(audiodsp_port_ops_t, worker_release) + sizeof(void (*)(void)),
+    "worker_release is the last member");
+
 static audiodsp_port_ops_t ops = {
     .name = "pthread-test",
     .worker_start = t_worker_start,
@@ -122,7 +133,16 @@ static uint32_t sink_space(void *ctx) {
     return k->cap - (k->w - __atomic_load_n(&k->r, __ATOMIC_ACQUIRE));
 }
 
+// The stream whose parked state case_race watches, and the writes the worker
+// made to its sink while it was parked: it must make none.
+static audiopump_decode_stream_t *watched;
+static int parked_writes;
+
 static uint32_t sink_write(void *ctx, const uint8_t *src, uint32_t len) {
+    audiopump_decode_stream_t *w = __atomic_load_n(&watched, __ATOMIC_ACQUIRE);
+    if (w != NULL && audiopump_decode_rewind_pending(w)) {
+        __atomic_fetch_add(&parked_writes, 1, __ATOMIC_RELAXED);
+    }
     sink_t *k = ctx;
     const uint32_t room = sink_space(ctx);
     const uint32_t n = len < room ? len : room;
@@ -380,7 +400,11 @@ static void case_loop(const char *fault) {
     push(s, k, data, data_len);
     audiopump_decode_input_end(s);
     check(start(s, k, &ch, &rate) == 0, "the decoder opens");
-    for (int pass = 1; pass <= 3; pass++) {
+    // Four passes: the first, and three starts over. Each is allowed to play
+    // out and park before the next begins, and the last before anything is
+    // compared.
+    const int passes = 4;
+    for (int pass = 1; pass <= passes; pass++) {
         bool parked = false;
         for (int i = 0; i < 5000 && !parked; i++) {
             sink_drain(k);
@@ -392,6 +416,9 @@ static void case_loop(const char *fault) {
         if (fault_is(fault, "stuck")) {
             break;
         }
+        if (pass == passes) {
+            break;
+        }
         audiopump_decode_rewind(s);
         push(s, k, data, data_len);
         audiopump_decode_input_end(s);
@@ -400,12 +427,118 @@ static void case_loop(const char *fault) {
     sink_drain(k);
     size_t len;
     uint32_t c2, r2;
-    free(direct(1, &len, &c2, &r2));
-    check(got_len > 0 && got_len % (len ? len : 1) == 0 && got_len / len >= 3,
-        "each pass adds the whole file's PCM, with no silence between");
+    // Each pass is the file decoded from its start, so the whole is one
+    // direct decode of it, four times over.
+    uint8_t *one = direct(1, &len, &c2, &r2);
+    uint8_t *want = malloc(len * (size_t)passes);
+    for (int i = 0; i < passes; i++) {
+        memcpy(want + len * (size_t)i, one, len);
+    }
+    free(one);
+    len *= (size_t)passes;
+    printf("     %zu bytes through the worker, %zu direct\n", got_len, len);
+    check(got_len == len && memcmp(got, want, len) == 0,
+        "the passes join with no gap, no silence and no repeated or lost sample");
+    free(want);
     check(audiopump_decode_stop(s), "stop is acknowledged");
     audiopump_decode_free(s);
     audiopump_decode_shutdown();
+}
+
+// Loop a short stream many times, and make sure the worker never writes to the
+// sink while the stream is parked: then the interpreter owns the pending PCM
+// and is rewriting it.
+static void case_race(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 2048, true, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    push(s, k, data, data_len);
+    audiopump_decode_input_end(s);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    __atomic_store_n(&watched, s, __ATOMIC_RELEASE);
+    int passes = 0;
+    for (int i = 0; i < 20 && __atomic_load_n(&parked_writes, __ATOMIC_RELAXED) == 0; i++) {
+        bool parked = false;
+        for (int n = 0; n < 5000 && !parked; n++) {
+            sink_drain(k);
+            parked = audiopump_decode_rewind_pending(s);
+            struct timespec t = { 0, 100000 };
+            nanosleep(&t, NULL);
+        }
+        if (!parked) {
+            break;
+        }
+        audiopump_decode_rewind(s);
+        push(s, k, data, data_len);
+        audiopump_decode_input_end(s);
+        audiopump_decode_open(s, &rate, &ch);
+        passes++;
+    }
+    __atomic_store_n(&watched, (audiopump_decode_stream_t *)NULL, __ATOMIC_RELEASE);
+    check(passes == 20, "twenty passes through the loop");
+    check(__atomic_load_n(&parked_writes, __ATOMIC_RELAXED) == 0, "the worker never writes while the stream is parked");
+    audiopump_decode_stop(s);
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+// A stream stopped and started again has to wait for its own second
+// acknowledgement, not return on the first one's. Six streams hold slots, and
+// two more take turns at the other two: when a stop returns, its slot must be
+// free for the next to start at once.
+static void case_restart(void) {
+    enum { FILL = AUDIOPUMP_DECODE_MAX_STREAMS - 2 };
+    sink_t *ks[FILL + 2];
+    audiopump_decode_stream_t *n[FILL + 2];
+    uint32_t ch, rate;
+    for (int i = 0; i < FILL + 2; i++) {
+        n[i] = make(16384, 2048, false, &ks[i], 1024, 4096);
+        push(n[i], NULL, data, data_len);
+        audiopump_decode_input_end(n[i]);
+        if (i < FILL) {
+            check(start(n[i], ks[i], &ch, &rate) == 0, "a stream holds a slot");
+        } else {
+            check(audiopump_decode_open(n[i], &rate, &ch) == 0, "a turn-taker opens");
+        }
+    }
+    int refused = 0;
+    for (int round = 0; round < 20; round++) {
+        for (int t = FILL; t < FILL + 2; t++) {
+            audiopump_decode_sink_t sk = { ks[t], sink_space, sink_write, ks[t]->block };
+            refused += audiopump_decode_start(n[t], &sk) != 0;
+            audiopump_decode_stop(n[t]);
+        }
+    }
+    printf("     %d of 40 starts refused for want of a slot\n", refused);
+    check(refused == 0, "a slot is free the moment its stop returns");
+    for (int i = 0; i < FILL + 2; i++) {
+        audiopump_decode_stop(n[i]);
+        audiopump_decode_free(n[i]);
+    }
+    audiopump_decode_shutdown();
+}
+
+// Built with a worker that never acknowledges a stop. A shutdown whose stop
+// times out must still leave no slot behind: the next worker, after a soft
+// reset, would find the stream's memory gone.
+static void case_shutdown(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *a = make(16384, 2048, false, &k, 1024, 4096);
+    uint32_t ch, rate;
+    push(a, NULL, data, data_len);
+    audiopump_decode_input_end(a);
+    check(start(a, k, &ch, &rate) == 0, "the decoder opens");
+    audiopump_decode_shutdown();
+    audiopump_decode_free(a);
+    bool all = true;
+    sink_t *ks[AUDIOPUMP_DECODE_MAX_STREAMS];
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        audiopump_decode_stream_t *n = make(16384, 2048, false, &ks[i], 1024, 4096);
+        push(n, NULL, data, data_len);
+        audiopump_decode_input_end(n);
+        all = start(n, ks[i], &ch, &rate) == 0 && all;
+    }
+    check(all, "after it, all eight slots are free for a new worker");
 }
 
 static void case_slots(const char *fault) {
@@ -491,6 +624,12 @@ int main(int argc, char **argv) {
         case_crc(3, fault, 8192, false);
     } else if (strcmp(c, "loop") == 0) {
         case_loop(fault);
+    } else if (strcmp(c, "race") == 0) {
+        case_race();
+    } else if (strcmp(c, "shutdown") == 0) {
+        case_shutdown();
+    } else if (strcmp(c, "restart") == 0) {
+        case_restart();
     } else if (strcmp(c, "starve") == 0) {
         case_starve(fault);
     } else if (strcmp(c, "slots") == 0) {

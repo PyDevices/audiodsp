@@ -7,8 +7,10 @@
 // all it does: a worker thread the driver supplies (shared/audiodsp_port.h,
 // `worker_start`) reads them back out through the Vorbis decoder and writes
 // the PCM into whatever sink the stream was given, normally an
-// audiopump.Ring the pump then plays. No Python runs on the worker and nothing
-// on it allocates.
+// audiopump.Ring the pump then plays. No Python runs on the worker and it takes
+// no lock. It allocates nothing of its own; the decoder's framing pool can
+// refill, and a chained link builds its state, through the driver's memory
+// hooks, which therefore have to be safe on the worker.
 //
 // Nothing in this header or in audiopump_decode.c touches an interpreter, so
 // a host test builds them with a C compiler alone.
@@ -17,6 +19,12 @@
 // opens the decoder and starts it; it is the input ring's only producer. The
 // worker is the sink's only writer and the input ring's only consumer. A word
 // either side writes, the other reads with an acquire load.
+//
+// The exception is a looping stream parked at its end. While `rewind` is set
+// the stream belongs to the interpreter thread, which rewrites the pending
+// PCM, its cursor and the counters with plain stores and hands the stream back
+// with a release store clearing `rewind`. The worker therefore checks `rewind`
+// (acquire) before it reads or writes any of those, flushing included.
 
 #pragma once
 

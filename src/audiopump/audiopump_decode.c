@@ -18,8 +18,12 @@
 // stores the acknowledgement, and that store is its last access. The
 // interpreter frees after it reads the acknowledgement, never before.
 //
-// The worker never allocates, never takes a lock and never waits inside a
-// packet. A stream decodes only while the input holds `in_min` bytes (or has
+// The worker takes no lock and never waits inside a packet. It does not
+// allocate on purpose: the first packet is decoded on the interpreter thread
+// so the decoder's state is built there. Tremor's framing pool can still
+// refill from the driver's memory hooks as a stream goes on, and a chained
+// link allocates its own state, so those hooks have to be safe on the worker
+// (docs/how-it-works/pump-ports.md). A stream decodes only while the input holds `in_min` bytes (or has
 // ended), so the read callback is never left waiting for a byte; if the input
 // runs dry anyway, the stream ends with an error rather than hang.
 
@@ -38,7 +42,11 @@
 #define STORE_RLX(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)
 
 // Planted faults, for tests/pump/decode_worker_test.c to prove it can fail.
-// 1: the worker allocates. 2: the worker never acknowledges a stop.
+// 1: the worker allocates. 2: the worker never acknowledges a stop. 3: the
+// worker flushes before it looks at `rewind`, and open() lingers between
+// its stores and the release, so the interpreter and worker meet there. 4: start leaves an old
+// acknowledgement standing. 5: like 2, and shutdown leaves the slots it could
+// not stop.
 #ifndef AUDIOPUMP_DECODE_FAULT
 #define AUDIOPUMP_DECODE_FAULT (0)
 #endif
@@ -77,6 +85,7 @@ struct audiopump_decode_stream {
 
     // Worker's, read by stats() from the interpreter.
     uint32_t dec_lo, dec_hi;
+    uint32_t dec_seq;           // odd while the two words above are being written
     uint32_t tail;              // decoded bytes past the last whole block
     uint32_t max_us;
     uint32_t starved;
@@ -242,6 +251,9 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
             }
         }
     }
+    #if AUDIOPUMP_DECODE_FAULT == 3
+    audiodsp_port()->sleep_us(3000);
+    #endif
     // Everything above is the worker's to read once this is stored.
     STORE_REL(&s->rewind, 0);
     return 0;
@@ -287,7 +299,7 @@ static int decode_worker_ensure(void) {
 int audiopump_decode_start(audiopump_decode_stream_t *s,
     const audiopump_decode_sink_t *sink) {
     int slot = 0;
-    while (slot < AUDIOPUMP_DECODE_MAX_STREAMS && slots[slot] != NULL) {
+    while (slot < AUDIOPUMP_DECODE_MAX_STREAMS && LOAD_ACQ(&slots[slot]) != NULL) {
         slot++;
     }
     if (slot == AUDIOPUMP_DECODE_MAX_STREAMS) {
@@ -299,6 +311,11 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
     }
     s->sink = *sink;
     s->slot = slot;
+    // A stream stopped before leaves its acknowledgement set; a stop of this
+    // run has to wait for its own.
+    #if AUDIOPUMP_DECODE_FAULT != 4
+    STORE_REL(&s->ack, 0);
+    #endif
     decode_count(s, s->primed);
     s->tail = s->primed % sink->block;
     STORE_REL(&s->state, AUDIOPUMP_DECODE_RUN);
@@ -340,11 +357,12 @@ void audiopump_decode_free(audiopump_decode_stream_t *s) {
 
 void audiopump_decode_stats(const audiopump_decode_stream_t *s,
     audiopump_decode_stats_t *out) {
-    uint32_t hi, lo;
+    uint32_t hi, lo, seq;
     do {
+        seq = LOAD_ACQ(&s->dec_seq);
         hi = LOAD_ACQ(&s->dec_hi);
         lo = LOAD_ACQ(&s->dec_lo);
-    } while (hi != LOAD_ACQ(&s->dec_hi));
+    } while ((seq & 1) || seq != LOAD_ACQ(&s->dec_seq));
     out->decoded_bytes = ((uint64_t)hi << 32) | lo;
     out->max_decode_us = LOAD_RLX(&s->max_us);
     out->input_starved = LOAD_RLX(&s->starved);
@@ -362,6 +380,9 @@ void audiopump_decode_shutdown(void) {
         }
     }
     if (!worker_up) {
+        for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+            STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
+        }
         return;
     }
     const audiodsp_port_ops_t *p = audiodsp_port();
@@ -372,14 +393,26 @@ void audiopump_decode_shutdown(void) {
     }
     p->worker_release();
     worker_up = false;
+    // The worker has finished or been released, so no stream is served any
+    // more. A stop that timed out left its slot; the next worker, after a soft
+    // reset, must not find it and read memory that has gone.
+    #if AUDIOPUMP_DECODE_FAULT != 5
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
+    }
+    #endif
 }
 
 // --- the worker's side ----------------------------------------------------
 
 static void decode_count(audiopump_decode_stream_t *s, uint32_t bytes) {
     uint64_t total = (((uint64_t)s->dec_hi << 32) | s->dec_lo) + bytes;
+    // A sequence word around the two halves, so stats() never reads a low word
+    // that has wrapped beside a high word that has not: the count would drop.
+    STORE_REL(&s->dec_seq, s->dec_seq + 1);
     STORE_REL(&s->dec_lo, (uint32_t)total);
     STORE_REL(&s->dec_hi, (uint32_t)(total >> 32));
+    STORE_REL(&s->dec_seq, s->dec_seq + 1);
 }
 
 // Write what is waiting, to the sink. True when everything went.
@@ -408,9 +441,18 @@ static bool decode_set(audiopump_decode_stream_t *s, uint32_t from, uint32_t to)
 
 // One packet's worth of work for one stream. True when it moved.
 static bool decode_step(audiopump_decode_stream_t *s) {
+    // A parked stream is the interpreter's: it is rewriting pend, pend_at, pcm,
+    // tail and the counters until its release store clears `rewind`. Look at
+    // `rewind` (acquire) before touching any of them, flush included.
+    #if AUDIOPUMP_DECODE_FAULT == 3
     if (!decode_flush(s) || LOAD_ACQ(&s->rewind)) {
         return false;
     }
+    #else
+    if (LOAD_ACQ(&s->rewind) || !decode_flush(s)) {
+        return false;
+    }
+    #endif
     if (s->flushing) {
         // The last partial block, finished with silence so the sink hands it out.
         while (s->pad > 0) {
@@ -493,6 +535,20 @@ static bool decode_step(audiopump_decode_stream_t *s) {
     return true;
 }
 
+// Let go of every stream the interpreter has asked to stop.
+static void decode_reap(void) {
+    for (uint32_t i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
+        if (s != NULL && LOAD_ACQ(&s->state) == AUDIOPUMP_DECODE_STOP) {
+            #if AUDIOPUMP_DECODE_FAULT != 2 && AUDIOPUMP_DECODE_FAULT != 5
+            // The slot first, then the acknowledgement: the last touch.
+            STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
+            STORE_REL(&s->ack, 1);
+            #endif
+        }
+    }
+}
+
 static void decode_worker(void *arg) {
     (void)arg;
     const audiodsp_port_ops_t *p = audiodsp_port();
@@ -501,23 +557,19 @@ static void decode_worker(void *arg) {
         bool moved = false;
         bool waiting = false;
         for (uint32_t k = 0; k < AUDIOPUMP_DECODE_MAX_STREAMS; k++) {
-            // The stop flag between every two packets, whichever stream they are.
+            // The stop flag, and every stream's stop request, between every two
+            // packets: a stop waits for at most the packet in progress.
             if (LOAD_ACQ(&worker_stop)) {
                 break;
             }
+            decode_reap();
             const uint32_t i = (first + k) % AUDIOPUMP_DECODE_MAX_STREAMS;
             audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
             if (s == NULL) {
                 continue;
             }
             const uint32_t st = LOAD_ACQ(&s->state);
-            if (st == AUDIOPUMP_DECODE_STOP) {
-                #if AUDIOPUMP_DECODE_FAULT != 2
-                // The slot first, then the acknowledgement: the last touch.
-                STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
-                STORE_REL(&s->ack, 1);
-                #endif
-            } else if (st == AUDIOPUMP_DECODE_RUN || st == AUDIOPUMP_DECODE_EOF) {
+            if (st == AUDIOPUMP_DECODE_RUN || st == AUDIOPUMP_DECODE_EOF) {
                 if (decode_step(s)) {
                     moved = true;
                 } else {
