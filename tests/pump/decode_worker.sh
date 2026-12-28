@@ -58,6 +58,8 @@ planted eofrestart "$fixture"
 out=recount; build -DAUDIOPUMP_DECODE_FAULT=9 || exit 1
 planted eofrestart "$fixture"
 planted midrestart "$fixture"
+out=block; build -DAUDIOPUMP_DECODE_FAULT=11 || exit 1
+planted midrestart "$fixture"
 out=busy; build -DAUDIOPUMP_DECODE_FAULT=10 || exit 1
 planted busy "$fixture"
 out=race; build -DAUDIOPUMP_DECODE_FAULT=3 || exit 1

@@ -54,6 +54,7 @@ extern "C" {
 #define AUDIOPUMP_DECODE_EOPEN    (-4)  // the decoder could not open the input
 #define AUDIOPUMP_DECODE_ECHANNELS (-5) // more than two channels
 #define AUDIOPUMP_DECODE_EBUSY    (-6)  // a stop of this stream failed: it is still the worker's
+#define AUDIOPUMP_DECODE_EBLOCK   (-7)  // a restart with a different sink block
 
 // Where a stream's PCM goes. Both calls run on the worker. `write` takes whole
 // frames and as many as fit, never blocks, and returns the bytes it took;
@@ -64,7 +65,10 @@ typedef struct {
     uint32_t (*space)(void *ctx);
     uint32_t (*write)(void *ctx, const uint8_t *src, uint32_t len);
     // The sink hands out audio in blocks this big. The worker pads the last
-    // partial block with silence, so the tail of the stream is played.
+    // partial block with silence, so the tail of the stream is played. The
+    // worker writes only when `space` is at least one block, so the sink must
+    // be able to hold at least two blocks. A stream is started again with the
+    // same block it was first started with: the block position carries over.
     uint32_t block;
 } audiopump_decode_sink_t;
 
@@ -127,7 +131,8 @@ void audiopump_decode_rewind(audiopump_decode_stream_t *s);
 // A stream whose stop returned false is still the worker's and cannot be
 // started again: this returns AUDIOPUMP_DECODE_EBUSY. A stream that stopped
 // cleanly can be started again and carries on where it was, counting nothing
-// twice.
+// twice. A restart whose sink block differs from the first start's returns
+// AUDIOPUMP_DECODE_EBLOCK.
 int audiopump_decode_start(audiopump_decode_stream_t *s,
     const audiopump_decode_sink_t *sink);
 

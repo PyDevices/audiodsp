@@ -606,6 +606,13 @@ static void case_midrestart(void) {
     check(got_len % k->block == 0, "the sink got a whole number of blocks");
     check(matches(1, k->block, "stopped and started"), "and the PCM is the file's, padded to a block");
     check(audiopump_decode_stop(s), "and is stopped again");
+    // A sink with a smaller block than the position kept would wrap the pad.
+    audiopump_decode_sink_t small = { k, sink_space, sink_write, k->block / 2 };
+    const int err = audiopump_decode_start(s, &small);
+    check(err == AUDIOPUMP_DECODE_EBLOCK, "a restart on a sink with another block is refused");
+    if (err == 0) {
+        audiopump_decode_stop(s);
+    }
     audiopump_decode_free(s);
     audiopump_decode_shutdown();
 }

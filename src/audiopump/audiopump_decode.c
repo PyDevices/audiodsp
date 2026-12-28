@@ -55,7 +55,7 @@
 // 8: start() leaves the flush state of an earlier run standing. 9: start()
 // counts what open() decoded and resets the block position on every start,
 // restarts included. 10: like 2, and start() takes a second slot for a stream
-// whose stop failed.
+// whose stop failed. 11: start() takes a restart on a sink with another block.
 #ifndef AUDIOPUMP_DECODE_FAULT
 #define AUDIOPUMP_DECODE_FAULT (0)
 #endif
@@ -314,6 +314,13 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
     #if AUDIOPUMP_DECODE_FAULT != 10
     if (s->slot >= 0) {
         return AUDIOPUMP_DECODE_EBUSY;
+    }
+    #endif
+    #if AUDIOPUMP_DECODE_FAULT != 11
+    // The block position kept across a restart is a count into a block of
+    // this size; a different one would make the final pad wrap.
+    if (s->started && sink->block != s->sink.block) {
+        return AUDIOPUMP_DECODE_EBLOCK;
     }
     #endif
     int slot = 0;
