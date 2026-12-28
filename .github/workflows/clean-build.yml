@@ -490,7 +490,8 @@ jobs:
           # Each planted fault must fail.
           for planted in "identity --fault nofeed" "loop --fault noloop" \
                          "starved --fault fed" "unload --fault noshutdown" \
-                         "unload --fault held" "surface --fault badcodec"; do
+                         "unload --fault held" "surface --fault badcodec" \
+                         "surface --fault hooked"; do
             if (cd audiodsp && "../$MP" -X heapsize=64M tests/pump/decode_probe.py $planted > /dev/null); then
               echo "the planted fault passed: decode_probe.py $planted" >&2
               exit 1
@@ -553,6 +554,16 @@ jobs:
             BUILD=build-in FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py"
           AUDIODSP_LEAVE_OUT=audiovorbis USER_C_MODULES="$GITHUB_WORKSPACE/audiodsp/tests/pump" make -C micropython/ports/unix -j4 \
             BUILD=build-no-vorbis FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py"
+          SINKSTUB_WORKER=0 USER_C_MODULES="$GITHUB_WORKSPACE/audiodsp/tests/pump" make -C micropython/ports/unix -j4 \
+            BUILD=build-no-worker FROZEN_MANIFEST="$GITHUB_WORKSPACE/audiodsp/manifest.py"
+      # Decode follows the driver's flag: in with it, and absent without it
+      # even though the same driver's hooks are filled in.
+      - name: Decode is there with the driver's flag and absent without it
+        run: |
+          UNIX=micropython/ports/unix
+          "$UNIX/build-in/micropython" -c "import audiopump; assert hasattr(audiopump, 'Decode')"
+          "$UNIX/build-no-worker/micropython" -c "import audiopump; assert not hasattr(audiopump, 'Decode')"
+          "$UNIX/build-no-vorbis/micropython" -c "import audiopump; assert not hasattr(audiopump, 'Decode')"
       - name: The native modules play the same samples, and the check can fail
         working-directory: audiodsp
         run: |

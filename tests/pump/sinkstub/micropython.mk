@@ -10,3 +10,11 @@ SRC_USERMOD_C += $(SINKSTUB_DIR)/sinkstub.c
 # audiodsp's own headers (shared/audiodsp_port.h), three levels up, whichever
 # order the build reads the two modules in.
 CFLAGS_USERMOD += -I$(SINKSTUB_DIR)/../../../src
+
+# This driver has a worker thread (a pthread), so audiopump.Decode is in. The
+# define is what a driver with a worker on a second core sets; SINKSTUB_WORKER=0
+# builds the same driver without it, to show Decode then absent.
+SINKSTUB_WORKER ?= 1
+ifeq ($(SINKSTUB_WORKER),1)
+CFLAGS_USERMOD += -DAUDIOPUMP_DECODE_WORKER=1
+endif

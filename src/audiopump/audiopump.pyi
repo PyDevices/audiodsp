@@ -473,7 +473,7 @@ class Decode:
     reads, and your thread only moves compressed bytes: call `feed` a few
     times a second and it reads from the file into the worker's input.
 
-    Only on a port whose driver gives the pump a worker thread and a second
+    Only on a port whose driver gives the pump a worker thread on a second
     core, and only with ``audiovorbis`` built in. Elsewhere there is no
     ``Decode`` at all, so ``hasattr(audiopump, "Decode")`` is the test.
     Mono or stereo, signed 16-bit.
@@ -488,11 +488,11 @@ class Decode:
             1048576. More rides out a slow file.
 
     Raises:
-        NotImplementedError: This port has no decode worker.
         ValueError: An argument is out of range, or the file is not Ogg
             Vorbis, or has more than two channels.
         RuntimeError: There is not enough stack to open a Vorbis file here.
-        OSError: The worker could not be started, or would not stop.
+        OSError: The driver has no worker after all, the worker could not be
+            started, or it would not stop.
     """
 
     def __init__(

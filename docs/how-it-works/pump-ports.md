@@ -113,6 +113,8 @@ The three sit at the end of `audiodsp_port_ops_t`. A native module built earlier
 
 The worker's words each have one writer, so none is ever compare-and-swapped, and a driver's atomics need not work on external RAM, where a stream can live. Keep it that way in a driver: no compare-and-swap on a word that another thread writes with a plain store, and none on external RAM, where the instruction is missing on some chips and a lock-based swap beside a lockless store loses the store.
 
+`audiopump.Decode` is in the module only when the driver also defines `AUDIOPUMP_DECODE_WORKER` in its build (a `-D` in the driver's `CFLAGS_USERMOD`, or its CMake equivalent), and `audiovorbis` is built in. Define it only if the three hooks are filled in and the worker runs on a second core, so `hasattr(audiopump, "Decode")` says whether decoding off the interpreter's thread helps. A driver for a chip built single-core (`CONFIG_FREERTOS_UNICORE` on ESP32) leaves it undefined, as do the desktop and WebAssembly drivers. A driver that defines it also needs memory hooks (`mem_alloc`, `mem_realloc`, `mem_free`) that are safe to call from its worker. Without them the decoder's framing-pool refills fall back to `malloc`, and on a port where that is the interpreter's tracked heap, as on rp2 (`shared/audiodsp_c_heap.h`), it is not safe from a raw second-core task. If the flag is set and a hook is empty at run time, constructing a `Decode` raises `OSError`.
+
 Leave all three NULL on a chip with one core, or where a second thread would only take time from the pump. Nothing decodes in a worker then, and the code that asks for one finds it unavailable.
 
 ### The sink — `sink_open`, `sink_close`, `sink_ready`, `sink_write`, `sink_dma_bytes`, `sink_rx_bytes`

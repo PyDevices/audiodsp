@@ -79,10 +79,11 @@ if hasattr(audiopump, "Decode"):
         music.deinit()
 ```
 
-It is there only on a build with `audiovorbis` whose driver fills in the
-worker hooks ([the pump-port guide](../how-it-works/pump-ports.md)), which a
-driver does where a second core is free. Elsewhere `hasattr(audiopump,
-"Decode")` is False and `VorbisDecoder` is the way to play a file.
+It is there only on a build with `audiovorbis` whose driver defines
+`AUDIOPUMP_DECODE_WORKER`, which a driver does when it has a worker thread on a
+second core ([the pump-port guide](../how-it-works/pump-ports.md)). Elsewhere
+`hasattr(audiopump, "Decode")` is False and `VorbisDecoder` is the way to play
+a file.
 
 The ring holds about 370 ms of CD-quality stereo, so a looping `Decode` joins
 its end to its start with no gap as long as `feed()` runs more often than that.

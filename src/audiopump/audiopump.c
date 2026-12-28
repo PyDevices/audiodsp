@@ -48,14 +48,13 @@
 #include "audiopump/audiopump_drift.h"
 #include "audiopump/pcm_c_sink.h"
 
-// Decode is only there with audiovorbis built in. Its module attribute is
-// looked up at run time (audiopump_decode_attr) so that hasattr(audiopump,
-// "Decode") is false on a port whose driver has no worker.
-#if !defined(AUDIODSP_WITHOUT_AUDIOVORBIS) && MICROPY_MODULE_GETATTR
+// Decode is in the module's table only where the driver says it has a worker
+// on a second core (it defines AUDIOPUMP_DECODE_WORKER; see pump-ports.md) and
+// audiovorbis is built in, so hasattr(audiopump, "Decode") is the whole test.
+#if defined(AUDIOPUMP_DECODE_WORKER) && !defined(AUDIODSP_WITHOUT_AUDIOVORBIS)
 #define AUDIOPUMP_HAS_DECODE (1)
 #include "audiopump/audiopump_decode.h"
-mp_obj_t audiopump_decode_attr(mp_obj_t name);
-static MP_DEFINE_CONST_FUN_OBJ_1(audiopump_module_getattr_obj, audiopump_decode_attr);
+extern const mp_obj_type_t audiopump_decode_type;
 #endif
 #include "cp_compat/audiodsp_build.h"
 
@@ -2951,7 +2950,7 @@ static const mp_rom_map_elem_t audiopump_globals_table[] = {
     // memcpy, so the unix build is where its correctness is settled.
     { MP_ROM_QSTR(MP_QSTR_Ring), MP_ROM_PTR(&audiopump_ring_type) },
     #if defined(AUDIOPUMP_HAS_DECODE)
-    { MP_ROM_QSTR(MP_QSTR___getattr__), MP_ROM_PTR(&audiopump_module_getattr_obj) },
+    { MP_ROM_QSTR(MP_QSTR_Decode), MP_ROM_PTR(&audiopump_decode_type) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_DriftResampler), MP_ROM_PTR(&audiopump_drift_type) },
     // Sequenced music, and the way out to a meter. Same reasoning: RAM,

@@ -10,9 +10,9 @@
 // the pump's way, and a game thread that calls feed() a few times a second
 // spends microseconds, not the milliseconds a decode takes.
 //
-// Only built with audiovorbis, and only offered (see audiopump_decode_attr)
-// where the driver has a worker, so audiopump.available("Decode") means what
-// it says.
+// Built with audiovorbis, and in the module's table only where the driver
+// defines AUDIOPUMP_DECODE_WORKER (audiopump.c), so hasattr(audiopump,
+// "Decode") means what it says.
 
 #include <errno.h>
 #include <string.h>
@@ -251,8 +251,10 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
         mp_raise_ValueError(MP_ERROR_TEXT("ahead must be 8192 to 1048576"));
     }
     if (!audiopump_decode_available()) {
-        mp_raise_NotImplementedError(
-            MP_ERROR_TEXT("this port has no decode worker"));
+        // Reachable only when the driver set AUDIOPUMP_DECODE_WORKER but left
+        // a worker hook empty: a driver mistake, said plainly.
+        mp_raise_msg(&mp_type_OSError,
+            MP_ERROR_TEXT("the driver has no decode worker"));
     }
     #if MICROPY_STACK_CHECK
     if (mp_stack_usage() + DECODE_STACK_NEEDED > MP_STATE_THREAD(stack_limit)) {
@@ -355,17 +357,3 @@ MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &audiopump_decode_locals,
     protocol, &audiopump_decode_proto
     );
-
-// What `audiopump.Decode` resolves to: the type where a worker exists, and
-// "no such attribute" where it does not, so hasattr() is the availability
-// test. A module __getattr__ answers every name the module's table lacks,
-// import's own lookups (`__init__`) included, and those are not wrapped in a
-// handler, so a miss is MP_OBJ_NULL -- the runtime's own word for "not found"
-// -- rather than a raise. Nobody is meant to call this from Python.
-mp_obj_t audiopump_decode_attr(mp_obj_t name) {
-    if (mp_obj_str_get_qstr(name) == MP_QSTR_Decode
-        && audiopump_decode_available()) {
-        return MP_OBJ_FROM_PTR(&audiopump_decode_type);
-    }
-    return MP_OBJ_NULL;
-}

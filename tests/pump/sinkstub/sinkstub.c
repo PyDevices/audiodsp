@@ -154,7 +154,7 @@ static void pumpsink_worker_release(void) {
     }
 }
 
-static const audiodsp_port_ops_t pumpsink_ops = {
+static audiodsp_port_ops_t pumpsink_ops = {
     .name = "sinkstub",
     .sink_open = pumpsink_sink_open,
     .sink_close = pumpsink_sink_close,
@@ -301,12 +301,24 @@ static mp_obj_t pumpsink_worker(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_worker_obj, pumpsink_worker);
 
+// hooks(on): fill in the worker hooks, or empty them, to show what a driver
+// that defines AUDIOPUMP_DECODE_WORKER with a hook missing gets.
+static mp_obj_t pumpsink_hooks(mp_obj_t on_in) {
+    const bool on = mp_obj_is_true(on_in);
+    pumpsink_ops.worker_start = on ? pumpsink_worker_start : NULL;
+    pumpsink_ops.worker_wake = on ? pumpsink_worker_wake : NULL;
+    pumpsink_ops.worker_release = on ? pumpsink_worker_release : NULL;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_hooks_obj, pumpsink_hooks);
+
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
     { MP_ROM_QSTR(MP_QSTR_worker), MP_ROM_PTR(&pumpsink_worker_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hooks), MP_ROM_PTR(&pumpsink_hooks_obj) },
     { MP_ROM_QSTR(MP_QSTR_c_sink), MP_ROM_PTR(&pumpsink_c_sink_obj) },
     { MP_ROM_QSTR(MP_QSTR_space_cut), MP_ROM_PTR(&pumpsink_space_cut_obj) },
 };

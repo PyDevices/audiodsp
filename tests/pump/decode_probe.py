@@ -8,7 +8,7 @@
 
 Cases: ``identity``, ``loop``, ``starved``, ``unload``, ``surface``.
 Faults: ``nofeed`` (identity), ``noloop`` (loop), ``fed`` (starved),
-``noshutdown`` and ``held`` (unload), ``badcodec`` (surface). Each one must make
+``noshutdown`` and ``held`` (unload), ``badcodec`` and ``hooked`` (surface). Each one must make
 this exit non-zero; a probe whose failing mode is never run is not a gate.
 
 Needs a MicroPython build with this repository as a usermod, ``audiovorbis``
@@ -26,7 +26,8 @@ there is nothing to test and the probe says so.
 ``unload``    Shutting the pump down stops and releases the worker with
     ``Decode`` objects still alive; a ``Decode`` the collector takes frees its
     place; a ninth is refused.
-``surface``   ``Decode`` is there, takes ``codec="vorbis"`` only, refuses a file
+``surface``   ``Decode`` is there, raises ``OSError`` when the driver's worker
+    hooks are empty after all, takes ``codec="vorbis"`` only, refuses a file
     that is not Ogg and a ``deinit``-ed object, and ``deinit`` twice is fine.
 """
 
@@ -201,6 +202,17 @@ def unload(fault):
 
 def surface(fault):
     ok = say("surface", hasattr(audiopump, "Decode"), "audiopump.Decode is there")
+    import _pumpsink
+    if fault != "hooked":
+        _pumpsink.hooks(False)
+    try:
+        with open(FILE, "rb") as f:
+            audiopump.Decode(f)
+        raised = False
+    except OSError:
+        raised = True
+    _pumpsink.hooks(True)
+    ok = say("surface", raised, "no worker hooks at run time: OSError") and ok
     with open(FILE, "rb") as f:
         try:
             audiopump.Decode(f, codec="mp3" if fault != "badcodec" else "vorbis")
