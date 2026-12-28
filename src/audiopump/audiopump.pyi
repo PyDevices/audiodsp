@@ -480,7 +480,8 @@ class Decode:
 
     Args:
         file: An open file, or anything with ``readinto``, and ``seek`` when
-            looping.
+            looping. Its ``readinto`` must not return None while it gives the
+            file's headers: here, and after each seek to the start of a loop.
         codec: ``"vorbis"``, the only one.
         loop: Play the file again from its start when it ends. The join is
             gapless if `feed` runs about every 300 ms or sooner and keeps
@@ -523,8 +524,10 @@ class Decode:
 
         Raises:
             ValueError: The Decode was deinitialised.
-            RuntimeError: The file is already being read, or
-                `shutdown` stopped the Decode.
+            RuntimeError: The file is already being read,
+                `shutdown` stopped the Decode, or there is not enough stack
+                to reopen the file at a loop boundary. Call it again from
+                a shallower place to retry.
             OSError: The decoder could not reopen the file.
         """
     def stats(self) -> tuple[int, int, int, int, int, int, int, int]:

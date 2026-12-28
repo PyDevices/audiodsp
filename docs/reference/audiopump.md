@@ -104,6 +104,10 @@ and keeps enough input queued. An ordinary `feed()` makes at most eight file
 reads. At a loop boundary, one call seeks back and refills the input ring so
 the decoder can reopen with the complete headers. With a 1 MiB ring and
 64-byte reads, this can take 16,384 reads if the file fills the ring.
+Reopening needs about 6 KiB of stack, like the constructor: called from too
+deep, `feed()` raises `RuntimeError` before it changes anything, and a later
+call can retry. The file's `readinto()` must not return None while it gives the
+headers, after that seek as in the constructor, or the reopen fails.
 
 After `audiopump.shutdown()`, a `Decode` reports that playback is done and
 `feed()` and `stats()` raise `RuntimeError`. Call `deinit()` to release it and

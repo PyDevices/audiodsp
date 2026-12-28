@@ -116,6 +116,17 @@ static const audiosample_p_t audiopump_decode_proto = {
 
 // --- feeding the input ring -------------------------------------------------
 
+// Opening a Vorbis stream takes about 6 KiB of C stack. Every path that opens
+// one, the constructor and a loop's restart, checks for it first.
+static void decode_check_stack(void) {
+    #if MICROPY_STACK_CHECK
+    if (mp_stack_usage() + DECODE_STACK_NEEDED > MP_STATE_THREAD(stack_limit)) {
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("not enough stack to open a Vorbis file here"));
+    }
+    #endif
+}
+
 static void decode_raise_stopped(void) {
     mp_raise_msg(&mp_type_RuntimeError,
         MP_ERROR_TEXT("Decode was stopped by audiopump.shutdown()"));
@@ -184,7 +195,9 @@ static mp_obj_t decode_feed_body(audiopump_decode_obj_t *self) {
     uint32_t moved = 0;
     if (self->loop && audiopump_decode_rewind_pending(self->stream)) {
         // The worker has played the file to its end and parked. Start it over
-        // from the first byte; opening allocates, so it happens here.
+        // from the first byte; opening allocates, so it happens here. Check the
+        // stack before anything is torn down, so a later feed() can retry.
+        decode_check_stack();
         audiopump_decode_rewind(self->stream);
         mp_obj_t seek[4];
         mp_load_method(self->file, MP_QSTR_seek, seek);
@@ -447,12 +460,7 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
         mp_raise_msg(&mp_type_OSError,
             MP_ERROR_TEXT("the driver has no decode worker"));
     }
-    #if MICROPY_STACK_CHECK
-    if (mp_stack_usage() + DECODE_STACK_NEEDED > MP_STATE_THREAD(stack_limit)) {
-        mp_raise_msg(&mp_type_RuntimeError,
-            MP_ERROR_TEXT("not enough stack to open a Vorbis file here"));
-    }
-    #endif
+    decode_check_stack();
 
     int held = 0;
     while (held < AUDIOPUMP_DECODE_MAX_STREAMS
