@@ -67,15 +67,22 @@ the worker's input with `feed()`, a few times a second, and the graph reads the
 PCM the worker leaves in a ring.
 
 ```python
+import time
+
+import audiomixer
 import audiopump
 
 if hasattr(audiopump, "Decode"):
     with open("music.ogg", "rb") as f:
         music = audiopump.Decode(f, loop=True)
-        # put `music` in a graph, then keep it fed
-        while playing:
+        mixer = audiomixer.Mixer(voice_count=1, sample_rate=music.sample_rate,
+                                 channel_count=music.channel_count)
+        mixer.play(music)
+        audiopump.spawn(mixer, 0x7FFFFFFF, bytearray(audiopump.STATUS_BYTES))
+        for _ in range(100):  # five seconds
             music.feed()
             time.sleep_ms(50)
+        audiopump.shutdown()
         music.deinit()
 ```
 
@@ -84,6 +91,8 @@ It is there only on a build with `audiovorbis` whose driver defines
 second core ([the pump-port guide](../how-it-works/pump-ports.md)). Elsewhere
 `hasattr(audiopump, "Decode")` is False and `VorbisDecoder` is the way to play
 a file.
+
+A `Decode` of a file that does not loop ends with it: once the last block has played, it reports that it is done, so a mixer voice stops instead of playing silence. A file the decoder gives up on ends the same way, with the error in `stats()`.
 
 The ring holds about 370 ms of CD-quality stereo, so a looping `Decode` joins
 its end to its start with no gap as long as `feed()` runs more often than that.

@@ -6,8 +6,9 @@
 
     <interpreter> tests/pump/decode_probe.py [case ...] [--fault WHICH]
 
-Cases: ``identity``, ``loop``, ``starved``, ``unload``, ``surface``.
-Faults: ``nofeed`` (identity), ``noloop`` (loop), ``fed`` (starved),
+Cases: ``identity``, ``loop``, ``finish``, ``starved``, ``unload``, ``surface``.
+Faults: ``nofeed`` (identity), ``noloop`` (loop), ``forever`` (finish),
+``fed`` (starved),
 ``noshutdown`` and ``held`` (unload), ``badcodec`` and ``hooked`` (surface). Each one must make
 this exit non-zero; a probe whose failing mode is never run is not a gate.
 
@@ -17,10 +18,14 @@ the way a board's second core does. Where ``audiopump`` has no ``Decode``
 there is nothing to test and the probe says so.
 
 ``identity``  The PCM that comes out of a ``Decode`` equals what a
-    ``VorbisDecoder`` reads from the same file, byte for byte. Both go through
-    the pump into the stub sink; the interpreter only calls ``feed``.
+    ``VorbisDecoder`` reads from the same file, byte for byte. ``compare()``
+    pulls the ``Decode`` with ``audiocore.get_buffer`` on the interpreter's
+    thread, as the pump would, with no pump running; the worker does the
+    decoding and the interpreter only calls ``feed``.
 ``loop``      A looping ``Decode`` plays the file three times with nothing
     between the passes.
+``finish``    A mixer voice playing a ``Decode`` of a file that does not loop
+    stops once the file has played out, rather than playing silence for ever.
 ``starved``   With nothing feeding it, the worker counts a packet's worth of
     input it did not have, and carries on once it is fed.
 ``unload``    Shutting the pump down stops and releases the worker with
@@ -113,6 +118,33 @@ def loop(fault):
     return say("loop", good,
                "three passes, %d bytes, no gap" % seen if good else
                "%d of %d bytes checked, first difference at %d" % (seen, len(want) * 3, bad))
+
+
+def finish(fault):
+    import audiomixer
+    want = reference()
+    with open(FILE, "rb") as f:
+        d = audiopump.Decode(f, loop=fault == "forever")
+        mixer = audiomixer.Mixer(voice_count=1, sample_rate=d.sample_rate,
+                                 channel_count=d.channel_count, bits_per_sample=16,
+                                 samples_signed=True, buffer_size=2048)
+        mixer.voice[0].level = 1.0
+        mixer.play(d, voice=0)
+        pulled = 0
+        end = time.ticks_add(time.ticks_ms(), 4000)
+        while mixer.voice[0].playing and time.ticks_diff(end, time.ticks_ms()) > 0:
+            d.feed()
+            if d.stats()[5] >= 1024 or d.stats()[4] == 3:
+                audiocore.get_buffer(mixer)
+                pulled += 1
+            else:
+                time.sleep_ms(1)
+        stopped = not mixer.voice[0].playing
+        state = d.stats()[4]
+        d.deinit()
+    return say("finish", stopped and pulled * 2048 >= len(want) // 2,
+               "the voice stopped after %d blocks, the worker in state %d" % (pulled, state)
+               if stopped else "the voice was still playing after %d blocks" % pulled)
 
 
 def starved(fault):
@@ -240,7 +272,7 @@ def surface(fault):
     return ok
 
 
-CASES = (("surface", surface), ("identity", identity), ("loop", loop),
+CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish),
          ("starved", starved), ("unload", unload))
 
 

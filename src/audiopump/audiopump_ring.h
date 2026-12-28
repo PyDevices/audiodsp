@@ -24,6 +24,9 @@ extern const mp_obj_type_t audiopump_ring_type;
 // at a time: while a C producer feeds the Ring, don't also write() to it.
 #define AUDIOPUMP_RING_HAS_SINK_WRITE (1)
 uint32_t audiopump_ring_sink_write(void *ctx, const uint8_t *src, uint32_t len);
+// The room that call would take now: the capacity less what is queued, the
+// reader's position loaded with acquire. For the producer only.
+uint32_t audiopump_ring_sink_room(void *ctx);
 
 // The consumer side for a node that reads a Ring at its own pace instead of
 // a block per pull (audiopump.DriftResampler). Call these only from the

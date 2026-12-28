@@ -202,6 +202,13 @@ uint32_t audiopump_ring_capacity(void *ctx) {
     return ((audiopump_ring_obj_t *)ctx)->cap;
 }
 
+// The producer's side of the same question, for a worker that writes with
+// audiopump_ring_sink_write: the room, counted as that function counts it.
+uint32_t audiopump_ring_sink_room(void *ctx) {
+    audiopump_ring_obj_t *self = ctx;
+    return self->cap - (self->w - AUDIOPUMP_RING_LOAD_ACQ(&self->r));
+}
+
 uint32_t audiopump_ring_readable(void *ctx) {
     audiopump_ring_obj_t *self = ctx;
     return AUDIOPUMP_RING_LOAD_ACQ(&self->w) - self->r;

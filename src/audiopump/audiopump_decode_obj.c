@@ -53,14 +53,24 @@ typedef struct {
     bool loop;
     bool at_eof;                        // the file returned 0 bytes
     bool input_ended;
+    int held;                           // its place in audiopump_decode_rings
 } audiopump_decode_obj_t;
+
+// The worker writes into the Ring through a raw pointer, and the Ring is
+// heap memory that only this object refers to. If the worker never answers a
+// stop, the object's finaliser leaves the stream running, so the Ring has to
+// outlive the object: it is rooted here from construction until a stop has
+// been acknowledged. One place for each stream the worker can serve.
+MP_REGISTER_ROOT_POINTER(mp_obj_t audiopump_decode_rings[AUDIOPUMP_DECODE_MAX_STREAMS]);
 
 extern const mp_obj_type_t audiopump_decode_type;
 
 // --- the sink: an audiopump.Ring, written from the worker ------------------
 
+// The producer's room, as audiopump_ring_sink_write counts it: the capacity less
+// what is queued, with the consumer's read position loaded with acquire.
 static uint32_t decode_sink_space(void *ring) {
-    return audiopump_ring_capacity(ring) - audiopump_ring_readable(ring);
+    return audiopump_ring_sink_room(ring);
 }
 
 // --- the audiosample protocol: the Ring's, unchanged -----------------------
@@ -75,6 +85,20 @@ static audioio_get_buffer_result_t AUDIODSP_HOT decode_get_buffer(
     mp_obj_t self_in, bool single_channel_output, uint8_t channel,
     uint8_t **buffer, uint32_t *buffer_length) {
     audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    // A file that has played to its end, or that the decoder gave up on, has
+    // had its last block padded and written, so once the ring holds less than
+    // a block there is nothing more to come. Say so, or a mixer voice plays
+    // silence for ever. A looping stream never reaches DONE.
+    if (self->stream != NULL
+        && audiopump_ring_readable(MP_OBJ_TO_PTR(self->ring)) < self->base.max_buffer_length) {
+        audiopump_decode_stats_t st;
+        audiopump_decode_stats(self->stream, &st);
+        if (st.state == AUDIOPUMP_DECODE_DONE) {
+            *buffer = NULL;
+            *buffer_length = 0;
+            return GET_BUFFER_DONE;
+        }
+    }
     return self->ring_proto->get_buffer(self->ring, single_channel_output,
         channel, buffer, buffer_length);
 }
@@ -197,6 +221,10 @@ static bool decode_release(audiopump_decode_obj_t *self) {
     }
     audiopump_decode_free(self->stream);
     self->stream = NULL;
+    if (self->held >= 0) {
+        MP_STATE_VM(audiopump_decode_rings)[self->held] = MP_OBJ_NULL;
+        self->held = -1;
+    }
     return true;
 }
 
@@ -216,7 +244,8 @@ static mp_obj_t decode_close(mp_obj_t self_in) {
 static MP_DEFINE_CONST_FUN_OBJ_1(decode_close_obj, decode_close);
 
 // The finaliser. It must not raise: a worker that never answered leaks its
-// stream rather than free what it may still be writing.
+// stream rather than free what it may still be writing, and its Ring stays
+// rooted (audiopump_decode_rings) so what it writes into stays there.
 static mp_obj_t decode_del(mp_obj_t self_in) {
     (void)decode_release(MP_OBJ_TO_PTR(self_in));
     return mp_const_none;
@@ -263,8 +292,19 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     }
     #endif
 
+    int held = 0;
+    while (held < AUDIOPUMP_DECODE_MAX_STREAMS
+           && MP_STATE_VM(audiopump_decode_rings)[held] != MP_OBJ_NULL) {
+        held++;
+    }
+    if (held == AUDIOPUMP_DECODE_MAX_STREAMS) {
+        mp_raise_msg(&mp_type_OSError,
+            MP_ERROR_TEXT("too many Decode streams"));
+    }
+
     audiopump_decode_obj_t *self = mp_obj_malloc_with_finaliser(
         audiopump_decode_obj_t, &audiopump_decode_type);
+    self->held = -1;
     self->file = args[ARG_file].u_obj;
     self->loop = args[ARG_loop].u_bool;
 
@@ -309,6 +349,8 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
         0, 4, ring_args);
     self->ring_proto = mp_proto_get(MP_QSTR_protocol_audiosample,
         self->ring);
+    MP_STATE_VM(audiopump_decode_rings)[held] = self->ring;
+    self->held = held;
 
     audiosample_base_t *ring_base = MP_OBJ_TO_PTR(self->ring);
     self->base.sample_rate = ring_base->sample_rate;
@@ -332,6 +374,8 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     if (err != 0) {
         audiopump_decode_free(self->stream);
         self->stream = NULL;
+        MP_STATE_VM(audiopump_decode_rings)[self->held] = MP_OBJ_NULL;
+        self->held = -1;
         mp_raise_msg_varg(&mp_type_OSError,
             MP_ERROR_TEXT("Decode could not start (%d)"), err);
     }
