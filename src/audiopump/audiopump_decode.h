@@ -39,13 +39,13 @@ extern "C" {
 // The most streams one worker serves.
 #define AUDIOPUMP_DECODE_MAX_STREAMS (8)
 
-// A stream's state word. The interpreter moves it to STOP and nothing else;
-// the worker moves it IDLE -> RUN -> EOF -> DONE and never out of STOP.
+// A stream's state word. The worker moves it RUN -> EOF -> DONE and is its only
+// writer once the stream is started; the interpreter asks for a stop through a
+// word of its own.
 #define AUDIOPUMP_DECODE_IDLE (0)   // made, not started
 #define AUDIOPUMP_DECODE_RUN  (1)   // decoding
 #define AUDIOPUMP_DECODE_EOF  (2)   // the input has ended; the tail is flushing
 #define AUDIOPUMP_DECODE_DONE (3)   // every PCM byte, and the padding, written
-#define AUDIOPUMP_DECODE_STOP (4)   // the interpreter asked the worker to let go
 
 // Errors, negative.
 #define AUDIOPUMP_DECODE_ENOMEM   (-1)
@@ -54,7 +54,7 @@ extern "C" {
 #define AUDIOPUMP_DECODE_EOPEN    (-4)  // the decoder could not open the input
 #define AUDIOPUMP_DECODE_ECHANNELS (-5) // more than two channels
 #define AUDIOPUMP_DECODE_EBUSY    (-6)  // a stop of this stream failed: it is still the worker's
-#define AUDIOPUMP_DECODE_EBLOCK   (-7)  // a restart with a different sink block
+#define AUDIOPUMP_DECODE_ESINK    (-7)  // a restart on another sink or block
 
 // Where a stream's PCM goes. Both calls run on the worker. `write` takes whole
 // frames and as many as fit, never blocks, and returns the bytes it took;
@@ -68,7 +68,8 @@ typedef struct {
     // partial block with silence, so the tail of the stream is played. The
     // worker writes only when `space` is at least one block, so the sink must
     // be able to hold at least two blocks. A stream is started again with the
-    // same block it was first started with: the block position carries over.
+    // same sink and block it was first started with: the block position
+    // carries over, and it is a position in that sink.
     uint32_t block;
 } audiopump_decode_sink_t;
 
@@ -131,8 +132,8 @@ void audiopump_decode_rewind(audiopump_decode_stream_t *s);
 // A stream whose stop returned false is still the worker's and cannot be
 // started again: this returns AUDIOPUMP_DECODE_EBUSY. A stream that stopped
 // cleanly can be started again and carries on where it was, counting nothing
-// twice. A restart whose sink block differs from the first start's returns
-// AUDIOPUMP_DECODE_EBLOCK.
+// twice. A restart whose sink (its `ctx`) or block differs from the first start's returns
+// AUDIOPUMP_DECODE_ESINK.
 int audiopump_decode_start(audiopump_decode_stream_t *s,
     const audiopump_decode_sink_t *sink);
 

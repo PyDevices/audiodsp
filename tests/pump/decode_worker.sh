@@ -22,7 +22,7 @@ build() {
 }
 out=test; build || exit 1
 status=0
-for case in crc chain loop race restart eofrestart midrestart stopfree starve slots stop alloc; do
+for case in crc chain loop race restart eofrestart midrestart endlater stopfree starve slots stop alloc; do
     if ! timeout 60 "$work/test" "$case" "$fixture"; then
         echo "FAILED: $case" >&2; status=1
     fi
@@ -53,13 +53,17 @@ out=stale; build -DAUDIOPUMP_DECODE_FAULT=5 || exit 1
 planted shutdown "$fixture"
 out=strand; build -DAUDIOPUMP_DECODE_FAULT=6 || exit 1
 planted shutdown "$fixture"
-out=spin; build -DAUDIOPUMP_DECODE_FAULT=8 || exit 1
-planted eofrestart "$fixture"
 out=recount; build -DAUDIOPUMP_DECODE_FAULT=9 || exit 1
 planted eofrestart "$fixture"
 planted midrestart "$fixture"
 out=block; build -DAUDIOPUMP_DECODE_FAULT=11 || exit 1
 planted midrestart "$fixture"
+out=gap; build -DAUDIOPUMP_DECODE_FAULT=12 || exit 1
+if ! timeout 60 "$work/$out" lateend "$fixture" >/dev/null; then
+    echo "FAILED: input ended while the worker waits for it" >&2; status=1
+fi
+out=nolook; build -DAUDIOPUMP_DECODE_FAULT=13 || exit 1
+planted lateend "$fixture"
 out=busy; build -DAUDIOPUMP_DECODE_FAULT=10 || exit 1
 planted busy "$fixture"
 out=race; build -DAUDIOPUMP_DECODE_FAULT=3 || exit 1

@@ -111,6 +111,8 @@ Optional, and all three or none. They start one more thread, beside the pump's, 
 
 The three sit at the end of `audiodsp_port_ops_t`. A native module built earlier reads the table by member offsets, so the table only ever grows at its end.
 
+The worker's words each have one writer, so none is ever compare-and-swapped, and a driver's atomics need not work on external RAM, where a stream can live. Keep it that way in a driver: no compare-and-swap on a word that another thread writes with a plain store, and none on external RAM, where the instruction is missing on some chips and a lock-based swap beside a lockless store loses the store.
+
 Leave all three NULL on a chip with one core, or where a second thread would only take time from the pump. Nothing decodes in a worker then, and the code that asks for one finds it unavailable.
 
 ### The sink — `sink_open`, `sink_close`, `sink_ready`, `sink_write`, `sink_dma_bytes`, `sink_rx_bytes`

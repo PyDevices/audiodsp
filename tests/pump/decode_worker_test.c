@@ -577,6 +577,65 @@ static void case_eofrestart(void) {
     audiopump_decode_shutdown();
 }
 
+// The whole file is committed, the worker drains it, and only then does the
+// producer end the input. The worker waits at the end of the data, then
+// finishes cleanly.
+static void case_endlater(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 2048, false, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    got_len = 0;
+    push(s, k, data, data_len);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    struct timespec t = { 0, 100000000 };
+    nanosleep(&t, NULL);
+    sink_drain(k);
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    check(st.state == AUDIOPUMP_DECODE_RUN && st.error == 0, "the worker waits for the end of the input");
+    audiopump_decode_input_end(s);
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "and finishes once it is ended");
+    audiopump_decode_stats(s, &st);
+    size_t len;
+    uint32_t dch, drate;
+    free(direct(1, &len, &dch, &drate));
+    check(st.error == 0 && st.decoded_bytes == len, "with no error, and every byte decoded");
+    check(audiopump_decode_stop(s), "and is stopped");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+// Built with the read callback lingering where the producer's end of input can
+// land: the whole file is committed and the worker has drained it, so its next
+// read finds the ring empty. The end arrives while it lingers, and a worker
+// that took the empty read for a truncated stream would report an error.
+static void case_lateend(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 1, false, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    got_len = 0;
+    // All but the last few bytes: the worker drains them and its next read,
+    // for the rest of the last page, finds the ring empty.
+    const size_t cut = data_len - 64;
+    push(s, NULL, data, cut);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    struct timespec t = { 0, 100000000 };
+    nanosleep(&t, NULL);
+    push(s, k, data + cut, data_len - cut);
+    audiopump_decode_input_end(s);
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "the stream reaches its end");
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    size_t len;
+    uint32_t dch, drate;
+    free(direct(1, &len, &dch, &drate));
+    printf("     error %d, decoded %" PRIu64 " of %zu\n", st.error, st.decoded_bytes, len);
+    check(st.error == 0 && st.decoded_bytes == len, "whole, and without an underflow error");
+    check(audiopump_decode_stop(s), "and is stopped");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
 // Stopped partway, on a sink that was full, and started again on the same
 // sink: the count and the block position carry on, so the last block is padded
 // to the right length.
@@ -594,6 +653,14 @@ static void case_midrestart(void) {
     audiopump_decode_stats(s, &st);
     check(st.state == AUDIOPUMP_DECODE_RUN, "it is partway, held up by a full sink");
     check(audiopump_decode_stop(s), "and is stopped");
+    // Another sink of the same block is refused too: the block position is a
+    // position in the first one.
+    audiopump_decode_sink_t other;
+    sink_t *k2 = sink_new(4096, k->block, &other);
+    check(audiopump_decode_start(s, &other) == AUDIOPUMP_DECODE_ESINK,
+        "a restart on another sink of the same block is refused");
+    free(k2->buf);
+    free(k2);
     audiopump_decode_sink_t sk = { k, sink_space, sink_write, k->block };
     check(audiopump_decode_start(s, &sk) == 0, "and started again on the same sink");
     check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "it runs to its end");
@@ -609,7 +676,7 @@ static void case_midrestart(void) {
     // A sink with a smaller block than the position kept would wrap the pad.
     audiopump_decode_sink_t small = { k, sink_space, sink_write, k->block / 2 };
     const int err = audiopump_decode_start(s, &small);
-    check(err == AUDIOPUMP_DECODE_EBLOCK, "a restart on a sink with another block is refused");
+    check(err == AUDIOPUMP_DECODE_ESINK, "a restart on a sink with another block is refused");
     if (err == 0) {
         audiopump_decode_stop(s);
     }
@@ -745,6 +812,10 @@ int main(int argc, char **argv) {
         case_eofrestart();
     } else if (strcmp(c, "midrestart") == 0) {
         case_midrestart();
+    } else if (strcmp(c, "endlater") == 0) {
+        case_endlater();
+    } else if (strcmp(c, "lateend") == 0) {
+        case_lateend();
     } else if (strcmp(c, "busy") == 0) {
         case_busy();
     } else if (strcmp(c, "stopfree") == 0) {

@@ -13,7 +13,12 @@
 // publishes a finished stream with a release store, the worker loads it with
 // an acquire, so everything the interpreter wrote first is there to read.
 //
-// A stream leaves the same way. The interpreter stores STOP; the worker, which
+// Every shared word has one writer. The worker writes `state` (RUN, EOF, DONE)
+// and the interpreter writes `stop_req`; neither is ever compare-and-swapped,
+// because a stream can sit in external RAM, where the atomic instructions do
+// not work, and a lock-based swap beside a plain store loses the store.
+//
+// A stream leaves the same way. The interpreter stores `stop_req`; the worker, which
 // sees it between one packet and the next, clears the slot and only then
 // stores the acknowledgement, and that store is its last access. The
 // interpreter frees after it reads the acknowledgement, never before. A
@@ -52,10 +57,12 @@
 // released stream owes. 7: stop() takes a cleared slot for a finished stop, and
 // the worker is slow between clearing the slot and acknowledging, so a stream
 // is freed while the worker still has to write to it (run it under ASan).
-// 8: start() leaves the flush state of an earlier run standing. 9: start()
+// 9: start()
 // counts what open() decoded and resets the block position on every start,
 // restarts included. 10: like 2, and start() takes a second slot for a stream
-// whose stop failed. 11: start() takes a restart on a sink with another block.
+// whose stop failed. 11: start() takes a restart on another sink or block.
+// 12: the read callback lingers where the producer's last commit can land,
+// and 13: the same without looking again.
 #ifndef AUDIOPUMP_DECODE_FAULT
 #define AUDIOPUMP_DECODE_FAULT (0)
 #endif
@@ -89,7 +96,8 @@ struct audiopump_decode_stream {
     bool loop;
     uint32_t rewind;            // worker sets: parked at the end, to start over
 
-    uint32_t state;
+    uint32_t state;             // the worker writes it, and start() before the hand-over
+    uint32_t stop_req;          // the interpreter writes it, the worker reads it
     uint32_t ack;
     int slot;                   // interpreter's: where it sits, or -1
 
@@ -145,14 +153,30 @@ static long decode_in_read(void *ctx, void *buf, size_t len) {
     audiopump_decode_stream_t *s = ctx;
     // The end flag first: bytes are committed before it is set, so a stream
     // that reads "ended" then sees every byte there is.
-    const bool ended = LOAD_ACQ(&s->in_end) != 0;
+    bool ended = LOAD_ACQ(&s->in_end) != 0;
     const uint32_t r = s->in_r;
     uint32_t n = LOAD_ACQ(&s->in_w) - r;
     if (n == 0) {
+        #if AUDIOPUMP_DECODE_FAULT == 12 || AUDIOPUMP_DECODE_FAULT == 13
+        // Planted: the producer's last commit and end land in this gap.
+        audiodsp_port()->sleep_us(200000);
+        #endif
+        #if AUDIOPUMP_DECODE_FAULT != 13
         if (!ended) {
-            STORE_RLX(&s->underflow, 1);
+            // The producer may have committed its last bytes and ended the
+            // input since the loads above: look again, end flag first.
+            ended = LOAD_ACQ(&s->in_end) != 0;
+            if (ended) {
+                n = LOAD_ACQ(&s->in_w) - r;
+            }
         }
-        return 0;
+        #endif
+        if (n == 0) {
+            if (!ended) {
+                STORE_RLX(&s->underflow, 1);
+            }
+            return 0;
+        }
     }
     if (n > len) {
         n = (uint32_t)len;
@@ -262,7 +286,7 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
         }
     }
     #if AUDIOPUMP_DECODE_FAULT == 3
-    audiodsp_port()->sleep_us(3000);
+    audiodsp_port()->sleep_us(30000);
     #endif
     // Everything above is the worker's to read once this is stored.
     STORE_REL(&s->rewind, 0);
@@ -318,9 +342,10 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
     #endif
     #if AUDIOPUMP_DECODE_FAULT != 11
     // The block position kept across a restart is a count into a block of
-    // this size; a different one would make the final pad wrap.
-    if (s->started && sink->block != s->sink.block) {
-        return AUDIOPUMP_DECODE_EBLOCK;
+    // this size, in this sink; another sink or block would make the final pad
+    // wrong, or wrap.
+    if (s->started && (sink->block != s->sink.block || sink->ctx != s->sink.ctx)) {
+        return AUDIOPUMP_DECODE_ESINK;
     }
     #endif
     int slot = 0;
@@ -341,12 +366,9 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
     #if AUDIOPUMP_DECODE_FAULT != 4
     STORE_REL(&s->ack, 0);
     #endif
-    // A stream that ran to its end and was stopped starts over at the top of
-    // its state machine: RUN has no flush in progress.
-    #if AUDIOPUMP_DECODE_FAULT != 8
-    s->flushing = false;
-    s->pad = 0;
-    #endif
+    // The flush state stays as it was: a stream stopped in the middle of its
+    // padding finishes it, and one that reached its end goes straight back to
+    // DONE, with nothing more to write.
     // The first start after open() counts what open() decoded and sets the
     // block position from it. A restart carries on from where the stream
     // stopped: that PCM was counted when it was decoded or at the first start,
@@ -360,6 +382,7 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
         s->started = true;
     }
     #endif
+    STORE_REL(&s->stop_req, 0);
     STORE_REL(&s->state, AUDIOPUMP_DECODE_RUN);
     STORE_REL(&slots[slot], s);
     audiodsp_port()->worker_wake();
@@ -367,7 +390,7 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
 }
 
 bool audiopump_decode_stop(audiopump_decode_stream_t *s) {
-    STORE_REL(&s->state, AUDIOPUMP_DECODE_STOP);
+    STORE_REL(&s->stop_req, 1);
     #if AUDIOPUMP_DECODE_FAULT == 7
     // Planted: give the worker time to reap before this thread looks, and take
     // the old shortcut that believed a cleared slot meant a finished stop.
@@ -499,9 +522,11 @@ static bool decode_flush(audiopump_decode_stream_t *s) {
     return true;
 }
 
-static bool decode_set(audiopump_decode_stream_t *s, uint32_t from, uint32_t to) {
-    return __atomic_compare_exchange_n(&s->state, &from, to, false,
-        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+// The worker is the only writer of `state` once the stream is published, so a
+// plain release store moves it: no compare-and-swap, which would not work on a
+// word in external RAM and could lose a store made without it.
+static void decode_set(audiopump_decode_stream_t *s, uint32_t to) {
+    STORE_REL(&s->state, to);
 }
 
 // One packet's worth of work for one stream. True when it moved.
@@ -532,7 +557,7 @@ static bool decode_step(audiopump_decode_stream_t *s) {
         }
         // The sink is on a block boundary now.
         s->tail = 0;
-        decode_set(s, AUDIOPUMP_DECODE_EOF, AUDIOPUMP_DECODE_DONE);
+        decode_set(s, AUDIOPUMP_DECODE_DONE);
         return true;
     }
 
@@ -598,7 +623,7 @@ static bool decode_step(audiopump_decode_stream_t *s) {
     }
     s->pad = s->tail != 0 ? s->sink.block - s->tail : 0;
     s->flushing = true;
-    decode_set(s, AUDIOPUMP_DECODE_RUN, AUDIOPUMP_DECODE_EOF);
+    decode_set(s, AUDIOPUMP_DECODE_EOF);
     return true;
 }
 
@@ -606,7 +631,7 @@ static bool decode_step(audiopump_decode_stream_t *s) {
 static void decode_reap(void) {
     for (uint32_t i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
         audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
-        if (s != NULL && LOAD_ACQ(&s->state) == AUDIOPUMP_DECODE_STOP) {
+        if (s != NULL && LOAD_ACQ(&s->stop_req) != 0) {
             #if AUDIOPUMP_DECODE_FAULT != 2 && AUDIOPUMP_DECODE_FAULT != 5 && AUDIOPUMP_DECODE_FAULT != 6 \
             && AUDIOPUMP_DECODE_FAULT != 10
             // The slot first, then the acknowledgement: the last touch.
@@ -640,7 +665,8 @@ static void decode_worker(void *arg) {
                 continue;
             }
             const uint32_t st = LOAD_ACQ(&s->state);
-            if (st == AUDIOPUMP_DECODE_RUN || st == AUDIOPUMP_DECODE_EOF) {
+            if ((st == AUDIOPUMP_DECODE_RUN || st == AUDIOPUMP_DECODE_EOF)
+                && LOAD_ACQ(&s->stop_req) == 0) {
                 if (decode_step(s)) {
                     moved = true;
                 } else {
