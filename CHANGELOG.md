@@ -1,3 +1,7 @@
+## v0.7.0 (2026-12-28)
+
+- CI: check a Release pull request's version and changelog (#563)
+
 ## v0.6.21rc14 (2026-12-23)
 
 - wheels: build and test Intel Mac wheels (#561)
