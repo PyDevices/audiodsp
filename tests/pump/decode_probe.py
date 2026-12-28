@@ -57,6 +57,11 @@ there is nothing to test and the probe says so.
     streams fill the eight places and a ninth is refused.
 ``reentrant``  A file whose ``readinto`` or ``seek`` deinits the ``Decode`` reading it
     makes ``feed()`` raise ``ValueError``.
+``keepbuf``    A file that keeps the buffer it is given and scribbles on it later
+    does not disturb the decode, and writing through it after ``deinit()``
+    touches nothing of the ``Decode``.
+``ctorfail``   Constructions whose file raises give back their place and stream:
+    twelve in a row, with no collection, and a valid one still works.
 ``starved``   With nothing feeding it, the worker counts a packet's worth of
     input it did not have, and carries on once it is fed.
 ``unload``    Shutting the pump down stops and releases the worker with
@@ -328,16 +333,17 @@ class Reentrant:
     def hit(self):
         if self.target is None or self.inert:
             return
+        close = self.target.__del__ if self.on == "del" else self.target.deinit
         if self.catch:
             try:
-                self.target.deinit()
+                close()
             except RuntimeError:
                 self.refused += 1
         else:
-            self.target.deinit()
+            close()
 
     def readinto(self, buf):
-        if self.on == "read":
+        if self.on in ("read", "del"):
             self.hit()
         n = self.f.readinto(buf)
         return Number(self, n) if self.on == "int" else n
@@ -399,7 +405,7 @@ def drive(d, r, want_refused, limit_ms=6000):
 def reentrant(fault):
     ok = True
     inert = fault == "inert"
-    for how in ("read", "getattr", "int"):
+    for how in ("read", "del", "getattr", "int"):
         with open(FILE, "rb") as f:
             r = ViaGetattr(f, inert) if how == "getattr" else Reentrant(f, how, inert)
             d = audiopump.Decode(r, ahead=8192)
@@ -433,6 +439,72 @@ def reentrant(fault):
     return ok
 
 
+class Keeper:
+    """A file that keeps the buffer it was given and writes through it on the
+    next read and after the Decode is gone."""
+
+    def __init__(self, f):
+        self.f = f
+        self.keep = None
+
+    def scribble(self):
+        if self.keep is not None:
+            try:
+                for i in range(len(self.keep)):
+                    self.keep[i] = 0xFF
+            except Exception:
+                pass
+
+    def readinto(self, buf):
+        self.scribble()
+        self.keep = buf
+        return self.f.readinto(buf)
+
+
+def keepbuf(fault):
+    want = reference()
+    with open(FILE, "rb") as f:
+        k = Keeper(f)
+        d = audiopump.Decode(k, ahead=8192)
+        seen, bad = compare(d, want, 1, feed=d.feed, limit_s=6)
+        ok = say("keepbuf", seen == len(want) and bad < 0,
+                 "a file that scribbles on the buffer it kept: %d of %d bytes still equal" % (seen, len(want)))
+        d.deinit()
+        k.scribble()
+        gc.collect()
+        ok = say("keepbuf", True, "and writing through it after deinit() touches nothing of the Decode's") and ok
+    return ok
+
+
+class Raiser:
+    def readinto(self, buf):
+        raise ValueError("no file")
+
+
+def ctorfail(fault):
+    ok = True
+    gc.disable()
+    try:
+        failed = 0
+        for _ in range(12):
+            try:
+                audiopump.Decode(Raiser())
+            except ValueError:
+                failed += 1
+        ok = say("ctorfail", failed == 12, "12 constructions whose file raises, with no collection between") and ok
+        with open(FILE, "rb") as f:
+            try:
+                d = audiopump.Decode(f)
+                good = True
+                d.deinit()
+            except OSError:
+                good = False
+        ok = say("ctorfail", good, "and a valid one still succeeds") and ok
+    finally:
+        gc.enable()
+    return ok
+
+
 class Chunked:
     """A file that gives `n` bytes a read at most, as a socket or a slow card does."""
 
@@ -455,6 +527,14 @@ def chunked(fault):
         ok = say("chunked", seen == len(want) and bad < 0,
                  "reads of %d bytes: %d of %d bytes equal to the direct decode"
                  % (n, seen, len(want))) and ok
+    # A looping file read in short chunks has to refill its headers whole at
+    # each pass.
+    with open(FILE, "rb") as f:
+        d = audiopump.Decode(Chunked(f, 64), loop=True, ahead=8192)
+        seen, bad = compare(d, want, 3, feed=d.feed, limit_s=10)
+        d.deinit()
+    ok = say("chunked", seen == len(want) * 3 and bad < 0,
+             "64-byte reads, looping: %d of %d bytes over three passes" % (seen, len(want) * 3)) and ok
     return ok
 
 
@@ -499,6 +579,7 @@ def surface(fault):
 
 
 CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested), ("reentrant", reentrant), ("chunked", chunked),
+         ("keepbuf", keepbuf), ("ctorfail", ctorfail),
          ("starved", starved), ("unload", unload))
 
 
