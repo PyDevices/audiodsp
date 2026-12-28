@@ -492,7 +492,8 @@ class Decode:
     Raises:
         ValueError: An argument is out of range, or the file is not Ogg
             Vorbis, or has more than two channels.
-        RuntimeError: There is not enough stack to open a Vorbis file here.
+        RuntimeError: There is not enough stack to open a Vorbis file here,
+            or the file called `shutdown` during construction.
         OSError: The driver has no worker after all, the worker could not be
             started, or it would not stop.
     """

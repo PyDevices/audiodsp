@@ -107,7 +107,8 @@ the decoder can reopen with the complete headers. With a 1 MiB ring and
 
 After `audiopump.shutdown()`, a `Decode` reports that playback is done and
 `feed()` and `stats()` raise `RuntimeError`. Call `deinit()` to release it and
-create a new `Decode` to play again.
+create a new `Decode` to play again. If the file calls `audiopump.shutdown()`
+while the constructor reads it, the constructor raises `RuntimeError`.
 
 `stats()` says how it is going: `input_starved` counts the times the worker had
 fewer bytes than a packet and `pcm_full_waits` the times it had to wait for the

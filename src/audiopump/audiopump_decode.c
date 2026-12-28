@@ -119,6 +119,7 @@ static audiopump_decode_stream_t *slots[AUDIOPUMP_DECODE_MAX_STREAMS];
 static uint32_t worker_stop;
 static uint32_t worker_done;
 static bool worker_up;
+static uint32_t shutdown_generation;
 
 bool audiopump_decode_available(void) {
     const audiodsp_port_ops_t *p = audiodsp_port();
@@ -300,6 +301,10 @@ bool audiopump_decode_rewind_pending(const audiopump_decode_stream_t *s) {
 void audiopump_decode_rewind(audiopump_decode_stream_t *s) {
     audiodsp_vorbis_close(s->dec);
     s->dec = NULL;
+    // The worker is parked until open() publishes the new decoder. Discard
+    // input left by an earlier rewind attempt before seeking back again.
+    STORE_RLX(&s->in_r, 0);
+    STORE_RLX(&s->in_w, 0);
     STORE_RLX(&s->underflow, 0);
     STORE_REL(&s->in_end, 0);
 }
@@ -472,7 +477,12 @@ static void decode_release_slots(void) {
     }
 }
 
+uint32_t audiopump_decode_shutdown_generation(void) {
+    return LOAD_ACQ(&shutdown_generation);
+}
+
 void audiopump_decode_shutdown(void) {
+    __atomic_add_fetch(&shutdown_generation, 1, __ATOMIC_RELEASE);
     for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
         audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
         if (s != NULL) {

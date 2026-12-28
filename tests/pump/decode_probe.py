@@ -22,6 +22,8 @@ there is nothing to test and the probe says so.
     decoding and the interpreter only calls ``feed``.
 ``loop``      A looping ``Decode`` plays the file three times with nothing
     between the passes.
+``rewind_retry``  A read that raises after returning some rewind bytes can be
+    retried, and the second pass matches the first.
 ``finish``    A mixer voice playing a ``Decode`` of a file that does not loop
     stops once the file has played out, rather than playing silence for ever.
 ``nested``     A file whose first read builds another ``Decode``: both work, eight
@@ -40,6 +42,7 @@ there is nothing to test and the probe says so.
     ``Decode`` objects still alive; a ``Decode`` the collector takes frees its
     place; a ninth is refused.
 ``shutdown``  Shutdown ends playback and makes feed() and stats() raise.
+    Shutdown from the constructor's first read also raises and starts no worker.
 ``reference`` The reference example writes PCM to a pre-opened test sink.
 ``surface``   ``Decode`` is there, raises ``OSError`` when the driver's worker
     hooks are empty after all, takes ``codec="vorbis"`` only, refuses a file
@@ -218,6 +221,36 @@ def shutdown(fault):
         d.deinit()
         ok = say("shutdown", outcome == "RuntimeError",
                  "shutdown during readinto(): feed() ended with %s" % outcome) and ok
+    return constructor_shutdown() and ok
+
+
+def constructor_shutdown():
+    import _pumpsink
+
+    starts, _, _ = _pumpsink.worker()
+    with open(FILE, "rb") as f:
+        r = Reentrant(f, "read")
+
+        def stop():
+            r.hit = lambda: None
+            audiopump.shutdown()
+
+        r.hit = stop
+        try:
+            d = audiopump.Decode(r)
+        except RuntimeError as e:
+            outcome = str(e)
+            d = None
+        else:
+            outcome = "constructor returned a Decode"
+        after, _, running = _pumpsink.worker()
+        ok = say("shutdown",
+                 outcome == "Decode was stopped by audiopump.shutdown()"
+                 and after == starts and not running,
+                 "shutdown during construction: %s, %d worker starts, running %s"
+                 % (outcome, after - starts, running))
+        if d is not None:
+            d.deinit()
     return ok
 
 
@@ -539,6 +572,55 @@ class Chunked:
         return self.f.seek(pos)
 
 
+class RewindReadError(Exception):
+    pass
+
+
+class RewindOnce(Chunked):
+    def __init__(self, f):
+        super().__init__(f, 64)
+        self.rewound = False
+        self.failed = False
+
+    def seek(self, pos):
+        result = super().seek(pos)
+        self.rewound = True
+        return result
+
+    def readinto(self, buf):
+        # Leave part of the header in the ring before the read fails.
+        if self.rewound and not self.failed and self.f.tell() >= 2048:
+            self.failed = True
+            raise RewindReadError()
+        return super().readinto(buf)
+
+
+def rewind_retry(fault):
+    want = reference()
+    with open(FILE, "rb") as f:
+        source = RewindOnce(f)
+        d = audiopump.Decode(source, loop=True, ahead=8192)
+        caught = False
+
+        def feed():
+            nonlocal caught
+            try:
+                d.feed()
+            except RewindReadError:
+                caught = True
+
+        try:
+            seen, bad = compare(d, want, 2, feed=feed, limit_s=6)
+            detail = "%d of %d bytes match, first difference at %d" % (seen, len(want) * 2, bad)
+        except OSError as e:
+            seen, bad = 0, -1
+            detail = str(e)
+        finally:
+            d.deinit()
+    return say("rewind_retry", caught and seen == len(want) * 2 and bad < 0,
+               "rewind read raised: %s, retry: %s" % (caught, detail))
+
+
 def chunked(fault):
     want = reference()
     ok = True
@@ -614,7 +696,9 @@ def surface(fault):
     return ok
 
 
-CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested), ("reentrant", reentrant), ("chunked", chunked),
+CASES = (("surface", surface), ("identity", identity), ("loop", loop),
+         ("rewind_retry", rewind_retry), ("finish", finish), ("nested", nested),
+         ("reentrant", reentrant), ("chunked", chunked),
          ("keepbuf", keepbuf), ("ctorfail", ctorfail),
          ("starved", starved), ("shutdown", shutdown), ("unload", unload),
          ("reference", reference_example))

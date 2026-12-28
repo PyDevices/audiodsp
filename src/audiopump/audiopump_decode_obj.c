@@ -116,13 +116,17 @@ static const audiosample_p_t audiopump_decode_proto = {
 
 // --- feeding the input ring -------------------------------------------------
 
+static void decode_raise_stopped(void) {
+    mp_raise_msg(&mp_type_RuntimeError,
+        MP_ERROR_TEXT("Decode was stopped by audiopump.shutdown()"));
+}
+
 static void decode_check_alive(const audiopump_decode_obj_t *self) {
     if (self->stream == NULL) {
         mp_raise_ValueError(MP_ERROR_TEXT("Decode was deinitialised"));
     }
     if (audiopump_decode_stopping(self->stream)) {
-        mp_raise_msg(&mp_type_RuntimeError,
-            MP_ERROR_TEXT("Decode was stopped by audiopump.shutdown()"));
+        decode_raise_stopped();
     }
 }
 
@@ -331,6 +335,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(decode_del_obj, decode_del);
 // Everything after the place is claimed. It raises on any failure and leaves
 // the cleanup to the constructor.
 static void decode_build(audiopump_decode_obj_t *self, uint32_t ahead) {
+    // Shutdown cannot mark this stream as stopped until it has a worker slot.
+    const uint32_t generation = audiopump_decode_shutdown_generation();
     self->scratch = m_new(uint8_t, DECODE_SCRATCH);
     int err = 0;
     self->stream = audiopump_decode_create(ahead,
@@ -343,6 +349,9 @@ static void decode_build(audiopump_decode_obj_t *self, uint32_t ahead) {
     // The head of the file, so the decoder can read its headers and its first
     // packet here, on this thread, where allocating is safe.
     decode_run_busy(self, decode_fill_all_body);
+    if (generation != audiopump_decode_shutdown_generation()) {
+        decode_raise_stopped();
+    }
     if (self->at_eof) {
         audiopump_decode_input_end(self->stream);
         self->input_ended = true;
@@ -384,6 +393,9 @@ static void decode_build(audiopump_decode_obj_t *self, uint32_t ahead) {
         .write = audiopump_ring_sink_write,
         .block = ring_base->max_buffer_length,
     };
+    if (generation != audiopump_decode_shutdown_generation()) {
+        decode_raise_stopped();
+    }
     err = audiopump_decode_start(self->stream, &sink);
     if (err != 0) {
         mp_raise_msg_varg(&mp_type_OSError,

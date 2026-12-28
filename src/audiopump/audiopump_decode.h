@@ -119,7 +119,7 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
     uint32_t *channels);
 
 // A looping stream has played to the end and the worker has parked it. Then
-// audiopump_decode_rewind closes the finished decoder and reopens the input;
+// audiopump_decode_rewind closes the finished decoder and empties the input ring;
 // the caller refills it from the start of the file and calls
 // audiopump_decode_open again, which hands the stream back. The decoder is
 // built here, on the interpreter thread, because opening one allocates.
@@ -155,6 +155,9 @@ uint32_t audiopump_decode_state(const audiopump_decode_stream_t *s);
 // True from a stop request until the stream is started again. One acquire
 // load, safe on the pump even while the worker acknowledges the stop.
 bool audiopump_decode_stopping(const audiopump_decode_stream_t *s);
+
+// Changes on shutdown even when there are no streams in worker slots.
+uint32_t audiopump_decode_shutdown_generation(void);
 
 // Stop every stream, then the worker, and release it: the soft-reset teardown.
 // Streams stay allocated for their owners to free.
