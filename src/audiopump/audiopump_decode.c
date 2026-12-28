@@ -16,7 +16,9 @@
 // A stream leaves the same way. The interpreter stores STOP; the worker, which
 // sees it between one packet and the next, clears the slot and only then
 // stores the acknowledgement, and that store is its last access. The
-// interpreter frees after it reads the acknowledgement, never before.
+// interpreter frees after it reads the acknowledgement, never before. A
+// cleared slot is not an acknowledgement: the worker's store is, or a
+// shutdown's once the worker is gone.
 //
 // The worker takes no lock and never waits inside a packet. It does not
 // allocate on purpose: the first packet is decoded on the interpreter thread
@@ -46,7 +48,11 @@
 // worker flushes before it looks at `rewind`, and open() lingers between
 // its stores and the release, so the interpreter and worker meet there. 4: start leaves an old
 // acknowledgement standing. 5: like 2, and shutdown leaves the slots it could
-// not stop. 6: like 2, and stop() clears a slot that is no longer its own.
+// not stop. 6: like 5, but the slots are cleared without the acknowledgement a
+// released stream owes. 7: stop() takes a cleared slot for a finished stop, and
+// the worker is slow between clearing the slot and acknowledging, so a stream
+// is freed while the worker still has to write to it (run it under ASan).
+// 8: start() leaves the flush state of an earlier run standing.
 #ifndef AUDIOPUMP_DECODE_FAULT
 #define AUDIOPUMP_DECODE_FAULT (0)
 #endif
@@ -316,6 +322,12 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
     #if AUDIOPUMP_DECODE_FAULT != 4
     STORE_REL(&s->ack, 0);
     #endif
+    // A stream that ran to its end and was stopped starts over at the top of
+    // its state machine: RUN has no flush in progress.
+    #if AUDIOPUMP_DECODE_FAULT != 8
+    s->flushing = false;
+    s->pad = 0;
+    #endif
     decode_count(s, s->primed);
     s->tail = s->primed % sink->block;
     STORE_REL(&s->state, AUDIOPUMP_DECODE_RUN);
@@ -326,11 +338,10 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
 
 bool audiopump_decode_stop(audiopump_decode_stream_t *s) {
     STORE_REL(&s->state, AUDIOPUMP_DECODE_STOP);
-    #if AUDIOPUMP_DECODE_FAULT != 6
-    // A stream whose slot is not its own any more was let go of by a shutdown
-    // (which clears every slot once its worker is gone), and the slot may
-    // belong to another stream by now: nothing serves this one, so there is
-    // nothing to wait for and nothing to clear.
+    #if AUDIOPUMP_DECODE_FAULT == 7
+    // Planted: give the worker time to reap before this thread looks, and take
+    // the old shortcut that believed a cleared slot meant a finished stop.
+    audiodsp_port()->sleep_us(10000);
     if (s->slot >= 0 && LOAD_ACQ(&slots[s->slot]) != s) {
         s->slot = -1;
     }
@@ -347,8 +358,11 @@ bool audiopump_decode_stop(audiopump_decode_stream_t *s) {
             decode_wait_ms(1);
         }
     } else {
-        // No worker is running, so none can be holding it.
-        STORE_REL(&slots[s->slot], (audiopump_decode_stream_t *)NULL);
+        // No worker is running, so none can be holding it. The slot may have
+        // been given to another stream since a shutdown let this one go.
+        if (LOAD_ACQ(&slots[s->slot]) == s) {
+            STORE_REL(&slots[s->slot], (audiopump_decode_stream_t *)NULL);
+        }
     }
     s->slot = -1;
     return true;
@@ -381,6 +395,22 @@ void audiopump_decode_stats(const audiopump_decode_stream_t *s,
     out->error = LOAD_RLX(&s->error);
 }
 
+// The worker is gone, or never was: let go of whatever stream still holds a
+// slot, as if it had been reaped. Its acknowledgement is set here, by the one
+// thread left, so a later stop() of it waits for nothing and never mistakes a
+// slot the worker is still reaping for one that was released.
+static void decode_release_slots(void) {
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
+        if (s != NULL) {
+            STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
+            #if AUDIOPUMP_DECODE_FAULT != 6
+            STORE_REL(&s->ack, 1);
+            #endif
+        }
+    }
+}
+
 void audiopump_decode_shutdown(void) {
     for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
         audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
@@ -389,9 +419,7 @@ void audiopump_decode_shutdown(void) {
         }
     }
     if (!worker_up) {
-        for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
-            STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
-        }
+        decode_release_slots();
         return;
     }
     const audiodsp_port_ops_t *p = audiodsp_port();
@@ -406,9 +434,7 @@ void audiopump_decode_shutdown(void) {
     // more. A stop that timed out left its slot; the next worker, after a soft
     // reset, must not find it and read memory that has gone.
     #if AUDIOPUMP_DECODE_FAULT != 5
-    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
-        STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
-    }
+    decode_release_slots();
     #endif
 }
 
@@ -552,6 +578,9 @@ static void decode_reap(void) {
             #if AUDIOPUMP_DECODE_FAULT != 2 && AUDIOPUMP_DECODE_FAULT != 5 && AUDIOPUMP_DECODE_FAULT != 6
             // The slot first, then the acknowledgement: the last touch.
             STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
+            #if AUDIOPUMP_DECODE_FAULT == 7
+            audiodsp_port()->sleep_us(20000);
+            #endif
             STORE_REL(&s->ack, 1);
             #endif
         }

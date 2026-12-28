@@ -22,7 +22,7 @@ build() {
 }
 out=test; build || exit 1
 status=0
-for case in crc chain loop race restart starve slots stop alloc; do
+for case in crc chain loop race restart eofrestart stopfree starve slots stop alloc; do
     if ! timeout 60 "$work/test" "$case" "$fixture"; then
         echo "FAILED: $case" >&2; status=1
     fi
@@ -49,6 +49,8 @@ out=stale; build -DAUDIOPUMP_DECODE_FAULT=5 || exit 1
 planted shutdown "$fixture"
 out=strand; build -DAUDIOPUMP_DECODE_FAULT=6 || exit 1
 planted shutdown "$fixture"
+out=spin; build -DAUDIOPUMP_DECODE_FAULT=8 || exit 1
+planted eofrestart "$fixture"
 out=race; build -DAUDIOPUMP_DECODE_FAULT=3 || exit 1
 planted race "$fixture"
 out=ack; build -DAUDIOPUMP_DECODE_FAULT=4 || exit 1
@@ -81,5 +83,27 @@ if echo 'int main(void){return 0;}' | $CC -fsanitize=thread -x c - -o "$work/tsa
     fi
 else
     echo "no working ThreadSanitizer with $CC: skipped"
+fi
+# AddressSanitizer: a stream freed the moment its stop returns must not be
+# written to afterwards. The planted fault gives the worker the window.
+if echo 'int main(void){return 0;}' | $CC -fsanitize=address -x c - -o "$work/asan_probe" 2>/dev/null \
+        && "$work/asan_probe" 2>/dev/null; then
+    export ASAN_OPTIONS="detect_leaks=0"
+    out=asan; build -fsanitize=address -fno-omit-frame-pointer || exit 1
+    for case in restart eofrestart stopfree crc; do
+        if ! timeout 120 "$work/asan" "$case" "$fixture" >/dev/null 2>"$work/asan.log"; then
+            echo "FAILED under AddressSanitizer: $case" >&2; head -20 "$work/asan.log" >&2; status=1
+        fi
+    done
+    out=asanwin; build -fsanitize=address -fno-omit-frame-pointer -DAUDIOPUMP_DECODE_FAULT=7 || exit 1
+    if timeout 120 "$work/asanwin" stopfree "$fixture" >/dev/null 2>"$work/asan.log"; then
+        echo "AddressSanitizer found nothing in the planted window" >&2; status=1
+    elif grep -q "heap-use-after-free" "$work/asan.log"; then
+        echo "planted fault caught by AddressSanitizer: stopfree"
+    else
+        echo "AddressSanitizer did not run: $(head -1 "$work/asan.log")" >&2; status=1
+    fi
+else
+    echo "no working AddressSanitizer with $CC: skipped"
 fi
 exit $status

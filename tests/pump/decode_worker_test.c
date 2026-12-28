@@ -8,7 +8,7 @@
 //
 //     decode_worker_test <case> <fixture.ogg> [--fault WHICH]
 //
-// Cases: crc, chain, loop, race, restart, shutdown, starve, slots, stop, alloc. Faults: flip (crc,
+// Cases: crc, chain, loop, race, restart, eofrestart, stopfree, shutdown, starve, slots, stop, alloc. Faults: flip (crc,
 // chain), nofeed (starve), skip (slots), and the two the script plants in the
 // worker with -DAUDIOPUMP_DECODE_FAULT (deaf for stop, alloc for alloc, rewind-flush for race, stale-ack for
 // restart, and two more for shutdown).
@@ -547,6 +547,46 @@ static void case_shutdown(void) {
     check(stopped && took < 100000, "and stopping the stranded stream answers at once");
 }
 
+// A stream that ran to the end of its input, was stopped and is started again
+// must finish again, not sit in RUN with the last run's flush half done.
+static void case_eofrestart(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 2048, false, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    push(s, k, data, data_len);
+    audiopump_decode_input_end(s);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "the stream runs to its end");
+    check(audiopump_decode_stop(s), "and is stopped");
+    audiopump_decode_sink_t sk = { k, sink_space, sink_write, k->block };
+    check(audiopump_decode_start(s, &sk) == 0, "and started again");
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "it reaches its end again, not spinning in RUN");
+    check(audiopump_decode_stop(s), "and is stopped again");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+// Stop a stream, free it at once, and give the worker time to touch it if it
+// is going to. Meant for an AddressSanitizer build: a worker that writes its
+// acknowledgement after the stop has returned is a write to freed memory.
+static void case_stopfree(void) {
+    for (int round = 0; round < 3; round++) {
+        sink_t *k;
+        audiopump_decode_stream_t *s = make(16384, 2048, false, &k, 1024, 4096);
+        uint32_t ch, rate;
+        push(s, NULL, data, data_len);
+        audiopump_decode_input_end(s);
+        check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+        struct timespec t0 = { 0, 5000000 };
+        nanosleep(&t0, NULL);
+        check(audiopump_decode_stop(s), "a stop is acknowledged");
+        audiopump_decode_free(s);
+        struct timespec t = { 0, 100000000 };
+        nanosleep(&t, NULL);
+    }
+    audiopump_decode_shutdown();
+}
+
 static void case_slots(const char *fault) {
     sink_t *k[AUDIOPUMP_DECODE_MAX_STREAMS];
     audiopump_decode_stream_t *s[AUDIOPUMP_DECODE_MAX_STREAMS];
@@ -632,6 +672,10 @@ int main(int argc, char **argv) {
         case_loop(fault);
     } else if (strcmp(c, "race") == 0) {
         case_race();
+    } else if (strcmp(c, "eofrestart") == 0) {
+        case_eofrestart();
+    } else if (strcmp(c, "stopfree") == 0) {
+        case_stopfree();
     } else if (strcmp(c, "shutdown") == 0) {
         case_shutdown();
     } else if (strcmp(c, "restart") == 0) {
