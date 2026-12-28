@@ -114,6 +114,13 @@ jobs:
             fi
             tail -n 4 /tmp/carry$planted.txt
           done
+      # The decode worker's state machine, in plain C on a pthread stand-in
+      # for the driver: bit-exact PCM, loop, starvation, the stream slots,
+      # a stop that is acknowledged, and no allocation on the worker. The
+      # script builds each planted fault and fails if one passes.
+      - name: Decode worker, and its planted faults
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.11'
+        run: tests/pump/decode_worker.sh
       # The CPython half of the deinit surface (the native half runs in
       # clean-build.yml, on a real MicroPython build). The planted fault runs
       # first and must fail.

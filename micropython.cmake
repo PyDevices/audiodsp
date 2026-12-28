@@ -332,6 +332,12 @@ if("audiovorbis" IN_LIST MPAUDIO_MODULES)
         ${MPAUDIO_SRC_DIR}/audiovorbis/VorbisDecoder.c
         ${MPAUDIO_SRC_DIR}/audiovorbis/module.c
     )
+    # The decode worker pairs this decoder with the pump's rings.
+    if("audiopump" IN_LIST MPAUDIO_MODULES)
+        target_sources(usermod_mpaudio INTERFACE
+            ${MPAUDIO_SRC_DIR}/audiopump/audiopump_decode.c
+        )
+    endif()
 endif()
 
 # --- audioanalysis (Frontend and Meter) ---

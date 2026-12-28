@@ -1,0 +1,508 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices
+//
+// The decode worker's gates, in plain C with a pthread stand-in for the
+// driver's worker hooks. tests/pump/decode_worker.sh builds this and runs it,
+// then builds it again with each fault planted in the worker and makes sure
+// every one fails.
+//
+//     decode_worker_test <case> <fixture.ogg> [--fault WHICH]
+//
+// Cases: crc, chain, loop, starve, slots, stop, alloc. Faults: flip (crc,
+// chain), nofeed (starve), skip (slots), and the two the script plants in the
+// worker with -DAUDIOPUMP_DECODE_FAULT (deaf for stop, alloc for alloc).
+
+#define _GNU_SOURCE
+#include <inttypes.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "shared/audiodsp_port.h"
+#include "shared/audiodsp_vorbis.h"
+#include "audiopump/audiopump_decode.h"
+
+// --- the stand-in driver ----------------------------------------------------
+
+static pthread_t worker_thread;
+static bool worker_started;
+static pthread_mutex_t wake_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wake_cond = PTHREAD_COND_INITIALIZER;
+static uint32_t wakes;
+static volatile uint32_t worker_allocs;
+
+typedef struct { void (*entry)(void *); void *arg; } worker_args_t;
+static worker_args_t worker_args;
+
+static void *worker_main(void *p) {
+    (void)p;
+    worker_args.entry(worker_args.arg);
+    return NULL;
+}
+
+static bool t_worker_start(void (*entry)(void *), void *arg,
+    const audiodsp_port_thread_cfg_t *cfg, int *where) {
+    (void)cfg;
+    worker_args.entry = entry;
+    worker_args.arg = arg;
+    *where = -1;
+    worker_started = pthread_create(&worker_thread, NULL, worker_main, NULL) == 0;
+    return worker_started;
+}
+
+static void t_worker_wake(void) {
+    pthread_mutex_lock(&wake_lock);
+    wakes++;
+    pthread_cond_signal(&wake_cond);
+    pthread_mutex_unlock(&wake_lock);
+}
+
+static void t_worker_release(void) {
+    if (worker_started) {
+        pthread_join(worker_thread, NULL);
+        worker_started = false;
+    }
+}
+
+static void t_sleep_us(uint64_t us) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    t.tv_nsec += (long)(us % 1000000) * 1000;
+    t.tv_sec += (time_t)(us / 1000000) + t.tv_nsec / 1000000000;
+    t.tv_nsec %= 1000000000;
+    pthread_mutex_lock(&wake_lock);
+    pthread_cond_timedwait(&wake_cond, &wake_lock, &t);
+    pthread_mutex_unlock(&wake_lock);
+}
+
+static uint64_t t_now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000;
+}
+
+// The decoder's memory comes through here, so a call made on the worker's
+// thread is an allocation the worker made.
+static void note_alloc(void) {
+    if (worker_started && pthread_equal(pthread_self(), worker_thread)) {
+        __atomic_add_fetch(&worker_allocs, 1, __ATOMIC_RELAXED);
+    }
+}
+static void *t_alloc(size_t n) { note_alloc(); return malloc(n); }
+static void *t_realloc(void *p, size_t n) { note_alloc(); return realloc(p, n); }
+static void t_free(void *p) { note_alloc(); free(p); }
+
+static audiodsp_port_ops_t ops = {
+    .name = "pthread-test",
+    .worker_start = t_worker_start,
+    .worker_wake = t_worker_wake,
+    .worker_release = t_worker_release,
+    .sleep_us = t_sleep_us,
+    .now_us = t_now_us,
+    .mem_alloc = t_alloc,
+    .mem_realloc = t_realloc,
+    .mem_free = t_free,
+};
+
+const audiodsp_port_ops_t *audiodsp_port_driver(void) {
+    return &ops;
+}
+
+// --- a sink: a ring the main thread drains ---------------------------------
+
+typedef struct {
+    uint8_t *buf;
+    uint32_t cap, block, w, r;
+} sink_t;
+
+static uint32_t sink_space(void *ctx) {
+    sink_t *k = ctx;
+    return k->cap - (k->w - __atomic_load_n(&k->r, __ATOMIC_ACQUIRE));
+}
+
+static uint32_t sink_write(void *ctx, const uint8_t *src, uint32_t len) {
+    sink_t *k = ctx;
+    const uint32_t room = sink_space(ctx);
+    const uint32_t n = len < room ? len : room;
+    for (uint32_t i = 0; i < n; i++) {
+        k->buf[(k->w + i) % k->cap] = src[i];
+    }
+    __atomic_store_n(&k->w, k->w + n, __ATOMIC_RELEASE);
+    return n;
+}
+
+// The consumer: a copy of everything the sink was given, in order.
+static uint8_t *got;
+static size_t got_len, got_cap;
+
+static void sink_drain(sink_t *k) {
+    const uint32_t w = __atomic_load_n(&k->w, __ATOMIC_ACQUIRE);
+    uint32_t n = w - k->r;
+    if (got_len + n > got_cap) {
+        got_cap = (got_len + n) * 2;
+        got = realloc(got, got_cap);
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        got[got_len++] = k->buf[(k->r + i) % k->cap];
+    }
+    __atomic_store_n(&k->r, k->r + n, __ATOMIC_RELEASE);
+}
+
+static sink_t *sink_new(uint32_t cap, uint32_t block, audiopump_decode_sink_t *s) {
+    sink_t *k = calloc(1, sizeof(*k));
+    k->buf = malloc(cap);
+    k->cap = cap;
+    k->block = block;
+    *s = (audiopump_decode_sink_t){ k, sink_space, sink_write, block };
+    return k;
+}
+
+// --- the file, and what the decoder gives for it read directly ----------------
+
+static uint8_t *data;
+static size_t data_len;
+
+typedef struct { const uint8_t *p; size_t n, at; } mem_t;
+static long mem_read(void *c, void *b, size_t len) {
+    mem_t *m = c;
+    size_t n = m->n - m->at < len ? m->n - m->at : len;
+    memcpy(b, m->p + m->at, n);
+    m->at += n;
+    return (long)n;
+}
+static int mem_seek(void *c, int64_t off, int whence) {
+    mem_t *m = c;
+    int64_t at = whence == 0 ? off : whence == 1 ? (int64_t)m->at + off : (int64_t)m->n + off;
+    if (at < 0 || at > (int64_t)m->n) {
+        return -1;
+    }
+    m->at = (size_t)at;
+    return 0;
+}
+static long mem_tell(void *c) { return (long)((mem_t *)c)->at; }
+static const audiodsp_vorbis_io_t mem_io = { mem_read, mem_seek, mem_tell };
+
+// `copies` of the file back to back, decoded the way a VorbisDecoder reads a
+// seekable file. Returns the PCM and its length.
+static uint8_t *direct(int copies, size_t *len, uint32_t *channels, uint32_t *rate) {
+    uint8_t *all = malloc(data_len * (size_t)copies);
+    for (int i = 0; i < copies; i++) {
+        memcpy(all + data_len * (size_t)i, data, data_len);
+    }
+    mem_t m = { all, data_len * (size_t)copies, 0 };
+    int err;
+    audiodsp_vorbis_t *v = audiodsp_vorbis_open(&mem_io, &m, &err);
+    if (v == NULL) {
+        printf("FAIL direct open: %s\n", audiodsp_vorbis_strerror(err));
+        exit(1);
+    }
+    *channels = (uint32_t)audiodsp_vorbis_channels(v);
+    *rate = (uint32_t)audiodsp_vorbis_sample_rate(v);
+    size_t cap = 1 << 20, n = 0;
+    uint8_t *pcm = malloc(cap);
+    long frames;
+    int16_t blk[1024 * 2];
+    while ((frames = audiodsp_vorbis_read(v, blk, 1024)) > 0) {
+        size_t b = (size_t)frames * *channels * 2;
+        if (n + b > cap) {
+            cap *= 2;
+            pcm = realloc(pcm, cap);
+        }
+        memcpy(pcm + n, blk, b);
+        n += b;
+    }
+    audiodsp_vorbis_close(v);
+    free(all);
+    *len = n;
+    return pcm;
+}
+
+// --- helpers ----------------------------------------------------------------
+
+static int failures;
+static void check(bool ok, const char *what) {
+    printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) {
+        failures++;
+    }
+}
+
+static bool fault_is(const char *fault, const char *name) {
+    return fault != NULL && strcmp(fault, name) == 0;
+}
+
+// Push `n` bytes of `src` into the stream's input, waiting for room. The sink
+// is drained while it waits, so a stream that fills the sink does not stall it.
+static void push(audiopump_decode_stream_t *s, sink_t *k, const uint8_t *src, size_t n) {
+    while (n > 0) {
+        uint32_t room;
+        uint8_t *dst = audiopump_decode_input_room(s, &room);
+        if (room == 0) {
+            if (k != NULL) {
+                sink_drain(k);
+            }
+            struct timespec t = { 0, 200000 };
+            nanosleep(&t, NULL);
+            continue;
+        }
+        uint32_t c = room < n ? room : (uint32_t)n;
+        memcpy(dst, src, c);
+        audiopump_decode_input_commit(s, c);
+        src += c;
+        n -= c;
+    }
+}
+
+// Drain until the state is `want` or two seconds pass.
+static bool wait_state(audiopump_decode_stream_t *s, sink_t *k, uint32_t want) {
+    for (int i = 0; i < 10000; i++) {
+        sink_drain(k);
+        audiopump_decode_stats_t st;
+        audiopump_decode_stats(s, &st);
+        if (st.state == want) {
+            sink_drain(k);
+            return true;
+        }
+        struct timespec t = { 0, 200000 };
+        nanosleep(&t, NULL);
+    }
+    return false;
+}
+
+static audiopump_decode_stream_t *make(uint32_t ahead, uint32_t min, bool loop,
+    sink_t **k, uint32_t block, uint32_t sink_cap) {
+    int err = 0;
+    audiopump_decode_stream_t *s = audiopump_decode_create(ahead, min, loop, &err);
+    if (s == NULL) {
+        printf("FAIL create %d\n", err);
+        exit(1);
+    }
+    audiopump_decode_sink_t sk;
+    *k = sink_new(sink_cap, block, &sk);
+    (void)sk;
+    return s;
+}
+
+static int start(audiopump_decode_stream_t *s, sink_t *k, uint32_t *channels, uint32_t *rate) {
+    int err = audiopump_decode_open(s, rate, channels);
+    if (err != 0) {
+        return err;
+    }
+    audiopump_decode_sink_t sk = { k, sink_space, sink_write, k->block };
+    return audiopump_decode_start(s, &sk);
+}
+
+// What the stream should have written for `copies` of the file: the direct
+// decode, padded with silence to a whole block.
+static bool matches(int copies, uint32_t block, const char *what) {
+    size_t len;
+    uint32_t ch, rate;
+    uint8_t *want = direct(copies, &len, &ch, &rate);
+    size_t padded = (len + block - 1) / block * block;
+    bool ok = got_len == padded && memcmp(got, want, len) == 0;
+    for (size_t i = len; ok && i < padded; i++) {
+        ok = got[i] == 0;
+    }
+    printf("     %s: %zu bytes through the worker, %zu direct (+%zu silence)\n",
+        what, got_len, len, padded - len);
+    free(want);
+    return ok;
+}
+
+static void case_crc(int copies, const char *fault, uint32_t ahead, bool allocs) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(ahead, 2048, false, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    uint8_t *bytes = malloc(data_len * (size_t)copies);
+    for (int i = 0; i < copies; i++) {
+        memcpy(bytes + data_len * (size_t)i, data, data_len);
+    }
+    if (fault_is(fault, "flip")) {
+        bytes[data_len / 2] ^= 0x55;
+    }
+    // Enough for the headers, then the worker eats while the rest is pushed.
+    uint32_t first = ahead < data_len ? ahead : (uint32_t)data_len;
+    push(s, k, bytes, first);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens on the queued bytes");
+    push(s, k, bytes + first, data_len * (size_t)copies - first);
+    audiopump_decode_input_end(s);
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "the stream reaches DONE");
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    check(matches(copies, 1024, "PCM"), "the PCM equals a direct read of the same file");
+    check(st.error == 0 && st.decoded_bytes > 0, "no error, and the decoded bytes counted");
+    // Tremor draws small framing records from a pool that fills on first use;
+    // a chained file also parses headers again at each link. What must not
+    // happen is an allocation per packet.
+    if (allocs) {
+        printf("     %u allocations on the worker\n", worker_allocs);
+        check(worker_allocs <= 8, "the worker does not allocate as it decodes");
+    }
+    check(audiopump_decode_stop(s), "stop is acknowledged");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+    free(bytes);
+}
+
+static void case_starve(const char *fault) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(8192, 4096, false, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    push(s, k, data, 6000);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    for (int i = 0; i < 200; i++) {
+        sink_drain(k);
+        struct timespec t = { 0, 1000000 };
+        nanosleep(&t, NULL);
+    }
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    check(st.input_starved == 1 && st.state == AUDIOPUMP_DECODE_RUN,
+        "an input that ran short is counted once and the stream waits");
+    size_t before = got_len;
+    if (!fault_is(fault, "nofeed")) {
+        push(s, k, data + 6000, data_len - 6000);
+        audiopump_decode_input_end(s);
+    }
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "fed again, it finishes");
+    check(got_len > before && matches(1, 1024, "PCM"), "and its PCM is the whole file's");
+    audiopump_decode_stop(s);
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+static void case_loop(const char *fault) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 2048, true, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    push(s, k, data, data_len);
+    audiopump_decode_input_end(s);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    for (int pass = 1; pass <= 3; pass++) {
+        bool parked = false;
+        for (int i = 0; i < 5000 && !parked; i++) {
+            sink_drain(k);
+            parked = audiopump_decode_rewind_pending(s);
+            struct timespec t = { 0, 200000 };
+            nanosleep(&t, NULL);
+        }
+        check(parked, "a looping stream parks at the end of the file");
+        if (fault_is(fault, "stuck")) {
+            break;
+        }
+        audiopump_decode_rewind(s);
+        push(s, k, data, data_len);
+        audiopump_decode_input_end(s);
+        check(audiopump_decode_open(s, &rate, &ch) == 0, "and starts over from the top");
+    }
+    sink_drain(k);
+    size_t len;
+    uint32_t c2, r2;
+    free(direct(1, &len, &c2, &r2));
+    check(got_len > 0 && got_len % (len ? len : 1) == 0 && got_len / len >= 3,
+        "each pass adds the whole file's PCM, with no silence between");
+    check(audiopump_decode_stop(s), "stop is acknowledged");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+static void case_slots(const char *fault) {
+    sink_t *k[AUDIOPUMP_DECODE_MAX_STREAMS];
+    audiopump_decode_stream_t *s[AUDIOPUMP_DECODE_MAX_STREAMS];
+    uint32_t ch, rate;
+    size_t want;
+    uint32_t c2, r2;
+    free(direct(1, &want, &c2, &r2));
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        s[i] = make(16384, 2048, false, &k[i], 1024, 1 << 18);
+        push(s[i], NULL, data, data_len);
+        audiopump_decode_input_end(s[i]);
+        if (!(fault_is(fault, "skip") && i == 5)) {
+            check(start(s[i], k[i], &ch, &rate) == 0, "a stream starts");
+        }
+    }
+    sink_t *ninth;
+    audiopump_decode_stream_t *n = make(16384, 2048, false, &ninth, 1024, 1 << 18);
+    push(n, NULL, data, data_len);
+    audiopump_decode_input_end(n);
+    const int refused = start(n, ninth, &ch, &rate);
+    check(refused == AUDIOPUMP_DECODE_ESLOTS, "a ninth is refused");
+    if (refused == 0) {
+        audiopump_decode_stop(n);
+    }
+    audiopump_decode_free(n);
+    bool all = true;
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        got_len = 0;
+        all = wait_state(s[i], k[i], AUDIOPUMP_DECODE_DONE) && all;
+    }
+    check(all, "eight streams share the worker and every one finishes");
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        audiopump_decode_stop(s[i]);
+        audiopump_decode_free(s[i]);
+    }
+    audiopump_decode_shutdown();
+}
+
+static void case_stop(void) {
+    // A sink nobody drains: the worker is left waiting on it, which is the
+    // slowest place for a stop to find it.
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 2048, false, &k, 1024, 4096);
+    uint32_t ch, rate;
+    push(s, NULL, data, data_len);
+    audiopump_decode_input_end(s);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    struct timespec t = { 0, 50000000 };
+    nanosleep(&t, NULL);
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    check(st.pcm_full_waits >= 1, "a full sink is counted as a wait");
+    const uint64_t t0 = t_now_us();
+    bool acked = audiopump_decode_stop(s);
+    const uint64_t took = t_now_us() - t0;
+    printf("     stopped in %" PRIu64 " us\n", took);
+    check(acked && took < 20000, "a stop is acknowledged inside one packet's time");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "usage: decode_worker_test <case> <fixture.ogg> [--fault WHICH]\n");
+        return 2;
+    }
+    const char *fault = argc > 4 && strcmp(argv[3], "--fault") == 0 ? argv[4] : NULL;
+    FILE *f = fopen(argv[2], "rb");
+    if (f == NULL) {
+        perror(argv[2]);
+        return 2;
+    }
+    data = malloc(1 << 24);
+    data_len = fread(data, 1, 1 << 24, f);
+    fclose(f);
+    const char *c = argv[1];
+    if (strcmp(c, "crc") == 0) {
+        case_crc(1, fault, 16384, false);
+    } else if (strcmp(c, "chain") == 0) {
+        // A ring smaller than the file, so the producer wraps it and waits.
+        case_crc(3, fault, 8192, false);
+    } else if (strcmp(c, "loop") == 0) {
+        case_loop(fault);
+    } else if (strcmp(c, "starve") == 0) {
+        case_starve(fault);
+    } else if (strcmp(c, "slots") == 0) {
+        case_slots(fault);
+    } else if (strcmp(c, "stop") == 0) {
+        case_stop();
+    } else if (strcmp(c, "alloc") == 0) {
+        case_crc(1, fault, 16384, true);
+    } else {
+        fprintf(stderr, "no case %s\n", c);
+        return 2;
+    }
+    printf("%s\n", failures == 0 ? "PASS" : "FAILED");
+    return failures == 0 ? 0 : 1;
+}

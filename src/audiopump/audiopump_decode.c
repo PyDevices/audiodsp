@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices
+//
+// The worker that decodes Ogg Vorbis beside the pump. See audiopump_decode.h
+// for who owns what; this file is the loop and the state machine.
+//
+// --- what makes it safe ---------------------------------------------------
+//
+// No mutex. A stream's input ring and its sink are single-producer,
+// single-consumer, with the same acquire/release counters audiopump_ring.c
+// uses: 32-bit and wrapping, the capacity a power of two so the position is
+// the counter masked. The slot table is the hand-over: the interpreter
+// publishes a finished stream with a release store, the worker loads it with
+// an acquire, so everything the interpreter wrote first is there to read.
+//
+// A stream leaves the same way. The interpreter stores STOP; the worker, which
+// sees it between one packet and the next, clears the slot and only then
+// stores the acknowledgement, and that store is its last access. The
+// interpreter frees after it reads the acknowledgement, never before.
+//
+// The worker never allocates, never takes a lock and never waits inside a
+// packet. A stream decodes only while the input holds `in_min` bytes (or has
+// ended), so the read callback is never left waiting for a byte; if the input
+// runs dry anyway, the stream ends with an error rather than hang.
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "shared/audiodsp_c_heap.h"
+#include "shared/audiodsp_port.h"
+#include "shared/audiodsp_vorbis.h"
+
+#include "audiopump/audiopump_decode.h"
+
+#define LOAD_ACQ(p)     __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define STORE_REL(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
+#define LOAD_RLX(p)     __atomic_load_n((p), __ATOMIC_RELAXED)
+#define STORE_RLX(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)
+
+// Planted faults, for tests/pump/decode_worker_test.c to prove it can fail.
+// 1: the worker allocates. 2: the worker never acknowledges a stop.
+#ifndef AUDIOPUMP_DECODE_FAULT
+#define AUDIOPUMP_DECODE_FAULT (0)
+#endif
+
+// PCM decoded per packet at most, in frames.
+#define PCM_FRAMES (1024)
+// How long the worker sleeps when no stream can move, in microseconds: short
+// when a stream is waiting on the sink or the input, long when none is.
+#define WAIT_BUSY_US (1000)
+#define WAIT_IDLE_US (5000)
+// How long the control side waits for the worker, in milliseconds.
+#define STOP_WAIT_MS (2000)
+
+struct audiopump_decode_stream {
+    audiodsp_vorbis_t *dec;
+    audiopump_decode_sink_t sink;
+    uint32_t frame;             // bytes per frame
+    int16_t *pcm;               // PCM_FRAMES stereo frames of scratch
+    uint32_t pend;              // decoded bytes the sink had no room for
+    uint32_t pend_at;
+    uint32_t primed;            // decoded by open(), before the worker had it
+
+    uint8_t *in;
+    uint32_t in_mask;           // capacity - 1
+    uint32_t in_min;
+    uint32_t in_w;              // interpreter writes, worker reads
+    uint32_t in_r;              // worker writes, interpreter reads
+    uint32_t in_end;            // interpreter writes
+    uint32_t underflow;         // worker: the input ran dry inside a packet
+    bool loop;
+    uint32_t rewind;            // worker sets: parked at the end, to start over
+
+    uint32_t state;
+    uint32_t ack;
+    int slot;                   // interpreter's: where it sits, or -1
+
+    // Worker's, read by stats() from the interpreter.
+    uint32_t dec_lo, dec_hi;
+    uint32_t tail;              // decoded bytes past the last whole block
+    uint32_t max_us;
+    uint32_t starved;
+    uint32_t full_waits;
+    int32_t error;
+    uint32_t pad;               // silence still to write
+    bool flushing;
+    bool starving;
+    bool waiting_full;
+};
+
+static audiopump_decode_stream_t *slots[AUDIOPUMP_DECODE_MAX_STREAMS];
+static uint32_t worker_stop;
+static uint32_t worker_done;
+static bool worker_up;
+
+bool audiopump_decode_available(void) {
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    return p->worker_start != NULL && p->worker_wake != NULL
+           && p->worker_release != NULL && p->sleep_us != NULL;
+}
+
+// --- memory: the driver's when it has some, like the decoder's ------------
+
+static void *decode_alloc(size_t n) {
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    void *m = (p->mem_alloc != NULL && p->mem_realloc != NULL && p->mem_free != NULL)
+        ? p->mem_alloc(n) : malloc(n);
+    if (m != NULL) {
+        memset(m, 0, n);
+    }
+    return m;
+}
+
+static void decode_free(void *m) {
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    if (p->mem_alloc != NULL && p->mem_realloc != NULL && p->mem_free != NULL) {
+        p->mem_free(m);
+    } else {
+        free(m);
+    }
+}
+
+// --- the input ring, as the decoder's stream ------------------------------
+
+static long decode_in_read(void *ctx, void *buf, size_t len) {
+    audiopump_decode_stream_t *s = ctx;
+    // The end flag first: bytes are committed before it is set, so a stream
+    // that reads "ended" then sees every byte there is.
+    const bool ended = LOAD_ACQ(&s->in_end) != 0;
+    const uint32_t r = s->in_r;
+    uint32_t n = LOAD_ACQ(&s->in_w) - r;
+    if (n == 0) {
+        if (!ended) {
+            STORE_RLX(&s->underflow, 1);
+        }
+        return 0;
+    }
+    if (n > len) {
+        n = (uint32_t)len;
+    }
+    const uint32_t at = r & s->in_mask;
+    uint32_t first = s->in_mask + 1 - at;
+    if (first > n) {
+        first = n;
+    }
+    memcpy(buf, s->in + at, first);
+    memcpy((uint8_t *)buf + first, s->in, n - first);
+    STORE_REL(&s->in_r, r + n);
+    return (long)n;
+}
+
+static void decode_count(audiopump_decode_stream_t *s, uint32_t bytes);
+
+static const audiodsp_vorbis_io_t decode_io = { decode_in_read, NULL, NULL };
+
+// --- the interpreter's side -----------------------------------------------
+
+audiopump_decode_stream_t *audiopump_decode_create(uint32_t ahead,
+    uint32_t min_input, bool loop, int *error) {
+    uint32_t cap = 1;
+    while (cap < ahead || cap < 2 * min_input) {
+        cap <<= 1;
+    }
+    audiopump_decode_stream_t *s = decode_alloc(sizeof(*s));
+    if (s != NULL) {
+        s->in = decode_alloc(cap);
+        s->pcm = decode_alloc(PCM_FRAMES * 2 * sizeof(int16_t));
+    }
+    if (s == NULL || s->in == NULL || s->pcm == NULL) {
+        if (s != NULL) {
+            decode_free(s->in);
+            decode_free(s->pcm);
+            decode_free(s);
+        }
+        *error = AUDIOPUMP_DECODE_ENOMEM;
+        return NULL;
+    }
+    s->in_mask = cap - 1;
+    s->in_min = min_input;
+    s->loop = loop;
+    s->slot = -1;
+    return s;
+}
+
+uint32_t audiopump_decode_input_level(const audiopump_decode_stream_t *s) {
+    return LOAD_ACQ(&s->in_w) - LOAD_ACQ(&s->in_r);
+}
+
+uint32_t audiopump_decode_input_space(const audiopump_decode_stream_t *s) {
+    return s->in_mask + 1 - audiopump_decode_input_level(s);
+}
+
+uint8_t *audiopump_decode_input_room(audiopump_decode_stream_t *s, uint32_t *len) {
+    const uint32_t at = s->in_w & s->in_mask;
+    uint32_t room = audiopump_decode_input_space(s);
+    if (room > s->in_mask + 1 - at) {
+        room = s->in_mask + 1 - at;
+    }
+    *len = room;
+    return s->in + at;
+}
+
+void audiopump_decode_input_commit(audiopump_decode_stream_t *s, uint32_t len) {
+    // The bytes are written before the counter that publishes them.
+    STORE_REL(&s->in_w, s->in_w + len);
+}
+
+void audiopump_decode_input_end(audiopump_decode_stream_t *s) {
+    STORE_REL(&s->in_end, 1);
+}
+
+int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
+    uint32_t *channels) {
+    int err = 0;
+    s->dec = audiodsp_vorbis_open(&decode_io, s, &err);
+    if (s->dec == NULL) {
+        return AUDIOPUMP_DECODE_EOPEN;
+    }
+    if (audiodsp_vorbis_channels(s->dec) > 2) {
+        audiodsp_vorbis_close(s->dec);
+        s->dec = NULL;
+        return AUDIOPUMP_DECODE_ECHANNELS;
+    }
+    s->frame = (uint32_t)audiodsp_vorbis_channels(s->dec) * 2;
+    *channels = (uint32_t)audiodsp_vorbis_channels(s->dec);
+    *rate = (uint32_t)audiodsp_vorbis_sample_rate(s->dec);
+    // Decode the first packet here. Tremor builds its synthesis state, and
+    // the pool its framing draws from, on the first read; they should be
+    // allocated on this thread, so the worker starts with them in place. What
+    // it decoded waits to be written, and the worker writes it first.
+    s->pend = 0;
+    s->primed = 0;
+    if (audiopump_decode_input_level(s) >= s->in_min || LOAD_ACQ(&s->in_end)) {
+        const long got = audiodsp_vorbis_read(s->dec, s->pcm, PCM_FRAMES);
+        if (got > 0) {
+            s->pend = s->primed = (uint32_t)got * s->frame;
+            s->pend_at = 0;
+            if (s->sink.block != 0) {
+                // Started already: this is a rewind, and the worker is parked.
+                decode_count(s, s->primed);
+                s->tail = (s->tail + s->primed) % s->sink.block;
+            }
+        }
+    }
+    // Everything above is the worker's to read once this is stored.
+    STORE_REL(&s->rewind, 0);
+    return 0;
+}
+
+bool audiopump_decode_rewind_pending(const audiopump_decode_stream_t *s) {
+    return LOAD_ACQ(&s->rewind) != 0;
+}
+
+void audiopump_decode_rewind(audiopump_decode_stream_t *s) {
+    audiodsp_vorbis_close(s->dec);
+    s->dec = NULL;
+    STORE_RLX(&s->underflow, 0);
+    STORE_REL(&s->in_end, 0);
+}
+
+static void decode_wait_ms(uint32_t ms) {
+    audiodsp_port()->sleep_us((uint64_t)ms * 1000);
+}
+
+static void decode_worker(void *arg);
+
+static int decode_worker_ensure(void) {
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    if (!audiopump_decode_available()) {
+        return AUDIOPUMP_DECODE_ENOWORK;
+    }
+    if (worker_up) {
+        return 0;
+    }
+    // A negative core and priority: the driver picks, beside and below the pump.
+    const audiodsp_port_thread_cfg_t cfg = { -1, -1, 16 * 1024, true };
+    int where = -1;
+    STORE_REL(&worker_stop, 0);
+    STORE_REL(&worker_done, 0);
+    if (!p->worker_start(decode_worker, NULL, &cfg, &where)) {
+        return AUDIOPUMP_DECODE_ENOWORK;
+    }
+    worker_up = true;
+    return 0;
+}
+
+int audiopump_decode_start(audiopump_decode_stream_t *s,
+    const audiopump_decode_sink_t *sink) {
+    int slot = 0;
+    while (slot < AUDIOPUMP_DECODE_MAX_STREAMS && slots[slot] != NULL) {
+        slot++;
+    }
+    if (slot == AUDIOPUMP_DECODE_MAX_STREAMS) {
+        return AUDIOPUMP_DECODE_ESLOTS;
+    }
+    const int err = decode_worker_ensure();
+    if (err != 0) {
+        return err;
+    }
+    s->sink = *sink;
+    s->slot = slot;
+    decode_count(s, s->primed);
+    s->tail = s->primed % sink->block;
+    STORE_REL(&s->state, AUDIOPUMP_DECODE_RUN);
+    STORE_REL(&slots[slot], s);
+    audiodsp_port()->worker_wake();
+    return 0;
+}
+
+bool audiopump_decode_stop(audiopump_decode_stream_t *s) {
+    STORE_REL(&s->state, AUDIOPUMP_DECODE_STOP);
+    if (s->slot < 0) {
+        return true;
+    }
+    if (worker_up) {
+        audiodsp_port()->worker_wake();
+        for (uint32_t waited = 0; LOAD_ACQ(&s->ack) == 0; waited++) {
+            if (waited >= STOP_WAIT_MS) {
+                return false;
+            }
+            decode_wait_ms(1);
+        }
+    } else {
+        // No worker is running, so none can be holding it.
+        STORE_REL(&slots[s->slot], (audiopump_decode_stream_t *)NULL);
+    }
+    s->slot = -1;
+    return true;
+}
+
+void audiopump_decode_free(audiopump_decode_stream_t *s) {
+    if (s == NULL) {
+        return;
+    }
+    audiodsp_vorbis_close(s->dec);
+    decode_free(s->in);
+    decode_free(s->pcm);
+    decode_free(s);
+}
+
+void audiopump_decode_stats(const audiopump_decode_stream_t *s,
+    audiopump_decode_stats_t *out) {
+    uint32_t hi, lo;
+    do {
+        hi = LOAD_ACQ(&s->dec_hi);
+        lo = LOAD_ACQ(&s->dec_lo);
+    } while (hi != LOAD_ACQ(&s->dec_hi));
+    out->decoded_bytes = ((uint64_t)hi << 32) | lo;
+    out->max_decode_us = LOAD_RLX(&s->max_us);
+    out->input_starved = LOAD_RLX(&s->starved);
+    out->pcm_full_waits = LOAD_RLX(&s->full_waits);
+    out->state = LOAD_ACQ(&s->state);
+    out->input_level = audiopump_decode_input_level(s);
+    out->error = LOAD_RLX(&s->error);
+}
+
+void audiopump_decode_shutdown(void) {
+    for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
+        audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
+        if (s != NULL) {
+            audiopump_decode_stop(s);
+        }
+    }
+    if (!worker_up) {
+        return;
+    }
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    STORE_REL(&worker_stop, 1);
+    for (uint32_t waited = 0; LOAD_ACQ(&worker_done) == 0 && waited < STOP_WAIT_MS; waited++) {
+        p->worker_wake();
+        decode_wait_ms(1);
+    }
+    p->worker_release();
+    worker_up = false;
+}
+
+// --- the worker's side ----------------------------------------------------
+
+static void decode_count(audiopump_decode_stream_t *s, uint32_t bytes) {
+    uint64_t total = (((uint64_t)s->dec_hi << 32) | s->dec_lo) + bytes;
+    STORE_REL(&s->dec_lo, (uint32_t)total);
+    STORE_REL(&s->dec_hi, (uint32_t)(total >> 32));
+}
+
+// Write what is waiting, to the sink. True when everything went.
+static bool decode_flush(audiopump_decode_stream_t *s) {
+    while (s->pend > 0) {
+        uint32_t took = s->sink.write(s->sink.ctx,
+            (const uint8_t *)s->pcm + s->pend_at, s->pend);
+        if (took == 0) {
+            if (!s->waiting_full) {
+                s->waiting_full = true;
+                STORE_RLX(&s->full_waits, s->full_waits + 1);
+            }
+            return false;
+        }
+        s->waiting_full = false;
+        s->pend_at += took;
+        s->pend -= took;
+    }
+    return true;
+}
+
+static bool decode_set(audiopump_decode_stream_t *s, uint32_t from, uint32_t to) {
+    return __atomic_compare_exchange_n(&s->state, &from, to, false,
+        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+// One packet's worth of work for one stream. True when it moved.
+static bool decode_step(audiopump_decode_stream_t *s) {
+    if (!decode_flush(s) || LOAD_ACQ(&s->rewind)) {
+        return false;
+    }
+    if (s->flushing) {
+        // The last partial block, finished with silence so the sink hands it out.
+        while (s->pad > 0) {
+            uint32_t n = s->pad < PCM_FRAMES * 2 * 2 ? s->pad : PCM_FRAMES * 2 * 2;
+            memset(s->pcm, 0, n);
+            s->pend = n;
+            s->pend_at = 0;
+            s->pad -= n;
+            if (!decode_flush(s)) {
+                return true;
+            }
+        }
+        decode_set(s, AUDIOPUMP_DECODE_EOF, AUDIOPUMP_DECODE_DONE);
+        return true;
+    }
+
+    const bool ended = LOAD_ACQ(&s->in_end) != 0;
+    if (!ended && audiopump_decode_input_level(s) < s->in_min) {
+        if (!s->starving) {
+            s->starving = true;
+            STORE_RLX(&s->starved, s->starved + 1);
+        }
+        return false;
+    }
+    s->starving = false;
+
+    const uint32_t space = s->sink.space(s->sink.ctx);
+    if (space < s->sink.block) {
+        if (!s->waiting_full) {
+            s->waiting_full = true;
+            STORE_RLX(&s->full_waits, s->full_waits + 1);
+        }
+        return false;
+    }
+    s->waiting_full = false;
+
+    #if AUDIOPUMP_DECODE_FAULT == 1
+    decode_free(decode_alloc(16));
+    #endif
+
+    uint32_t frames = space / s->frame;
+    if (frames > PCM_FRAMES) {
+        frames = PCM_FRAMES;
+    }
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    const uint64_t t0 = p->now_us != NULL ? p->now_us() : 0;
+    const long got = audiodsp_vorbis_read(s->dec, s->pcm, frames);
+    if (p->now_us != NULL) {
+        const uint32_t us = (uint32_t)(p->now_us() - t0);
+        if (us > s->max_us) {
+            STORE_RLX(&s->max_us, us);
+        }
+    }
+
+    if (got > 0) {
+        s->pend = (uint32_t)got * s->frame;
+        s->pend_at = 0;
+        decode_count(s, s->pend);
+        s->tail = (s->tail + s->pend) % s->sink.block;
+        decode_flush(s);
+        return true;
+    }
+    // The end of the stream, or a decoder error, or an input that ran dry
+    // inside a packet: all three end it, and the last says so.
+    if (got < 0) {
+        STORE_RLX(&s->error, (int32_t)got);
+    } else if (LOAD_RLX(&s->underflow)) {
+        STORE_RLX(&s->error, AUDIODSP_VORBIS_EREAD);
+        STORE_RLX(&s->starved, s->starved + 1);
+    }
+    if (s->loop && got == 0 && !LOAD_RLX(&s->underflow)) {
+        // The decoder is the interpreter's again until it starts over; the
+        // block in progress stays unfinished, to be filled by the next pass.
+        STORE_REL(&s->rewind, 1);
+        return true;
+    }
+    s->pad = s->tail != 0 ? s->sink.block - s->tail : 0;
+    s->flushing = true;
+    decode_set(s, AUDIOPUMP_DECODE_RUN, AUDIOPUMP_DECODE_EOF);
+    return true;
+}
+
+static void decode_worker(void *arg) {
+    (void)arg;
+    const audiodsp_port_ops_t *p = audiodsp_port();
+    uint32_t first = 0;
+    while (!LOAD_ACQ(&worker_stop)) {
+        bool moved = false;
+        bool waiting = false;
+        for (uint32_t k = 0; k < AUDIOPUMP_DECODE_MAX_STREAMS; k++) {
+            // The stop flag between every two packets, whichever stream they are.
+            if (LOAD_ACQ(&worker_stop)) {
+                break;
+            }
+            const uint32_t i = (first + k) % AUDIOPUMP_DECODE_MAX_STREAMS;
+            audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
+            if (s == NULL) {
+                continue;
+            }
+            const uint32_t st = LOAD_ACQ(&s->state);
+            if (st == AUDIOPUMP_DECODE_STOP) {
+                #if AUDIOPUMP_DECODE_FAULT != 2
+                // The slot first, then the acknowledgement: the last touch.
+                STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
+                STORE_REL(&s->ack, 1);
+                #endif
+            } else if (st == AUDIOPUMP_DECODE_RUN || st == AUDIOPUMP_DECODE_EOF) {
+                if (decode_step(s)) {
+                    moved = true;
+                } else {
+                    waiting = true;
+                }
+            }
+        }
+        first = (first + 1) % AUDIOPUMP_DECODE_MAX_STREAMS;
+        if (!moved) {
+            p->sleep_us(waiting ? WAIT_BUSY_US : WAIT_IDLE_US);
+        }
+    }
+    STORE_REL(&worker_done, 1);
+}
