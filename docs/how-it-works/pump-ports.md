@@ -105,6 +105,16 @@ esp32 driver sleeps one FreeRTOS tick) and return. Each one is counted in the
 status block's word 34. Leave it NULL where the scheduler shares the CPU
 anyway, as a desktop's does.
 
+### A second thread for decoding — `worker_start`, `worker_wake`, `worker_release`
+
+Optional, and all three or none. They start one more thread, beside the pump's, that decodes compressed audio into a ring so the interpreter thread only moves compressed bytes. `worker_start(entry, arg, cfg, &where)` runs `entry(arg)` on a task of its own, a negative `core` or `prio` in `cfg` meaning the driver's pick, and stores where it ran in `where`. `worker_wake()` cuts the worker's idle wait short; the worker also wakes on its own through `sleep_us`, so a driver that can do no better may leave it empty. `worker_release()` joins or deletes the thread once `entry` has returned.
+
+The three sit at the end of `audiodsp_port_ops_t`. A native module built earlier reads the table by member offsets, so the table only ever grows at its end.
+
+The worker's words each have one writer, so none is ever compare-and-swapped, and a driver's atomics need not work on external RAM, where a stream can live. Keep it that way in a driver: no compare-and-swap on a word that another thread writes with a plain store, and none on external RAM, where the instruction is missing on some chips and a lock-based swap beside a lockless store loses the store.
+
+Leave all three NULL on a chip with one core, or where a second thread would only take time from the pump. Nothing decodes in a worker then, and the code that asks for one finds it unavailable.
+
 ### The sink — `sink_open`, `sink_close`, `sink_ready`, `sink_write`, `sink_dma_bytes`, `sink_rx_bytes`
 
 One write, whatever it is written to. On a desktop that is the file

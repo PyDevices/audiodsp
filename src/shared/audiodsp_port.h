@@ -49,6 +49,10 @@ typedef struct {
     bool psram;     // take the stack from PSRAM where the port has it
 } audiodsp_port_thread_cfg_t;
 
+// This table is part of the native-module ABI: a .mpy built earlier reaches it
+// through the core's port() and reads members by their offsets. It only grows
+// at the end, and a new group of hooks goes after the last one
+// (audiodsp_core_api.h says the same of the API it hangs from).
 typedef struct {
     // "esp32", "pthread", "win32", "none". Never NULL.
     const char *name;
@@ -196,6 +200,27 @@ typedef struct {
     // which changes nothing. A driver that also builds against an older
     // audiodsp fills it only #ifdef AUDIODSP_PORT_IRQ_HOOKS.
     void (*render_kick)(void);
+
+    // --- a worker that decodes beside the pump -------------------------------
+    //
+    // One more thread, shared by every stream audiopump_decode.h decodes, for
+    // a port that has a second core to give it. It runs `entry` once, parked
+    // between passes, and `entry` returns when the engine is done with it. The
+    // driver picks the core (the pump's) and a priority below the pump's when
+    // the config says `core` and `prio` are negative, and never lets the worker
+    // allocate on the interpreter's heap. All three or none: with any of them
+    // NULL there is no worker and nothing decodes off the interpreter's thread.
+    // A port with one core leaves them NULL; a driver that also builds against
+    // an older audiodsp fills them only #ifdef AUDIODSP_PORT_WORKER_HOOKS.
+    bool (*worker_start)(void (*entry)(void *), void *arg,
+        const audiodsp_port_thread_cfg_t *cfg, int *where);
+    // A stream has bytes to decode, or is to be stopped: end the worker's wait
+    // now. The worker polls on its own too, so a driver with no way to cut a
+    // wait short may do nothing here.
+    void (*worker_wake)(void);
+    // Join or delete the worker. Called only after `entry` has returned (or
+    // the engine has given up waiting for it), and safe when none started.
+    void (*worker_release)(void);
 } audiodsp_port_ops_t;
 
 // This header has render_kick.
@@ -209,6 +234,8 @@ typedef struct {
 #define AUDIODSP_PORT_MEM_GRAPH_HOOKS (1)
 // The table has `cede`.
 #define AUDIODSP_PORT_CEDE (1)
+// And the worker_* trio.
+#define AUDIODSP_PORT_WORKER_HOOKS (1)
 
 // The bound driver, resolved once. Never NULL.
 const audiodsp_port_ops_t *audiodsp_port(void);
