@@ -152,6 +152,10 @@ void common_hal_audiomixer_mixervoice_stop(audiomixer_mixervoice_obj_t *self) {
     // stops and replays voices as they go quiet hung an ESP32-P4 that way.
     audiodsp_pump_lock_acquire();
     self->sample = NULL;
+    // The stopped voice no longer needs the sample's last PCM buffer.
+    self->remaining_buffer = NULL;
+    self->buffer_length = 0;
+    self->more_data = false;
     audiodsp_pump_lock_release();
 }
 
