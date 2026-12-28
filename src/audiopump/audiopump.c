@@ -1882,8 +1882,10 @@ static void audiopump_entry(void *arg) {
 // finalises it anyway. No port patch.
 //
 // Finalisers run before gc_sweep_free_blocks, so the graph is still intact
-// while this runs -- and audiodsp has no finalisers of its own outside
-// audiomp3, so nothing can deinit a node ahead of us.
+// while this runs. The finalisers audiodsp has besides this one are
+// audiomp3's and audiopump.Decode's. Decode's marks its own object deinitialised
+// under the pump lock and stops its worker, which the graph's guard answers by
+// no longer pulling from it; neither one frees another node.
 
 // `release_guard` is true only when the finaliser itself is calling: the guard
 // object is being swept, so the root must be dropped or it dangles into a heap

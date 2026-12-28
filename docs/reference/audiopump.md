@@ -103,6 +103,18 @@ the constructor, on your thread, and a long file can ask the allocator for a
 small pool refill on the worker now and then, so a driver's memory hooks have
 to be callable from its worker.
 
+Keep `feed()` ahead of the worker. The worker starts a packet only with a few
+thousand bytes queued, and an Ogg page can be larger than that, so a `feed()`
+that comes late costs a gap only while the worker waits to start; if the input
+runs dry **inside** a packet the stream ends there for good, with
+`stats()[7]` (the error) set, and a `Decode` of a file that does not loop
+reports done. Pick `ahead` larger than the biggest page you expect and call
+`feed()` often.
+
+The constructor also reads the file's headers from the first `ahead` bytes. A
+file whose headers are bigger than that, with a large comment block or cover
+art, is refused as not an Ogg Vorbis file: the message says to raise `ahead`.
+
 ## What feeds the pump
 
 Three kinds of source feed it and they are all the same kind of thing to it:

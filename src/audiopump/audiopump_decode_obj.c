@@ -114,6 +114,12 @@ static const audiosample_p_t audiopump_decode_proto = {
 
 // --- feeding the input ring -------------------------------------------------
 
+static void decode_check_alive(const audiopump_decode_obj_t *self) {
+    if (self->stream == NULL) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Decode was deinitialised"));
+    }
+}
+
 // Read the file into the input ring's free room, a few reads at most. Returns
 // the bytes moved. A read that returns 0 is the end of the file; one that
 // returns None has nothing yet, and is not.
@@ -129,6 +135,8 @@ static uint32_t decode_fill(audiopump_decode_obj_t *self) {
         }
         method[2] = mp_obj_new_memoryview('B' | MP_OBJ_ARRAY_TYPECODE_FLAG_RW, room, dst);
         mp_obj_t got = mp_call_method_n_kw(1, 0, method);
+        // readinto runs Python, which can have deinitialised this Decode.
+        decode_check_alive(self);
         if (got == mp_const_none) {
             break;
         }
@@ -149,12 +157,6 @@ static uint32_t decode_fill(audiopump_decode_obj_t *self) {
     return total;
 }
 
-static void decode_check_alive(const audiopump_decode_obj_t *self) {
-    if (self->stream == NULL) {
-        mp_raise_ValueError(MP_ERROR_TEXT("Decode was deinitialised"));
-    }
-}
-
 // feed(): move compressed bytes from the file to the worker. Returns how many.
 static mp_obj_t decode_feed(mp_obj_t self_in) {
     audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
@@ -168,6 +170,7 @@ static mp_obj_t decode_feed(mp_obj_t self_in) {
         mp_load_method(self->file, MP_QSTR_seek, seek);
         seek[2] = MP_OBJ_NEW_SMALL_INT(0);
         mp_call_method_n_kw(1, 0, seek);
+        decode_check_alive(self);
         self->at_eof = false;
         self->input_ended = false;
         moved = decode_fill(self);
@@ -251,7 +254,13 @@ static MP_DEFINE_CONST_FUN_OBJ_1(decode_close_obj, decode_close);
 // stream rather than free what it may still be writing, and its Ring stays
 // rooted (audiopump_decode_rings) so what it writes into stays there.
 static mp_obj_t decode_del(mp_obj_t self_in) {
-    (void)decode_release(MP_OBJ_TO_PTR(self_in));
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    // Marked deinitialised first, under the lock, as deinit() does: a soft
+    // reset runs every finaliser while the pump may still be pulling.
+    audiodsp_pump_lock_acquire();
+    audiosample_mark_deinit(&self->base);
+    audiodsp_pump_lock_release();
+    (void)decode_release(self);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(decode_del_obj, decode_del);
@@ -306,6 +315,10 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
             MP_ERROR_TEXT("too many Decode streams"));
     }
 
+    // The pump's finaliser guard is what stops the worker at a soft reset,
+    // before the heap under it goes. Armed before this object exists, so no
+    // finaliser sweep can find a Decode the guard does not know of.
+    audiopump_arm_guard();
     audiopump_decode_obj_t *self = mp_obj_malloc_with_finaliser(
         audiopump_decode_obj_t, &audiopump_decode_type);
     // Claim the place now. The file's own readinto runs Python, which can build
@@ -347,7 +360,7 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
         mp_raise_msg(&mp_type_ValueError,
             err == AUDIOPUMP_DECODE_ECHANNELS
             ? MP_ERROR_TEXT("Decode takes mono or stereo")
-            : MP_ERROR_TEXT("not an Ogg Vorbis file"));
+            : MP_ERROR_TEXT("not an Ogg Vorbis file, or its headers are larger than ahead: raise ahead"));
     }
 
     const uint32_t frames = DECODE_PCM_BLOCK / (channels * 2);
@@ -370,10 +383,6 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     self->base.channel_count = ring_base->channel_count;
     self->base.samples_signed = ring_base->samples_signed;
     self->base.single_buffer = ring_base->single_buffer;
-
-    // The pump's finaliser guard is what stops the worker at a soft reset,
-    // before the heap under it goes.
-    audiopump_arm_guard();
 
     const audiopump_decode_sink_t sink = {
         .ctx = MP_OBJ_TO_PTR(self->ring),

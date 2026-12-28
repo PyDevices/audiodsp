@@ -485,7 +485,8 @@ class Decode:
         loop: Play the file again from its start when it ends. The join is
             gapless as long as `feed` runs at least every 300 ms or so.
         ahead: Compressed bytes held between the file and the worker, 8192 to
-            1048576. More rides out a slow file.
+            1048576. More rides out a slow file, and a file whose headers are larger
+            than this is refused: raise it.
 
     Raises:
         ValueError: An argument is out of range, or the file is not Ogg

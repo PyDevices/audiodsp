@@ -28,6 +28,8 @@ there is nothing to test and the probe says so.
     stops once the file has played out, rather than playing silence for ever.
 ``nested``     A file whose first read builds another ``Decode``: both work, eight
     streams fill the eight places and a ninth is refused.
+``reentrant``  A file whose ``readinto`` or ``seek`` deinits the ``Decode`` reading it
+    makes ``feed()`` raise ``ValueError``.
 ``starved``   With nothing feeding it, the worker counts a packet's worth of
     input it did not have, and carries on once it is fed.
 ``unload``    Shutting the pump down stops and releases the worker with
@@ -282,6 +284,58 @@ def nested(fault):
     return ok
 
 
+class Reentrant:
+    """A file whose reads (or seeks) deinitialise the Decode that is reading it."""
+
+    def __init__(self, f, on):
+        self.f = f
+        self.on = on
+        self.target = None
+
+    def readinto(self, buf):
+        if self.on == "read" and self.target is not None:
+            self.target.deinit()
+            return len(buf)
+        return self.f.readinto(buf)
+
+    def seek(self, *args):
+        if self.on == "seek" and self.target is not None:
+            self.target.deinit()
+        return self.f.seek(*args)
+
+
+def reentrant(fault):
+    ok = True
+    with open(FILE, "rb") as f:
+        r = Reentrant(f, "read")
+        d = audiopump.Decode(r)
+        r.target = d
+        try:
+            d.feed()
+            raised = False
+        except ValueError:
+            raised = True
+        ok = say("reentrant", raised, "a readinto that deinits the Decode: feed() raises ValueError") and ok
+    with open(FILE, "rb") as f:
+        r = Reentrant(f, "seek")
+        d = audiopump.Decode(r, loop=True)
+        r.target = d
+        raised = False
+        end = time.ticks_add(time.ticks_ms(), 6000)
+        try:
+            while time.ticks_diff(end, time.ticks_ms()) > 0:
+                d.feed()
+                if d.stats()[5] >= 1024:
+                    audiocore.get_buffer(d)
+                else:
+                    time.sleep_ms(1)
+        except ValueError:
+            raised = True
+        d.deinit()
+        ok = say("reentrant", raised, "a seek that deinits the Decode on the rewind: feed() raises ValueError") and ok
+    return ok
+
+
 def surface(fault):
     ok = say("surface", hasattr(audiopump, "Decode"), "audiopump.Decode is there")
     import _pumpsink
@@ -322,7 +376,7 @@ def surface(fault):
     return ok
 
 
-CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested),
+CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested), ("reentrant", reentrant),
          ("starved", starved), ("unload", unload))
 
 
