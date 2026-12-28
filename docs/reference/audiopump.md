@@ -64,7 +64,8 @@ the slow part of playing a compressed file, and doing it where your program
 runs takes milliseconds from it at a time. `Decode` gives that work to a worker
 thread beside the pump. Your thread reads compressed bytes from the file into
 the worker's input with `feed()`, a few times a second, and the graph reads the
-PCM the worker leaves in a ring.
+PCM the worker leaves in a ring. Open your board's I2S output before running
+this example. `sink=True` sends the mix to that output.
 
 ```python
 import time
@@ -78,9 +79,12 @@ if hasattr(audiopump, "Decode"):
         mixer = audiomixer.Mixer(voice_count=1, sample_rate=music.sample_rate,
                                  channel_count=music.channel_count)
         mixer.play(music)
-        audiopump.spawn(mixer, 0x7FFFFFFF, bytearray(audiopump.STATUS_BYTES))
+        audiopump.spawn(mixer, 0x7FFFFFFF, bytearray(audiopump.STATUS_BYTES),
+                        sink=True)
         for _ in range(100):  # five seconds
             music.feed()
+            if not audiopump.threaded():
+                audiopump.service(8)
             time.sleep_ms(50)
         audiopump.shutdown()
         music.deinit()
@@ -95,7 +99,16 @@ a file. `Decode` is MicroPython-only for now: CircuitPython has no `Decode`.
 A `Decode` of a file that does not loop ends with it: once the last block has played, it reports that it is done, so a mixer voice stops instead of playing silence. A file the decoder gives up on ends the same way, with the error in `stats()`.
 
 The ring holds about 370 ms of CD-quality stereo, so a looping `Decode` joins
-its end to its start with no gap as long as `feed()` runs more often than that.
+its end to its start with no gap as long as `feed()` runs more often than that
+and keeps enough input queued. An ordinary `feed()` makes at most eight file
+reads. At a loop boundary, one call seeks back and refills the input ring so
+the decoder can reopen with the complete headers. With a 1 MiB ring and
+64-byte reads, this can take 16,384 reads if the file fills the ring.
+
+After `audiopump.shutdown()`, a `Decode` reports that playback is done and
+`feed()` and `stats()` raise `RuntimeError`. Call `deinit()` to release it and
+create a new `Decode` to play again.
+
 `stats()` says how it is going: `input_starved` counts the times the worker had
 fewer bytes than a packet and `pcm_full_waits` the times it had to wait for the
 graph, and `max_decode_us` is the slowest packet. The first packet is decoded in

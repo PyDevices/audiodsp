@@ -435,6 +435,10 @@ uint32_t audiopump_decode_state(const audiopump_decode_stream_t *s) {
     return LOAD_ACQ(&s->state);
 }
 
+bool audiopump_decode_stopping(const audiopump_decode_stream_t *s) {
+    return LOAD_ACQ(&s->stop_req) != 0;
+}
+
 void audiopump_decode_stats(const audiopump_decode_stream_t *s,
     audiopump_decode_stats_t *out) {
     uint32_t hi, lo, seq;

@@ -483,7 +483,8 @@ class Decode:
             looping.
         codec: ``"vorbis"``, the only one.
         loop: Play the file again from its start when it ends. The join is
-            gapless as long as `feed` runs at least every 300 ms or so.
+            gapless if `feed` runs about every 300 ms or sooner and keeps
+            enough input queued.
         ahead: Compressed bytes held between the file and the worker, 8192 to
             1048576. More rides out a slow file, and a file whose headers are larger
             than this is refused: raise it.
@@ -511,12 +512,19 @@ class Decode:
     def feed(self) -> int:
         """Read from the file into the worker's input.
 
-        Does a handful of reads at most, never waits for a slow file, and
-        starts a looping file over when the worker has reached its end.
+        Reads at most eight times during playback. At a loop boundary,
+        seeks to the start and fills the input ring before reopening the
+        decoder. This can take many reads when the file returns short chunks.
 
         Returns:
-            How many compressed bytes moved. 0 with the file ended is the
-            end of the stream.
+            How many compressed bytes moved. A call can move zero bytes if
+            the input ring is full or the file has no data ready.
+
+        Raises:
+            ValueError: The Decode was deinitialised.
+            RuntimeError: The file is already being read, or
+                `shutdown` stopped the Decode.
+            OSError: The decoder could not reopen the file.
         """
     def stats(self) -> tuple[int, int, int, int, int, int, int, int]:
         """Counters.
@@ -527,13 +535,18 @@ class Decode:
             slowest packet, ``input_starved`` counts times the worker had
             fewer bytes than a packet needed, ``pcm_full_waits`` times the
             graph was behind and the worker had to wait, ``state`` is 0 idle,
-            1 decoding, 2 ending, 3 done, 4 stopped. ``error`` is 0 or the
-            decoder's error code.
+            1 decoding, 2 ending, 3 done. ``error`` is 0 or the decoder's
+            error code.
+
+        Raises:
+            ValueError: The Decode was deinitialised.
+            RuntimeError: `shutdown` stopped the Decode.
         """
     def deinit(self) -> None:
         """Stop the worker's part and release the decoder.
 
         Raises:
+            RuntimeError: The Decode is reading or seeking in its file.
             OSError: The worker did not answer; nothing was freed.
         """
 

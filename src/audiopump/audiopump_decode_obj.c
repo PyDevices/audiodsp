@@ -4,11 +4,9 @@
 // audiopump.Decode -- an Ogg Vorbis file decoded on the driver's worker
 // thread, as an audiosample.
 //
-// The interpreter's whole part is moving compressed bytes: feed() reads from
-// the file straight into the worker's input ring, and the worker decodes into
-// an audiopump.Ring that this object hands to the graph. Nothing here is in
-// the pump's way, and a game thread that calls feed() a few times a second
-// spends microseconds, not the milliseconds a decode takes.
+// feed() reads compressed bytes into a scratch buffer and copies them to the
+// worker's input ring. The worker decodes into an audiopump.Ring that this
+// object hands to the graph.
 //
 // Built with audiovorbis, and in the module's table only where the driver
 // defines AUDIOPUMP_DECODE_WORKER (audiopump.c), so hasattr(audiopump,
@@ -39,9 +37,10 @@
 #define DECODE_PCM_BLOCKS (64)
 
 #define DECODE_AHEAD_DEFAULT (16384)
+#define DECODE_AHEAD_MAX (1 << 20)
 // The worker starts a packet only once this many bytes are queued.
 #define DECODE_MIN_INPUT (4096)
-// feed() reads at most this many times, so one call is a bounded amount of work.
+// An ordinary feed() reads at most this many times. Reopening fills the ring.
 #define DECODE_FEED_READS (8)
 // The file reads into a buffer of its own this size, and the bytes are copied
 // into the worker's input ring afterwards: no view of the ring reaches Python.
@@ -94,17 +93,16 @@ static audioio_get_buffer_result_t AUDIODSP_HOT decode_get_buffer(
     // had its last block padded and written, so once the ring holds less than
     // a block there is nothing more to come. Say so, or a mixer voice plays
     // silence for ever. A looping stream never reaches DONE.
-    // The state is read first: the worker publishes the last block before it
-    // sets DONE, so a DONE seen here means the ring count read next is final.
+    // Read the state before the ring count. The worker publishes the last
+    // block before it sets DONE, so that count is final once we see DONE.
     audiopump_decode_stream_t *stream = self->stream;
-    if (stream != NULL) {
-        // One acquire load: the pump must never wait on the worker here.
-        if (audiopump_decode_state(stream) == AUDIOPUMP_DECODE_DONE
-            && audiopump_ring_readable(MP_OBJ_TO_PTR(self->ring)) < self->base.max_buffer_length) {
-            *buffer = NULL;
-            *buffer_length = 0;
-            return GET_BUFFER_DONE;
-        }
+    // Shutdown abandons any queued audio. Both queries are acquire loads.
+    if (stream == NULL || audiopump_decode_stopping(stream)
+        || (audiopump_decode_state(stream) == AUDIOPUMP_DECODE_DONE
+            && audiopump_ring_readable(MP_OBJ_TO_PTR(self->ring)) < self->base.max_buffer_length)) {
+        *buffer = NULL;
+        *buffer_length = 0;
+        return GET_BUFFER_DONE;
     }
     return self->ring_proto->get_buffer(self->ring, single_channel_output,
         channel, buffer, buffer_length);
@@ -122,6 +120,10 @@ static void decode_check_alive(const audiopump_decode_obj_t *self) {
     if (self->stream == NULL) {
         mp_raise_ValueError(MP_ERROR_TEXT("Decode was deinitialised"));
     }
+    if (audiopump_decode_stopping(self->stream)) {
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("Decode was stopped by audiopump.shutdown()"));
+    }
 }
 
 // Read the file into the input ring's free room, a few reads at most. Returns
@@ -131,6 +133,7 @@ static uint32_t decode_fill(audiopump_decode_obj_t *self) {
     uint32_t total = 0;
     mp_obj_t method[3];
     mp_load_method(self->file, MP_QSTR_readinto, method);
+    decode_check_alive(self);
     for (int i = 0; i < DECODE_FEED_READS && !self->at_eof; i++) {
         uint32_t room = 0;
         uint8_t *dst = audiopump_decode_input_room(self->stream, &room);
@@ -140,12 +143,13 @@ static uint32_t decode_fill(audiopump_decode_obj_t *self) {
         const uint32_t want = room < DECODE_SCRATCH ? room : DECODE_SCRATCH;
         method[2] = mp_obj_new_memoryview('B' | MP_OBJ_ARRAY_TYPECODE_FLAG_RW, want, self->scratch);
         mp_obj_t got = mp_call_method_n_kw(1, 0, method);
-        // readinto runs Python, which can have deinitialised this Decode.
+        // The file's Python can shut the pump down during a read.
         decode_check_alive(self);
         if (got == mp_const_none) {
             break;
         }
         mp_int_t n = mp_obj_get_int(got);
+        decode_check_alive(self);
         if (n <= 0) {
             self->at_eof = true;
             break;
@@ -153,8 +157,6 @@ static uint32_t decode_fill(audiopump_decode_obj_t *self) {
         if ((uint32_t)n > want) {
             n = (mp_int_t)want;
         }
-        // The file's Python has run, and may have deinitialised this Decode:
-        // that was checked above, so the ring is still here to copy into.
         memcpy(dst, self->scratch, (size_t)n);
         audiopump_decode_input_commit(self->stream, (uint32_t)n);
         total += (uint32_t)n;
@@ -182,6 +184,7 @@ static mp_obj_t decode_feed_body(audiopump_decode_obj_t *self) {
         audiopump_decode_rewind(self->stream);
         mp_obj_t seek[4];
         mp_load_method(self->file, MP_QSTR_seek, seek);
+        decode_check_alive(self);
         seek[2] = MP_OBJ_NEW_SMALL_INT(0);
         mp_call_method_n_kw(1, 0, seek);
         decode_check_alive(self);
@@ -209,10 +212,9 @@ static mp_obj_t decode_feed_body(audiopump_decode_obj_t *self) {
     return MP_OBJ_NEW_SMALL_INT(moved);
 }
 
-// Run `body` with the object marked busy. The file's Python runs inside it
-// and has the input ring's memory in a memoryview, so a deinit() from there
-// would free what that Python is about to write: deinit() refuses while the
-// flag is up. An exception clears it too.
+// File methods can run Python that calls feed(), deinit() or __del__ on
+// this Decode while a read or seek is in progress. The busy flag prevents
+// those calls from changing or freeing the stream. Restore it on every exit.
 static mp_obj_t decode_run_busy(audiopump_decode_obj_t *self,
     mp_obj_t (*body)(audiopump_decode_obj_t *)) {
     const bool was = self->busy;
@@ -389,6 +391,22 @@ static void decode_build(audiopump_decode_obj_t *self, uint32_t ahead) {
     }
 }
 
+static uint32_t decode_check_ahead(mp_obj_t arg) {
+    // On a 32-bit port the conversion can overflow before the range check.
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_int_t ahead = mp_obj_get_int(arg);
+        nlr_pop();
+        if (ahead >= 2 * DECODE_MIN_INPUT && ahead <= DECODE_AHEAD_MAX) {
+            return (uint32_t)ahead;
+        }
+    } else if (!mp_obj_exception_match(MP_OBJ_FROM_PTR(nlr.ret_val),
+        MP_OBJ_FROM_PTR(&mp_type_OverflowError))) {
+        nlr_jump(nlr.ret_val);
+    }
+    mp_raise_ValueError(MP_ERROR_TEXT("ahead must be 8192 to 1048576"));
+}
+
 static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     size_t n_kw, const mp_obj_t *all_args) {
     enum { ARG_file, ARG_codec, ARG_loop, ARG_ahead };
@@ -396,7 +414,7 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
         { MP_QSTR_file,  MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
         { MP_QSTR_codec, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
         { MP_QSTR_loop,  MP_ARG_KW_ONLY | MP_ARG_BOOL, { .u_bool = false } },
-        { MP_QSTR_ahead, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = DECODE_AHEAD_DEFAULT } },
+        { MP_QSTR_ahead, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_obj = MP_OBJ_NEW_SMALL_INT(DECODE_AHEAD_DEFAULT) } },
     };
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all_kw_array(n_args, n_kw, all_args, MP_ARRAY_SIZE(allowed),
@@ -410,10 +428,7 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
         && mp_obj_str_get_qstr(args[ARG_codec].u_obj) != MP_QSTR_vorbis) {
         mp_raise_ValueError(MP_ERROR_TEXT("codec must be 'vorbis'"));
     }
-    if (args[ARG_ahead].u_int < 2 * DECODE_MIN_INPUT
-        || args[ARG_ahead].u_int > (1 << 20)) {
-        mp_raise_ValueError(MP_ERROR_TEXT("ahead must be 8192 to 1048576"));
-    }
+    uint32_t ahead = decode_check_ahead(args[ARG_ahead].u_obj);
     if (!audiopump_decode_available()) {
         // Reachable only when the driver set AUDIOPUMP_DECODE_WORKER but left
         // a worker hook empty: a driver mistake, said plainly.
@@ -455,7 +470,7 @@ static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
     // failed constructions would leave no place for a valid one.
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        decode_build(self, (uint32_t)args[ARG_ahead].u_int);
+        decode_build(self, ahead);
         nlr_pop();
         return MP_OBJ_FROM_PTR(self);
     }

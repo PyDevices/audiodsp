@@ -6,11 +6,9 @@
 
     <interpreter> tests/pump/decode_probe.py [case ...] [--fault WHICH]
 
-Cases: ``identity``, ``loop``, ``finish``, ``starved``, ``unload``, ``surface``.
 Faults: ``nofeed`` (identity), ``noloop`` (loop), ``forever`` (finish),
-``fed`` (starved),
-``noshutdown`` and ``held`` (unload), ``badcodec`` and ``hooked`` (surface). Each one must make
-this exit non-zero; a probe whose failing mode is never run is not a gate.
+``fed`` (starved), ``inert`` (reentrant), ``noshutdown`` and ``held`` (unload),
+and ``badcodec`` and ``hooked`` (surface). Each one must exit non-zero.
 
 Needs a MicroPython build with this repository as a usermod, ``audiovorbis``
 built in, and the ``_pumpsink`` test driver, which supplies the worker thread
@@ -28,35 +26,9 @@ there is nothing to test and the probe says so.
     stops once the file has played out, rather than playing silence for ever.
 ``nested``     A file whose first read builds another ``Decode``: both work, eight
     streams fill the eight places and a ninth is refused.
-``reentrant``  A file whose ``readinto``, ``seek``, attribute lookup or result
-    deinits the ``Decode`` reading it has the ``deinit()`` refused while the
-    ``Decode`` reads, and the read goes on to fill its buffer.
-``chunked``   A file that gives 512 or 64 bytes a read still decodes: the
-    constructor fills until the input is full, so the headers are all there.
-``starved``, ``unload``, ``surface``.
-Faults: ``nofeed`` (identity), ``noloop`` (loop), ``forever`` (finish),
-``fed`` (starved),
-``noshutdown`` and ``held`` (unload), ``badcodec`` and ``hooked`` (surface). Each one must make
-this exit non-zero; a probe whose failing mode is never run is not a gate.
-
-Needs a MicroPython build with this repository as a usermod, ``audiovorbis``
-built in, and the ``_pumpsink`` test driver, which supplies the worker thread
-the way a board's second core does. Where ``audiopump`` has no ``Decode``
-there is nothing to test and the probe says so.
-
-``identity``  The PCM that comes out of a ``Decode`` equals what a
-    ``VorbisDecoder`` reads from the same file, byte for byte. ``compare()``
-    pulls the ``Decode`` with ``audiocore.get_buffer`` on the interpreter's
-    thread, as the pump would, with no pump running; the worker does the
-    decoding and the interpreter only calls ``feed``.
-``loop``      A looping ``Decode`` plays the file three times with nothing
-    between the passes.
-``finish``    A mixer voice playing a ``Decode`` of a file that does not loop
-    stops once the file has played out, rather than playing silence for ever.
-``nested``     A file whose first read builds another ``Decode``: both work, eight
-    streams fill the eight places and a ninth is refused.
-``reentrant``  A file whose ``readinto`` or ``seek`` deinits the ``Decode`` reading it
-    makes ``feed()`` raise ``ValueError``.
+``reentrant``  A file that tries to deinitialise its Decode while reading or
+    seeking gets RuntimeError.
+``chunked``   Short reads still produce the same PCM, including across loops.
 ``keepbuf``    A file that keeps the buffer it is given and scribbles on it later
     does not disturb the decode, and writing through it after ``deinit()``
     touches nothing of the ``Decode``.
@@ -67,6 +39,8 @@ there is nothing to test and the probe says so.
 ``unload``    Shutting the pump down stops and releases the worker with
     ``Decode`` objects still alive; a ``Decode`` the collector takes frees its
     place; a ninth is refused.
+``shutdown``  Shutdown ends playback and makes feed() and stats() raise.
+``reference`` The reference example writes PCM to a pre-opened test sink.
 ``surface``   ``Decode`` is there, raises ``OSError`` when the driver's worker
     hooks are empty after all, takes ``codec="vorbis"`` only, refuses a file
     that is not Ogg and a ``deinit``-ed object, and ``deinit`` twice is fine.
@@ -213,6 +187,52 @@ def starved(fault):
              "no input: %d packet(s) short, still decoding (state %d)" % (waiting[2], waiting[4]))
     return say("starved", len(got) >= size,
                "fed again: %d of %d bytes" % (len(got), size)) and ok
+
+
+def shutdown(fault):
+    with open(FILE, "rb") as f:
+        d = audiopump.Decode(f, loop=True, ahead=8192)
+        status = bytearray(audiopump.STATUS_BYTES)
+        audiopump.spawn(d, 100, status)
+        audiopump.shutdown()
+        ok = True
+        for name, method in (("feed", d.feed), ("stats", d.stats)):
+            raised = False
+            try:
+                method()
+            except RuntimeError:
+                raised = True
+            ok = say("shutdown", raised, "%s() raises RuntimeError" % name) and ok
+        audiopump.spawn(d, 100, status)
+        result, length = audiocore.get_buffer(d, bytearray(1024))
+        ok = say("shutdown", (result, length) == (0, 0),
+                 "buffer after respawn: result %d, %d bytes" % (result, length)) and ok
+        audiopump.shutdown()
+        d.deinit()
+
+    with open(FILE, "rb") as f:
+        r = Reentrant(f, "read")
+        d = audiopump.Decode(r, ahead=8192)
+        r.hit = audiopump.shutdown
+        outcome = drive(d, r, 1, 1000)
+        d.deinit()
+        ok = say("shutdown", outcome == "RuntimeError",
+                 "shutdown during readinto(): feed() ended with %s" % outcome) and ok
+    return ok
+
+
+def reference_example(fault):
+    import _pumpsink
+
+    with open("docs/reference/audiopump.md") as f:
+        section = f.read().split("## `Decode`", 1)[1]
+    example = section.split("```python\n", 1)[1].split("```", 1)[0]
+    capture = bytearray(65536)
+    _pumpsink.arm(capture, len(capture), False, True)
+    exec(example.replace('"music.ogg"', repr(FILE)), {})
+    taken, writes = _pumpsink.taken()
+    return say("reference", taken > 0 and any(capture),
+               "the docs example sent %d bytes in %d writes" % (taken, writes))
 
 
 def unload(fault):
@@ -567,8 +587,20 @@ def surface(fault):
     except ValueError:
         refused = True
     ok = say("surface", refused, "a file that is not Ogg is refused") and ok
+    for ahead in (8191, 1048577, 2**31 + 1, 2**128, -(2**128)):
+        with open(FILE, "rb") as f:
+            refused = False
+            try:
+                d = audiopump.Decode(f, ahead=ahead)
+                d.deinit()
+            except ValueError:
+                refused = True
+            except OverflowError:
+                pass
+            ok = say("surface", refused and f.tell() == 0,
+                     "ahead=%d raises ValueError before reading" % ahead) and ok
     with open(FILE, "rb") as f:
-        d = audiopump.Decode(f)
+        d = audiopump.Decode(f, ahead=1048576)
         d.deinit()
         d.deinit()
         try:
@@ -576,14 +608,16 @@ def surface(fault):
             raised = False
         except ValueError:
             raised = True
-    ok = say("surface", raised, "stats() after deinit raises; deinit twice is fine") and ok
+    ok = say("surface", raised,
+             "ahead=1048576 accepted; deinit twice is fine; stats() after deinit raises") and ok
     audiopump.shutdown()
     return ok
 
 
 CASES = (("surface", surface), ("identity", identity), ("loop", loop), ("finish", finish), ("nested", nested), ("reentrant", reentrant), ("chunked", chunked),
          ("keepbuf", keepbuf), ("ctorfail", ctorfail),
-         ("starved", starved), ("unload", unload))
+         ("starved", starved), ("shutdown", shutdown), ("unload", unload),
+         ("reference", reference_example))
 
 
 def main():

@@ -176,7 +176,7 @@ const audiodsp_port_ops_t *audiodsp_port_driver(void) {
     return &pumpsink_ops;
 }
 
-// arm(buffer, step, lie=False): capture into `buffer`, `step` bytes a write.
+// arm(buffer, step, lie=False, preopen=False): capture up to step bytes a write.
 static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t info;
     mp_get_buffer_raise(args[0], &info, MP_BUFFER_WRITE);
@@ -187,9 +187,13 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     pumpsink_writes = 0;
     pumpsink_step = (uint32_t)mp_obj_get_int(args[1]);
     pumpsink_lie = n_args > 2 && mp_obj_is_true(args[2]);
+    // A pre-opened sink, as when a board has already opened I2S.
+    if (n_args > 3 && mp_obj_is_true(args[3])) {
+        pumpsink_sink_open(NULL);
+    }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_arm_obj, 2, 3, pumpsink_arm);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_arm_obj, 2, 4, pumpsink_arm);
 
 // taken(): (bytes kept, writes made).
 static mp_obj_t pumpsink_taken(void) {

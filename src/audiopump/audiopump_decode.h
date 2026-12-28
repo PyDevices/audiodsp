@@ -152,6 +152,10 @@ void audiopump_decode_stats(const audiopump_decode_stream_t *s,
 // pull: stats() waits for a consistent counter pair, which the pump must not.
 uint32_t audiopump_decode_state(const audiopump_decode_stream_t *s);
 
+// True from a stop request until the stream is started again. One acquire
+// load, safe on the pump even while the worker acknowledges the stop.
+bool audiopump_decode_stopping(const audiopump_decode_stream_t *s);
+
 // Stop every stream, then the worker, and release it: the soft-reset teardown.
 // Streams stay allocated for their owners to free.
 void audiopump_decode_shutdown(void);
