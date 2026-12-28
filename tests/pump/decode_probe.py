@@ -515,6 +515,9 @@ class Chunked:
     def readinto(self, buf):
         return self.f.readinto(memoryview(buf)[:self.n])
 
+    def seek(self, pos):
+        return self.f.seek(pos)
+
 
 def chunked(fault):
     want = reference()

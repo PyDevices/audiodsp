@@ -90,7 +90,7 @@ It is there only on a build with `audiovorbis` whose driver defines
 `AUDIOPUMP_DECODE_WORKER`, which a driver does when it has a worker thread on a
 second core ([the pump-port guide](../how-it-works/pump-ports.md)). Elsewhere
 `hasattr(audiopump, "Decode")` is False and `VorbisDecoder` is the way to play
-a file.
+a file. `Decode` is MicroPython-only for now: CircuitPython has no `Decode`.
 
 A `Decode` of a file that does not loop ends with it: once the last block has played, it reports that it is done, so a mixer voice stops instead of playing silence. A file the decoder gives up on ends the same way, with the error in `stats()`.
 

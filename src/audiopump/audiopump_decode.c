@@ -431,6 +431,10 @@ void audiopump_decode_free(audiopump_decode_stream_t *s) {
     decode_free(s);
 }
 
+uint32_t audiopump_decode_state(const audiopump_decode_stream_t *s) {
+    return LOAD_ACQ(&s->state);
+}
+
 void audiopump_decode_stats(const audiopump_decode_stream_t *s,
     audiopump_decode_stats_t *out) {
     uint32_t hi, lo, seq;
