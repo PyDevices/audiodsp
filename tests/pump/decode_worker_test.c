@@ -553,17 +553,79 @@ static void case_eofrestart(void) {
     sink_t *k;
     audiopump_decode_stream_t *s = make(16384, 2048, false, &k, 1024, 1 << 18);
     uint32_t ch, rate;
+    got_len = 0;
     push(s, k, data, data_len);
     audiopump_decode_input_end(s);
     check(start(s, k, &ch, &rate) == 0, "the decoder opens");
     check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "the stream runs to its end");
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    const uint64_t counted = st.decoded_bytes;
+    const size_t first = got_len;
     check(audiopump_decode_stop(s), "and is stopped");
     audiopump_decode_sink_t sk = { k, sink_space, sink_write, k->block };
     check(audiopump_decode_start(s, &sk) == 0, "and started again");
     check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "it reaches its end again, not spinning in RUN");
+    audiopump_decode_stats(s, &st);
+    printf("     decoded %" PRIu64 " bytes, then %" PRIu64 " after the restart\n",
+        counted, st.decoded_bytes);
+    check(st.decoded_bytes == counted, "a restart with no new PCM counts none");
+    check(got_len == first && got_len % k->block == 0,
+        "and the sink got no more, a whole number of blocks");
     check(audiopump_decode_stop(s), "and is stopped again");
     audiopump_decode_free(s);
     audiopump_decode_shutdown();
+}
+
+// Stopped partway, on a sink that was full, and started again on the same
+// sink: the count and the block position carry on, so the last block is padded
+// to the right length.
+static void case_midrestart(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(1 << 18, 2048, false, &k, 1024, 4096);
+    uint32_t ch, rate;
+    got_len = 0;
+    push(s, NULL, data, data_len);
+    audiopump_decode_input_end(s);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    struct timespec t = { 0, 30000000 };
+    nanosleep(&t, NULL);
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    check(st.state == AUDIOPUMP_DECODE_RUN, "it is partway, held up by a full sink");
+    check(audiopump_decode_stop(s), "and is stopped");
+    audiopump_decode_sink_t sk = { k, sink_space, sink_write, k->block };
+    check(audiopump_decode_start(s, &sk) == 0, "and started again on the same sink");
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "it runs to its end");
+    audiopump_decode_stats(s, &st);
+    size_t len;
+    uint32_t dch, drate;
+    free(direct(1, &len, &dch, &drate));
+    printf("     decoded %" PRIu64 " bytes, the file is %zu\n", st.decoded_bytes, len);
+    check(st.decoded_bytes == len, "the count is the file's PCM, once");
+    check(got_len % k->block == 0, "the sink got a whole number of blocks");
+    check(matches(1, k->block, "stopped and started"), "and the PCM is the file's, padded to a block");
+    check(audiopump_decode_stop(s), "and is stopped again");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+// Built with a worker that never acknowledges a stop. A stream whose stop
+// failed is still the worker's: starting it again must be refused.
+static void case_busy(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(16384, 2048, false, &k, 1024, 4096);
+    uint32_t ch, rate;
+    push(s, NULL, data, data_len);
+    audiopump_decode_input_end(s);
+    check(start(s, k, &ch, &rate) == 0, "the decoder opens");
+    check(!audiopump_decode_stop(s), "the worker never answers the stop");
+    audiopump_decode_sink_t sk = { k, sink_space, sink_write, k->block };
+    check(audiopump_decode_start(s, &sk) == AUDIOPUMP_DECODE_EBUSY,
+        "a start is refused, not given a second slot");
+    audiopump_decode_shutdown();
+    check(audiopump_decode_stop(s), "after a shutdown the stream can be stopped");
+    audiopump_decode_free(s);
 }
 
 // Stop a stream, free it at once, and give the worker time to touch it if it
@@ -674,6 +736,10 @@ int main(int argc, char **argv) {
         case_race();
     } else if (strcmp(c, "eofrestart") == 0) {
         case_eofrestart();
+    } else if (strcmp(c, "midrestart") == 0) {
+        case_midrestart();
+    } else if (strcmp(c, "busy") == 0) {
+        case_busy();
     } else if (strcmp(c, "stopfree") == 0) {
         case_stopfree();
     } else if (strcmp(c, "shutdown") == 0) {

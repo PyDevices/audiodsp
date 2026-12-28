@@ -22,7 +22,7 @@ build() {
 }
 out=test; build || exit 1
 status=0
-for case in crc chain loop race restart eofrestart stopfree starve slots stop alloc; do
+for case in crc chain loop race restart eofrestart midrestart stopfree starve slots stop alloc; do
     if ! timeout 60 "$work/test" "$case" "$fixture"; then
         echo "FAILED: $case" >&2; status=1
     fi
@@ -45,12 +45,21 @@ planted stop "$fixture"
 if ! timeout 60 "$work/$out" shutdown "$fixture" >/dev/null; then
     echo "FAILED: shutdown after a stop that never came back" >&2; status=1
 fi
+# The case for a refused start runs on the deaf worker, where a stop fails.
+if ! timeout 60 "$work/$out" busy "$fixture" >/dev/null; then
+    echo "FAILED: a start of a stream whose stop failed" >&2; status=1
+fi
 out=stale; build -DAUDIOPUMP_DECODE_FAULT=5 || exit 1
 planted shutdown "$fixture"
 out=strand; build -DAUDIOPUMP_DECODE_FAULT=6 || exit 1
 planted shutdown "$fixture"
 out=spin; build -DAUDIOPUMP_DECODE_FAULT=8 || exit 1
 planted eofrestart "$fixture"
+out=recount; build -DAUDIOPUMP_DECODE_FAULT=9 || exit 1
+planted eofrestart "$fixture"
+planted midrestart "$fixture"
+out=busy; build -DAUDIOPUMP_DECODE_FAULT=10 || exit 1
+planted busy "$fixture"
 out=race; build -DAUDIOPUMP_DECODE_FAULT=3 || exit 1
 planted race "$fixture"
 out=ack; build -DAUDIOPUMP_DECODE_FAULT=4 || exit 1
@@ -90,7 +99,7 @@ if echo 'int main(void){return 0;}' | $CC -fsanitize=address -x c - -o "$work/as
         && "$work/asan_probe" 2>/dev/null; then
     export ASAN_OPTIONS="detect_leaks=0"
     out=asan; build -fsanitize=address -fno-omit-frame-pointer || exit 1
-    for case in restart eofrestart stopfree crc; do
+    for case in restart eofrestart midrestart stopfree crc; do
         if ! timeout 120 "$work/asan" "$case" "$fixture" >/dev/null 2>"$work/asan.log"; then
             echo "FAILED under AddressSanitizer: $case" >&2; head -20 "$work/asan.log" >&2; status=1
         fi

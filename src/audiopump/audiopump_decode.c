@@ -52,7 +52,10 @@
 // released stream owes. 7: stop() takes a cleared slot for a finished stop, and
 // the worker is slow between clearing the slot and acknowledging, so a stream
 // is freed while the worker still has to write to it (run it under ASan).
-// 8: start() leaves the flush state of an earlier run standing.
+// 8: start() leaves the flush state of an earlier run standing. 9: start()
+// counts what open() decoded and resets the block position on every start,
+// restarts included. 10: like 2, and start() takes a second slot for a stream
+// whose stop failed.
 #ifndef AUDIOPUMP_DECODE_FAULT
 #define AUDIOPUMP_DECODE_FAULT (0)
 #endif
@@ -74,6 +77,7 @@ struct audiopump_decode_stream {
     uint32_t pend;              // decoded bytes the sink had no room for
     uint32_t pend_at;
     uint32_t primed;            // decoded by open(), before the worker had it
+    bool started;               // start() has counted `primed` once
 
     uint8_t *in;
     uint32_t in_mask;           // capacity - 1
@@ -304,6 +308,14 @@ static int decode_worker_ensure(void) {
 
 int audiopump_decode_start(audiopump_decode_stream_t *s,
     const audiopump_decode_sink_t *sink) {
+    // A stream whose stop did not come back is still the worker's, in its old
+    // slot. Starting it would give it a second slot and rewrite what the
+    // worker may be reading.
+    #if AUDIOPUMP_DECODE_FAULT != 10
+    if (s->slot >= 0) {
+        return AUDIOPUMP_DECODE_EBUSY;
+    }
+    #endif
     int slot = 0;
     while (slot < AUDIOPUMP_DECODE_MAX_STREAMS && LOAD_ACQ(&slots[slot]) != NULL) {
         slot++;
@@ -328,8 +340,19 @@ int audiopump_decode_start(audiopump_decode_stream_t *s,
     s->flushing = false;
     s->pad = 0;
     #endif
-    decode_count(s, s->primed);
-    s->tail = s->primed % sink->block;
+    // The first start after open() counts what open() decoded and sets the
+    // block position from it. A restart carries on from where the stream
+    // stopped: that PCM was counted when it was decoded or at the first start,
+    // and `tail` is how far into a block the sink already is.
+    #if AUDIOPUMP_DECODE_FAULT != 9
+    if (!s->started) {
+    #endif
+        decode_count(s, s->primed);
+        s->tail = s->primed % sink->block;
+    #if AUDIOPUMP_DECODE_FAULT != 9
+        s->started = true;
+    }
+    #endif
     STORE_REL(&s->state, AUDIOPUMP_DECODE_RUN);
     STORE_REL(&slots[slot], s);
     audiodsp_port()->worker_wake();
@@ -500,6 +523,8 @@ static bool decode_step(audiopump_decode_stream_t *s) {
                 return true;
             }
         }
+        // The sink is on a block boundary now.
+        s->tail = 0;
         decode_set(s, AUDIOPUMP_DECODE_EOF, AUDIOPUMP_DECODE_DONE);
         return true;
     }
@@ -575,7 +600,8 @@ static void decode_reap(void) {
     for (uint32_t i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
         audiopump_decode_stream_t *s = LOAD_ACQ(&slots[i]);
         if (s != NULL && LOAD_ACQ(&s->state) == AUDIOPUMP_DECODE_STOP) {
-            #if AUDIOPUMP_DECODE_FAULT != 2 && AUDIOPUMP_DECODE_FAULT != 5 && AUDIOPUMP_DECODE_FAULT != 6
+            #if AUDIOPUMP_DECODE_FAULT != 2 && AUDIOPUMP_DECODE_FAULT != 5 && AUDIOPUMP_DECODE_FAULT != 6 \
+            && AUDIOPUMP_DECODE_FAULT != 10
             // The slot first, then the acknowledgement: the last touch.
             STORE_REL(&slots[i], (audiopump_decode_stream_t *)NULL);
             #if AUDIOPUMP_DECODE_FAULT == 7

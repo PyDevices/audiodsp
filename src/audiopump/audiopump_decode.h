@@ -53,6 +53,7 @@ extern "C" {
 #define AUDIOPUMP_DECODE_ESLOTS   (-3)  // MAX_STREAMS are running
 #define AUDIOPUMP_DECODE_EOPEN    (-4)  // the decoder could not open the input
 #define AUDIOPUMP_DECODE_ECHANNELS (-5) // more than two channels
+#define AUDIOPUMP_DECODE_EBUSY    (-6)  // a stop of this stream failed: it is still the worker's
 
 // Where a stream's PCM goes. Both calls run on the worker. `write` takes whole
 // frames and as many as fit, never blocks, and returns the bytes it took;
@@ -123,6 +124,10 @@ void audiopump_decode_rewind(audiopump_decode_stream_t *s);
 // Hand the stream to the worker, starting the worker if it is not running.
 // `sink` is copied. The decoder, rings and sink are the worker's from here
 // until audiopump_decode_stop returns.
+// A stream whose stop returned false is still the worker's and cannot be
+// started again: this returns AUDIOPUMP_DECODE_EBUSY. A stream that stopped
+// cleanly can be started again and carries on where it was, counting nothing
+// twice.
 int audiopump_decode_start(audiopump_decode_stream_t *s,
     const audiopump_decode_sink_t *sink);
 
