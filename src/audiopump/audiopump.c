@@ -47,6 +47,15 @@
 #include "audiopump/audiopump_tap.h"
 #include "audiopump/audiopump_drift.h"
 #include "audiopump/pcm_c_sink.h"
+
+// Decode is in the module's table only where the driver says it has a worker
+// on a second core (it defines AUDIOPUMP_DECODE_WORKER; see pump-ports.md) and
+// audiovorbis is built in, so hasattr(audiopump, "Decode") is the whole test.
+#if defined(AUDIOPUMP_DECODE_WORKER) && !defined(AUDIODSP_WITHOUT_AUDIOVORBIS)
+#define AUDIOPUMP_HAS_DECODE (1)
+#include "audiopump/audiopump_decode.h"
+extern const mp_obj_type_t audiopump_decode_type;
+#endif
 #include "cp_compat/audiodsp_build.h"
 
 // The same acquire/release pair the push ring uses, and here for the same
@@ -1873,8 +1882,10 @@ static void audiopump_entry(void *arg) {
 // finalises it anyway. No port patch.
 //
 // Finalisers run before gc_sweep_free_blocks, so the graph is still intact
-// while this runs -- and audiodsp has no finalisers of its own outside
-// audiomp3, so nothing can deinit a node ahead of us.
+// while this runs. The finalisers audiodsp has besides this one are
+// audiomp3's and audiopump.Decode's. Decode's marks its own object deinitialised
+// under the pump lock and stops its worker, which the graph's guard answers by
+// no longer pulling from it; neither one frees another node.
 
 // `release_guard` is true only when the finaliser itself is calling: the guard
 // object is being swept, so the root must be dropped or it dangles into a heap
@@ -1885,6 +1896,11 @@ static void audiopump_entry(void *arg) {
 // swept, so the next gc.collect() would finalise it and tear down whatever
 // pump had been spawned in between. Two opposite failures, one flag.
 static void audiopump_teardown(bool release_guard) {
+    #if defined(AUDIOPUMP_HAS_DECODE)
+    // First: the worker writes into Rings that live on the heap this
+    // teardown is about to give up.
+    audiopump_decode_shutdown();
+    #endif
     audiopump_ctx.stop = true;
     audiopump_ctx.park_req = false;
     if (audiopump_ctx.service_mode) {
@@ -2935,6 +2951,9 @@ static const mp_rom_map_elem_t audiopump_globals_table[] = {
     // The push side. Every port, not just esp32: the ring is RAM and a
     // memcpy, so the unix build is where its correctness is settled.
     { MP_ROM_QSTR(MP_QSTR_Ring), MP_ROM_PTR(&audiopump_ring_type) },
+    #if defined(AUDIOPUMP_HAS_DECODE)
+    { MP_ROM_QSTR(MP_QSTR_Decode), MP_ROM_PTR(&audiopump_decode_type) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_DriftResampler), MP_ROM_PTR(&audiopump_drift_type) },
     // Sequenced music, and the way out to a meter. Same reasoning: RAM,
     // arithmetic and a memcpy, so the unix build settles both.

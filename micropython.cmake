@@ -336,6 +336,7 @@ if("audiovorbis" IN_LIST MPAUDIO_MODULES)
     if("audiopump" IN_LIST MPAUDIO_MODULES)
         target_sources(usermod_mpaudio INTERFACE
             ${MPAUDIO_SRC_DIR}/audiopump/audiopump_decode.c
+            ${MPAUDIO_SRC_DIR}/audiopump/audiopump_decode_obj.c
         )
     endif()
 endif()

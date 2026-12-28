@@ -57,6 +57,82 @@ silence played because the Ring ran dry, after which it waits for `target`
 again. `reset()` starts over and forgets the rate. Why it is built this way,
 and what it measured: [the drift resampler](../how-it-works/drift-resampler.md).
 
+## `Decode`
+
+An Ogg Vorbis file decoded on a second thread, as an audio sample. Decoding is
+the slow part of playing a compressed file, and doing it where your program
+runs takes milliseconds from it at a time. `Decode` gives that work to a worker
+thread beside the pump. Your thread reads compressed bytes from the file into
+the worker's input with `feed()`, a few times a second, and the graph reads the
+PCM the worker leaves in a ring. Open your board's I2S output before running
+this example. `sink=True` sends the mix to that output.
+
+```python
+import time
+
+import audiomixer
+import audiopump
+
+if hasattr(audiopump, "Decode"):
+    with open("music.ogg", "rb") as f:
+        music = audiopump.Decode(f, loop=True)
+        mixer = audiomixer.Mixer(voice_count=1, sample_rate=music.sample_rate,
+                                 channel_count=music.channel_count)
+        mixer.play(music)
+        audiopump.spawn(mixer, 0x7FFFFFFF, bytearray(audiopump.STATUS_BYTES),
+                        sink=True)
+        for _ in range(100):  # five seconds
+            music.feed()
+            if not audiopump.threaded():
+                audiopump.service(8)
+            time.sleep_ms(50)
+        audiopump.shutdown()
+        music.deinit()
+```
+
+It is there only on a build with `audiovorbis` whose driver defines
+`AUDIOPUMP_DECODE_WORKER`, which a driver does when it has a worker thread on a
+second core ([the pump-port guide](../how-it-works/pump-ports.md)). Elsewhere
+`hasattr(audiopump, "Decode")` is False and `VorbisDecoder` is the way to play
+a file. `Decode` is MicroPython-only for now: CircuitPython has no `Decode`.
+
+A `Decode` of a file that does not loop ends with it: once the last block has played, it reports that it is done, so a mixer voice stops instead of playing silence. A file the decoder gives up on ends the same way, with the error in `stats()`.
+
+The ring holds about 370 ms of CD-quality stereo, so a looping `Decode` joins
+its end to its start with no gap as long as `feed()` runs more often than that
+and keeps enough input queued. An ordinary `feed()` makes at most eight file
+reads. At a loop boundary, one call seeks back and refills the input ring so
+the decoder can reopen with the complete headers. With a 1 MiB ring and
+64-byte reads, this can take 16,384 reads if the file fills the ring.
+Reopening needs about 6 KiB of stack, like the constructor: called from too
+deep, `feed()` raises `RuntimeError` before it changes anything, and a later
+call can retry. The file's `readinto()` must not return None while it gives the
+headers, after that seek as in the constructor, or the reopen fails.
+
+After `audiopump.shutdown()`, a `Decode` reports that playback is done and
+`feed()` and `stats()` raise `RuntimeError`. Call `deinit()` to release it and
+create a new `Decode` to play again. If the file calls `audiopump.shutdown()`
+while the constructor reads it, the constructor raises `RuntimeError`.
+
+`stats()` says how it is going: `input_starved` counts the times the worker had
+fewer bytes than a packet and `pcm_full_waits` the times it had to wait for the
+graph, and `max_decode_us` is the slowest packet. The first packet is decoded in
+the constructor, on your thread, and a long file can ask the allocator for a
+small pool refill on the worker now and then, so a driver's memory hooks have
+to be callable from its worker.
+
+Keep `feed()` ahead of the worker. The worker starts a packet only with a few
+thousand bytes queued, and an Ogg page can be larger than that, so a `feed()`
+that comes late costs a gap only while the worker waits to start; if the input
+runs dry **inside** a packet the stream ends there for good, with
+`stats()[7]` (the error) set, and a `Decode` of a file that does not loop
+reports done. Pick `ahead` larger than the biggest page you expect and call
+`feed()` often.
+
+The constructor also reads the file's headers from the first `ahead` bytes. A
+file whose headers are bigger than that, with a large comment block or cover
+art, is refused as not an Ogg Vorbis file: the message says to raise `ahead`.
+
 ## What feeds the pump
 
 Three kinds of source feed it and they are all the same kind of thing to it:

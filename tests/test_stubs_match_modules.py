@@ -55,6 +55,8 @@ PORT_ONLY = {
     "audioutility.I2SIn": "AUDIODSP_I2SIN_TYPE",
     # Only where machine.USBDevice streams isochronous endpoints.
     "audiopump.Ring.from_usb": "MP_USBD_HAS_SINK",
+    # Only where the driver defines it (a worker thread on a second core), with audiovorbis.
+    "audiopump.Decode": "AUDIOPUMP_DECODE_WORKER",
 }
 
 # A class that is a tuple has the tuple's own count and index, and its fields
