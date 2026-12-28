@@ -1,3 +1,8 @@
+## v0.7.1.dev1 (2026-12-28)
+
+- audiopump.Decode: Ogg Vorbis decoded on the driver's worker (#567)
+- audiopump: a decode worker beside the pump (port hooks and portable loop) (#566)
+
 ## v0.7.0 (2026-12-28)
 
 - CI: check a Release pull request's version and changelog (#563)
