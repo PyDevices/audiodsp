@@ -485,6 +485,18 @@ jobs:
           done
           run pump_probe.py
           run route_probe.py
+          # audiopump.Decode: the pump's gates above ran with the stub's
+          # worker thread filled in, so this is where its own gates run.
+          # Each planted fault must fail.
+          for planted in "identity --fault nofeed" "loop --fault noloop" \
+                         "starved --fault fed" "unload --fault noshutdown" \
+                         "unload --fault held" "surface --fault badcodec"; do
+            if (cd audiodsp && "../$MP" -X heapsize=64M tests/pump/decode_probe.py $planted > /dev/null); then
+              echo "the planted fault passed: decode_probe.py $planted" >&2
+              exit 1
+            fi
+          done
+          (cd audiodsp && "../$MP" -X heapsize=64M tests/pump/decode_probe.py)
       # CircuitPython's audiopump.Ring is checked on a CircuitPython build
       # (tests/circuitpython/). The same file runs here against MicroPython's
       # Ring, so a producer written for one is known to run on the other.

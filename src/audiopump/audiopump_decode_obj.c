@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices
+//
+// audiopump.Decode -- an Ogg Vorbis file decoded on the driver's worker
+// thread, as an audiosample.
+//
+// The interpreter's whole part is moving compressed bytes: feed() reads from
+// the file straight into the worker's input ring, and the worker decodes into
+// an audiopump.Ring that this object hands to the graph. Nothing here is in
+// the pump's way, and a game thread that calls feed() a few times a second
+// spends microseconds, not the milliseconds a decode takes.
+//
+// Only built with audiovorbis, and only offered (see audiopump_decode_attr)
+// where the driver has a worker, so audiopump.available("Decode") means what
+// it says.
+
+#include <errno.h>
+#include <string.h>
+
+#include "py/obj.h"
+#include "py/objarray.h"
+#include "py/runtime.h"
+#include "py/stackctrl.h"
+
+#include "shared/audiodsp_hot.h"
+#include "audiocore/__init__.h"
+#include "shared/audiodsp_pump_lock.h"
+
+#include "audiopump/audiopump.h"
+#include "audiopump/audiopump_decode.h"
+#include "audiopump/audiopump_ring.h"
+
+// Enough stack to open a Vorbis stream on this thread (VorbisDecoder's number).
+#define DECODE_STACK_NEEDED (6 * 1024)
+
+// The PCM the worker writes: 64 blocks of 1024 bytes, about 370 ms of stereo
+// at 44.1 kHz. feed() has to run inside that to keep a loop gapless.
+#define DECODE_PCM_BLOCK (1024)
+#define DECODE_PCM_BLOCKS (64)
+
+#define DECODE_AHEAD_DEFAULT (16384)
+// The worker starts a packet only once this many bytes are queued.
+#define DECODE_MIN_INPUT (4096)
+// feed() reads at most this many times, so one call is a bounded amount of work.
+#define DECODE_FEED_READS (8)
+
+typedef struct {
+    audiosample_base_t base;
+    audiopump_decode_stream_t *stream;
+    mp_obj_t ring;                      // the audiopump.Ring the worker fills
+    const audiosample_p_t *ring_proto;
+    mp_obj_t file;
+    bool loop;
+    bool at_eof;                        // the file returned 0 bytes
+    bool input_ended;
+} audiopump_decode_obj_t;
+
+extern const mp_obj_type_t audiopump_decode_type;
+
+// --- the sink: an audiopump.Ring, written from the worker ------------------
+
+static uint32_t decode_sink_space(void *ring) {
+    return audiopump_ring_capacity(ring) - audiopump_ring_readable(ring);
+}
+
+// --- the audiosample protocol: the Ring's, unchanged -----------------------
+
+static void decode_reset_buffer(mp_obj_t self_in, bool single_channel_output,
+    uint8_t channel) {
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    self->ring_proto->reset_buffer(self->ring, single_channel_output, channel);
+}
+
+static audioio_get_buffer_result_t AUDIODSP_HOT decode_get_buffer(
+    mp_obj_t self_in, bool single_channel_output, uint8_t channel,
+    uint8_t **buffer, uint32_t *buffer_length) {
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    return self->ring_proto->get_buffer(self->ring, single_channel_output,
+        channel, buffer, buffer_length);
+}
+
+static const audiosample_p_t audiopump_decode_proto = {
+    MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
+    .reset_buffer = decode_reset_buffer,
+    .get_buffer = decode_get_buffer,
+};
+
+// --- feeding the input ring -------------------------------------------------
+
+// Read the file into the input ring's free room, a few reads at most. Returns
+// the bytes moved. A read that returns 0 is the end of the file; one that
+// returns None has nothing yet, and is not.
+static uint32_t decode_fill(audiopump_decode_obj_t *self) {
+    uint32_t total = 0;
+    mp_obj_t method[3];
+    mp_load_method(self->file, MP_QSTR_readinto, method);
+    for (int i = 0; i < DECODE_FEED_READS && !self->at_eof; i++) {
+        uint32_t room = 0;
+        uint8_t *dst = audiopump_decode_input_room(self->stream, &room);
+        if (room == 0) {
+            break;
+        }
+        method[2] = mp_obj_new_memoryview('B' | MP_OBJ_ARRAY_TYPECODE_FLAG_RW, room, dst);
+        mp_obj_t got = mp_call_method_n_kw(1, 0, method);
+        if (got == mp_const_none) {
+            break;
+        }
+        mp_int_t n = mp_obj_get_int(got);
+        if (n <= 0) {
+            self->at_eof = true;
+            break;
+        }
+        if ((uint32_t)n > room) {
+            n = (mp_int_t)room;
+        }
+        audiopump_decode_input_commit(self->stream, (uint32_t)n);
+        total += (uint32_t)n;
+        if ((uint32_t)n < room) {
+            break;
+        }
+    }
+    return total;
+}
+
+static void decode_check_alive(const audiopump_decode_obj_t *self) {
+    if (self->stream == NULL) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Decode was deinitialised"));
+    }
+}
+
+// feed(): move compressed bytes from the file to the worker. Returns how many.
+static mp_obj_t decode_feed(mp_obj_t self_in) {
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    decode_check_alive(self);
+    uint32_t moved = 0;
+    if (self->loop && audiopump_decode_rewind_pending(self->stream)) {
+        // The worker has played the file to its end and parked. Start it over
+        // from the first byte; opening allocates, so it happens here.
+        audiopump_decode_rewind(self->stream);
+        mp_obj_t seek[4];
+        mp_load_method(self->file, MP_QSTR_seek, seek);
+        seek[2] = MP_OBJ_NEW_SMALL_INT(0);
+        mp_call_method_n_kw(1, 0, seek);
+        self->at_eof = false;
+        self->input_ended = false;
+        moved = decode_fill(self);
+        if (self->at_eof) {
+            audiopump_decode_input_end(self->stream);
+            self->input_ended = true;
+        }
+        uint32_t rate;
+        uint32_t channels;
+        if (audiopump_decode_open(self->stream, &rate, &channels) != 0) {
+            mp_raise_msg(&mp_type_OSError,
+                MP_ERROR_TEXT("Decode could not reopen the file"));
+        }
+        return MP_OBJ_NEW_SMALL_INT(moved);
+    }
+    moved = decode_fill(self);
+    if (self->at_eof && !self->input_ended) {
+        audiopump_decode_input_end(self->stream);
+        self->input_ended = true;
+    }
+    return MP_OBJ_NEW_SMALL_INT(moved);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(decode_feed_obj, decode_feed);
+
+// stats(): (decoded bytes, slowest packet in us, input starved, PCM full waits,
+// state, PCM queued, compressed bytes queued, error)
+static mp_obj_t decode_stats(mp_obj_t self_in) {
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    decode_check_alive(self);
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(self->stream, &st);
+    mp_obj_t items[8] = {
+        mp_obj_new_int_from_ull(st.decoded_bytes),
+        mp_obj_new_int_from_uint(st.max_decode_us),
+        mp_obj_new_int_from_uint(st.input_starved),
+        mp_obj_new_int_from_uint(st.pcm_full_waits),
+        mp_obj_new_int_from_uint(st.state),
+        mp_obj_new_int_from_uint(audiopump_ring_readable(MP_OBJ_TO_PTR(self->ring))),
+        mp_obj_new_int_from_uint(st.input_level),
+        mp_obj_new_int(st.error),
+    };
+    return mp_obj_new_tuple(8, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(decode_stats_obj, decode_stats);
+
+// --- letting go -------------------------------------------------------------
+
+static bool decode_release(audiopump_decode_obj_t *self) {
+    if (self->stream == NULL) {
+        return true;
+    }
+    if (!audiopump_decode_stop(self->stream)) {
+        return false;
+    }
+    audiopump_decode_free(self->stream);
+    self->stream = NULL;
+    return true;
+}
+
+static mp_obj_t decode_deinit(mp_obj_t self_in) {
+    audiopump_decode_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (!decode_release(self)) {
+        mp_raise_msg(&mp_type_OSError,
+            MP_ERROR_TEXT("the decode worker did not stop"));
+    }
+    audiodsp_pump_lock_acquire();
+    audiosample_mark_deinit(&self->base);
+    audiodsp_pump_lock_release();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(decode_deinit_obj, decode_deinit);
+
+// The finaliser. It must not raise: a worker that never answered leaks its
+// stream rather than free what it may still be writing.
+static mp_obj_t decode_del(mp_obj_t self_in) {
+    (void)decode_release(MP_OBJ_TO_PTR(self_in));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(decode_del_obj, decode_del);
+
+// --- construction -----------------------------------------------------------
+
+static mp_obj_t decode_make_new(const mp_obj_type_t *type, size_t n_args,
+    size_t n_kw, const mp_obj_t *all_args) {
+    enum { ARG_file, ARG_codec, ARG_loop, ARG_ahead };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_file,  MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
+        { MP_QSTR_codec, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
+        { MP_QSTR_loop,  MP_ARG_KW_ONLY | MP_ARG_BOOL, { .u_bool = false } },
+        { MP_QSTR_ahead, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = DECODE_AHEAD_DEFAULT } },
+    };
+    mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all_kw_array(n_args, n_kw, all_args, MP_ARRAY_SIZE(allowed),
+        allowed, args);
+
+    if (args[ARG_codec].u_obj != MP_OBJ_NULL
+        && !mp_obj_is_str(args[ARG_codec].u_obj)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("codec must be a string"));
+    }
+    if (args[ARG_codec].u_obj != MP_OBJ_NULL
+        && mp_obj_str_get_qstr(args[ARG_codec].u_obj) != MP_QSTR_vorbis) {
+        mp_raise_ValueError(MP_ERROR_TEXT("codec must be 'vorbis'"));
+    }
+    if (args[ARG_ahead].u_int < 2 * DECODE_MIN_INPUT
+        || args[ARG_ahead].u_int > (1 << 20)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("ahead must be 8192 to 1048576"));
+    }
+    if (!audiopump_decode_available()) {
+        mp_raise_NotImplementedError(
+            MP_ERROR_TEXT("this port has no decode worker"));
+    }
+    #if MICROPY_STACK_CHECK
+    if (mp_stack_usage() + DECODE_STACK_NEEDED > MP_STATE_THREAD(stack_limit)) {
+        mp_raise_msg(&mp_type_RuntimeError,
+            MP_ERROR_TEXT("not enough stack to open a Vorbis file here"));
+    }
+    #endif
+
+    audiopump_decode_obj_t *self = mp_obj_malloc_with_finaliser(
+        audiopump_decode_obj_t, &audiopump_decode_type);
+    self->file = args[ARG_file].u_obj;
+    self->loop = args[ARG_loop].u_bool;
+
+    int err = 0;
+    self->stream = audiopump_decode_create((uint32_t)args[ARG_ahead].u_int,
+        DECODE_MIN_INPUT, self->loop, &err);
+    if (self->stream == NULL) {
+        mp_raise_msg_varg(&mp_type_OSError,
+            MP_ERROR_TEXT("Decode could not allocate (%d)"), err);
+    }
+
+    // The head of the file, so the decoder can read its headers and its first
+    // packet here, on this thread, where allocating is safe.
+    for (int i = 0; i < 4 && !self->at_eof
+         && audiopump_decode_input_level(self->stream) < DECODE_MIN_INPUT; i++) {
+        decode_fill(self);
+    }
+    if (self->at_eof) {
+        audiopump_decode_input_end(self->stream);
+        self->input_ended = true;
+    }
+    uint32_t rate = 0;
+    uint32_t channels = 0;
+    err = audiopump_decode_open(self->stream, &rate, &channels);
+    if (err != 0) {
+        audiopump_decode_free(self->stream);
+        self->stream = NULL;
+        mp_raise_msg(&mp_type_ValueError,
+            err == AUDIOPUMP_DECODE_ECHANNELS
+            ? MP_ERROR_TEXT("Decode takes mono or stereo")
+            : MP_ERROR_TEXT("not an Ogg Vorbis file"));
+    }
+
+    const uint32_t frames = DECODE_PCM_BLOCK / (channels * 2);
+    mp_obj_t ring_args[8] = {
+        MP_OBJ_NEW_QSTR(MP_QSTR_sample_rate), mp_obj_new_int_from_uint(rate),
+        MP_OBJ_NEW_QSTR(MP_QSTR_channel_count), mp_obj_new_int_from_uint(channels),
+        MP_OBJ_NEW_QSTR(MP_QSTR_frames), mp_obj_new_int_from_uint(frames),
+        MP_OBJ_NEW_QSTR(MP_QSTR_capacity), MP_OBJ_NEW_SMALL_INT(DECODE_PCM_BLOCKS),
+    };
+    self->ring = mp_call_function_n_kw(MP_OBJ_FROM_PTR(&audiopump_ring_type),
+        0, 4, ring_args);
+    self->ring_proto = mp_proto_get(MP_QSTR_protocol_audiosample,
+        self->ring);
+
+    audiosample_base_t *ring_base = MP_OBJ_TO_PTR(self->ring);
+    self->base.sample_rate = ring_base->sample_rate;
+    self->base.max_buffer_length = ring_base->max_buffer_length;
+    self->base.bits_per_sample = ring_base->bits_per_sample;
+    self->base.channel_count = ring_base->channel_count;
+    self->base.samples_signed = ring_base->samples_signed;
+    self->base.single_buffer = ring_base->single_buffer;
+
+    // The pump's finaliser guard is what stops the worker at a soft reset,
+    // before the heap under it goes.
+    audiopump_arm_guard();
+
+    const audiopump_decode_sink_t sink = {
+        .ctx = MP_OBJ_TO_PTR(self->ring),
+        .space = decode_sink_space,
+        .write = audiopump_ring_sink_write,
+        .block = ring_base->max_buffer_length,
+    };
+    err = audiopump_decode_start(self->stream, &sink);
+    if (err != 0) {
+        audiopump_decode_free(self->stream);
+        self->stream = NULL;
+        mp_raise_msg_varg(&mp_type_OSError,
+            MP_ERROR_TEXT("Decode could not start (%d)"), err);
+    }
+    return MP_OBJ_FROM_PTR(self);
+}
+
+static const mp_rom_map_elem_t audiopump_decode_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&decode_feed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&decode_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&decode_deinit_obj) },
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&decode_del_obj) },
+    AUDIOSAMPLE_FIELDS,
+};
+static MP_DEFINE_CONST_DICT(audiopump_decode_locals,
+    audiopump_decode_locals_table);
+
+MP_DEFINE_CONST_OBJ_TYPE(
+    audiopump_decode_type,
+    MP_QSTR_Decode,
+    MP_TYPE_FLAG_HAS_SPECIAL_ACCESSORS,
+    make_new, decode_make_new,
+    attr, cp_compat_attr,
+    locals_dict, &audiopump_decode_locals,
+    protocol, &audiopump_decode_proto
+    );
+
+// What `audiopump.Decode` resolves to: the type where a worker exists, and
+// "no such attribute" where it does not, so hasattr() is the availability
+// test. A module __getattr__ answers every name the module's table lacks,
+// import's own lookups (`__init__`) included, and those are not wrapped in a
+// handler, so a miss is MP_OBJ_NULL -- the runtime's own word for "not found"
+// -- rather than a raise. Nobody is meant to call this from Python.
+mp_obj_t audiopump_decode_attr(mp_obj_t name) {
+    if (mp_obj_str_get_qstr(name) == MP_QSTR_Decode
+        && audiopump_decode_available()) {
+        return MP_OBJ_FROM_PTR(&audiopump_decode_type);
+    }
+    return MP_OBJ_NULL;
+}

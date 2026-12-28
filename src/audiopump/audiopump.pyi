@@ -22,7 +22,7 @@ part of this stub.
 """
 
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 
 __version__: str
 """The audiodsp release this module came from."""
@@ -463,6 +463,78 @@ class Ring:
         """
     def deinit(self) -> None:
         """Release the ring. Every later use raises `ValueError`."""
+
+class Decode:
+    """An Ogg Vorbis file decoded on a second thread, as an audio sample.
+
+    Decoding is the slow part of playing a compressed file, and doing it on
+    the thread that runs your program costs that thread milliseconds at a
+    time. Here a worker thread does it beside the pump, into a ring the graph
+    reads, and your thread only moves compressed bytes: call `feed` a few
+    times a second and it reads from the file into the worker's input.
+
+    Only on a port whose driver gives the pump a worker thread and a second
+    core, and only with ``audiovorbis`` built in. Elsewhere there is no
+    ``Decode`` at all, so ``hasattr(audiopump, "Decode")`` is the test.
+    Mono or stereo, signed 16-bit.
+
+    Args:
+        file: An open file, or anything with ``readinto``, and ``seek`` when
+            looping.
+        codec: ``"vorbis"``, the only one.
+        loop: Play the file again from its start when it ends. The join is
+            gapless as long as `feed` runs at least every 300 ms or so.
+        ahead: Compressed bytes held between the file and the worker, 8192 to
+            1048576. More rides out a slow file.
+
+    Raises:
+        NotImplementedError: This port has no decode worker.
+        ValueError: An argument is out of range, or the file is not Ogg
+            Vorbis, or has more than two channels.
+        RuntimeError: There is not enough stack to open a Vorbis file here.
+        OSError: The worker could not be started, or would not stop.
+    """
+
+    def __init__(
+        self, file: Any, *, codec: str = "vorbis", loop: bool = False, ahead: int = 16384
+    ) -> None: ...
+    @property
+    def sample_rate(self) -> int:
+        """Frames per second, from the file."""
+    @property
+    def bits_per_sample(self) -> int:
+        """Size of one sample in bits: always 16."""
+    @property
+    def channel_count(self) -> int:
+        """Number of channels: 1 or 2."""
+    def feed(self) -> int:
+        """Read from the file into the worker's input.
+
+        Does a handful of reads at most, never waits for a slow file, and
+        starts a looping file over when the worker has reached its end.
+
+        Returns:
+            How many compressed bytes moved. 0 with the file ended is the
+            end of the stream.
+        """
+    def stats(self) -> tuple[int, int, int, int, int, int, int, int]:
+        """Counters.
+
+        Returns:
+            ``(decoded_bytes, max_decode_us, input_starved, pcm_full_waits,
+            state, pcm_level, input_level, error)``. ``max_decode_us`` is the
+            slowest packet, ``input_starved`` counts times the worker had
+            fewer bytes than a packet needed, ``pcm_full_waits`` times the
+            graph was behind and the worker had to wait, ``state`` is 0 idle,
+            1 decoding, 2 ending, 3 done, 4 stopped. ``error`` is 0 or the
+            decoder's error code.
+        """
+    def deinit(self) -> None:
+        """Stop the worker's part and release the decoder.
+
+        Raises:
+            OSError: The worker did not answer; nothing was freed.
+        """
 
 class DriftResampler:
     """Plays a `Ring` that something else fills on its own clock.

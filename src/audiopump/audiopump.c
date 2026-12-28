@@ -47,6 +47,16 @@
 #include "audiopump/audiopump_tap.h"
 #include "audiopump/audiopump_drift.h"
 #include "audiopump/pcm_c_sink.h"
+
+// Decode is only there with audiovorbis built in. Its module attribute is
+// looked up at run time (audiopump_decode_attr) so that hasattr(audiopump,
+// "Decode") is false on a port whose driver has no worker.
+#if !defined(AUDIODSP_WITHOUT_AUDIOVORBIS) && MICROPY_MODULE_GETATTR
+#define AUDIOPUMP_HAS_DECODE (1)
+#include "audiopump/audiopump_decode.h"
+mp_obj_t audiopump_decode_attr(mp_obj_t name);
+static MP_DEFINE_CONST_FUN_OBJ_1(audiopump_module_getattr_obj, audiopump_decode_attr);
+#endif
 #include "cp_compat/audiodsp_build.h"
 
 // The same acquire/release pair the push ring uses, and here for the same
@@ -1885,6 +1895,11 @@ static void audiopump_entry(void *arg) {
 // swept, so the next gc.collect() would finalise it and tear down whatever
 // pump had been spawned in between. Two opposite failures, one flag.
 static void audiopump_teardown(bool release_guard) {
+    #if defined(AUDIOPUMP_HAS_DECODE)
+    // First: the worker writes into Rings that live on the heap this
+    // teardown is about to give up.
+    audiopump_decode_shutdown();
+    #endif
     audiopump_ctx.stop = true;
     audiopump_ctx.park_req = false;
     if (audiopump_ctx.service_mode) {
@@ -2935,6 +2950,9 @@ static const mp_rom_map_elem_t audiopump_globals_table[] = {
     // The push side. Every port, not just esp32: the ring is RAM and a
     // memcpy, so the unix build is where its correctness is settled.
     { MP_ROM_QSTR(MP_QSTR_Ring), MP_ROM_PTR(&audiopump_ring_type) },
+    #if defined(AUDIOPUMP_HAS_DECODE)
+    { MP_ROM_QSTR(MP_QSTR___getattr__), MP_ROM_PTR(&audiopump_module_getattr_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_DriftResampler), MP_ROM_PTR(&audiopump_drift_type) },
     // Sequenced music, and the way out to a meter. Same reasoning: RAM,
     // arithmetic and a memcpy, so the unix build settles both.

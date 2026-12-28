@@ -1,0 +1,257 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
+
+"""audiopump.Decode's gates: the same PCM as a direct decode, and a clean exit.
+
+    <interpreter> tests/pump/decode_probe.py [case ...] [--fault WHICH]
+
+Cases: ``identity``, ``loop``, ``starved``, ``unload``, ``surface``.
+Faults: ``nofeed`` (identity), ``noloop`` (loop), ``fed`` (starved),
+``noshutdown`` and ``held`` (unload), ``badcodec`` (surface). Each one must make
+this exit non-zero; a probe whose failing mode is never run is not a gate.
+
+Needs a MicroPython build with this repository as a usermod, ``audiovorbis``
+built in, and the ``_pumpsink`` test driver, which supplies the worker thread
+the way a board's second core does. Where ``audiopump`` has no ``Decode``
+there is nothing to test and the probe says so.
+
+``identity``  The PCM that comes out of a ``Decode`` equals what a
+    ``VorbisDecoder`` reads from the same file, byte for byte. Both go through
+    the pump into the stub sink; the interpreter only calls ``feed``.
+``loop``      A looping ``Decode`` plays the file three times with nothing
+    between the passes.
+``starved``   With nothing feeding it, the worker counts a packet's worth of
+    input it did not have, and carries on once it is fed.
+``unload``    Shutting the pump down stops and releases the worker with
+    ``Decode`` objects still alive; a ``Decode`` the collector takes frees its
+    place; a ninth is refused.
+``surface``   ``Decode`` is there, takes ``codec="vorbis"`` only, refuses a file
+    that is not Ogg and a ``deinit``-ed object, and ``deinit`` twice is fine.
+"""
+
+import gc
+import io
+import sys
+import time
+
+import audiocore
+import audiopump
+import audiovorbis
+
+FILE = "tests/parity/fixtures/vorbis_stereo.ogg"
+
+
+def say(name, ok, detail):
+    print("  %-9s %-4s %s" % (name, "ok" if ok else "FAIL", detail))
+    return ok
+
+
+def compare(d, ref, passes, feed=None, limit_s=10):
+    """Pull `d` a block at a time, only once a block is ready, and check each
+    byte against `ref` repeated `passes` times. What the pump does, without its
+    thread. Returns (bytes checked, index of the first difference or -1)."""
+    want = len(ref) * passes
+    seen = 0
+    deadline = time.ticks_add(time.ticks_ms(), int(limit_s * 1000))
+    while seen < want and time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        if feed is not None:
+            feed()
+        if d.stats()[5] < 1024:
+            time.sleep_ms(1)
+            continue
+        block = bytes(audiocore.get_buffer(d)[1])
+        for i in range(0, min(len(block), want - seen), 64):
+            n = min(64, len(block) - i, want - seen - i)
+            at = (seen + i) % len(ref)
+            if n > len(ref) - at:
+                n = len(ref) - at
+            if block[i:i + n] != ref[at:at + n]:
+                return seen + i, seen + i
+        seen += min(len(block), want - seen)
+    return seen, -1
+
+
+def reference():
+    """The same file through VorbisDecoder, read straight from the decoder."""
+    out = bytearray()
+    with open(FILE, "rb") as f:
+        decoder = audiovorbis.VorbisDecoder(f)
+        while True:
+            result, buf = audiocore.get_buffer(decoder)
+            out += bytes(buf)
+            if result != 1:
+                break
+        real = decoder.samples_decoded * 4
+        decoder.deinit()
+    return bytes(out[:real])
+
+
+def identity(fault):
+    want = reference()
+    with open(FILE, "rb") as f:
+        d = audiopump.Decode(f)
+        feed = None if fault == "nofeed" else d.feed
+        seen, bad = compare(d, want, 1, feed=feed, limit_s=3)
+        stats = d.stats()
+        d.deinit()
+    good = len(want) > 100000 and seen == len(want) and bad < 0
+    return say("identity", good,
+               "%d bytes, equal to the direct decode, %d packet(s) starved"
+               % (seen, stats[2]) if good else
+               "%d of %d bytes checked, first difference at %d" % (seen, len(want), bad))
+
+
+def loop(fault):
+    want = reference()
+    with open(FILE, "rb") as f:
+        d = audiopump.Decode(f, loop=fault != "noloop")
+        seen, bad = compare(d, want, 3, feed=d.feed, limit_s=6)
+        d.deinit()
+    good = seen == len(want) * 3 and bad < 0
+    return say("loop", good,
+               "three passes, %d bytes, no gap" % seen if good else
+               "%d of %d bytes checked, first difference at %d" % (seen, len(want) * 3, bad))
+
+
+def starved(fault):
+    size = len(reference())
+    with open(FILE, "rb") as f:
+        # A ring that cannot hold the whole file: the worker runs out of input.
+        d = audiopump.Decode(f, ahead=8192)
+        got = bytearray()
+        end = time.ticks_add(time.ticks_ms(), 400)
+        while time.ticks_diff(end, time.ticks_ms()) > 0:
+            if fault == "fed":
+                d.feed()
+            if d.stats()[5] >= 1024:
+                got += bytes(audiocore.get_buffer(d)[1])
+            else:
+                time.sleep_ms(1)
+        waiting = d.stats()
+        # Now feed it, and it must finish.
+        end = time.ticks_add(time.ticks_ms(), 3000)
+        while len(got) < size and time.ticks_diff(end, time.ticks_ms()) > 0:
+            d.feed()
+            if d.stats()[5] >= 1024:
+                got += bytes(audiocore.get_buffer(d)[1])
+            else:
+                time.sleep_ms(1)
+        d.deinit()
+    counted = waiting[2] >= 1 and waiting[4] == 1
+    ok = say("starved", counted,
+             "no input: %d packet(s) short, still decoding (state %d)" % (waiting[2], waiting[4]))
+    return say("starved", len(got) >= size,
+               "fed again: %d of %d bytes" % (len(got), size)) and ok
+
+
+def unload(fault):
+    import _pumpsink
+    starts0, releases0, _ = _pumpsink.worker()
+    files = [open(FILE, "rb") for _ in range(3)]
+    held = [audiopump.Decode(f, loop=bool(i & 1)) for i, f in enumerate(files)]
+    starts, _, running = _pumpsink.worker()
+    ok = say("unload", starts == starts0 + 1 and running,
+             "three streams, one worker started")
+    if fault != "noshutdown":
+        audiopump.shutdown()
+    _, releases, running = _pumpsink.worker()
+    ok = say("unload", releases == releases0 + 1 and not running,
+             "shutdown released the worker (releases %d, running %s)" % (releases, running)) and ok
+    for d in held:
+        d.deinit()
+    for f in files:
+        f.close()
+    if fault == "noshutdown":
+        audiopump.shutdown()
+
+    # Collected Decodes give their places back: eight fit, a ninth does not.
+    def make(n):
+        fs = [open(FILE, "rb") for _ in range(n)]
+        return fs, [audiopump.Decode(f) for f in fs]
+
+    fs, ds = make(8)
+    refused = False
+    try:
+        extra = open(FILE, "rb")
+        audiopump.Decode(extra)
+    except OSError:
+        refused = True
+    extra.close()
+    ok = say("unload", refused, "a ninth stream is refused") and ok
+    if fault != "held":
+        del ds
+        gc.collect()
+    for f in fs:
+        f.close()
+    try:
+        fs2, ds2 = make(8)
+        again = True
+    except OSError:
+        again = False
+        fs2, ds2 = [], []
+    ok = say("unload", again, "eight more after the collector took the first eight") and ok
+    for d in ds2:
+        d.deinit()
+    for f in fs2:
+        f.close()
+    audiopump.shutdown()
+    return ok
+
+
+def surface(fault):
+    ok = say("surface", hasattr(audiopump, "Decode"), "audiopump.Decode is there")
+    with open(FILE, "rb") as f:
+        try:
+            audiopump.Decode(f, codec="mp3" if fault != "badcodec" else "vorbis")
+            refused = False
+        except ValueError:
+            refused = True
+    ok = say("surface", refused, "a codec other than vorbis is refused") and ok
+    try:
+        audiopump.Decode(io.BytesIO(bytes(5000)))
+        refused = False
+    except ValueError:
+        refused = True
+    ok = say("surface", refused, "a file that is not Ogg is refused") and ok
+    with open(FILE, "rb") as f:
+        d = audiopump.Decode(f)
+        d.deinit()
+        d.deinit()
+        try:
+            d.stats()
+            raised = False
+        except ValueError:
+            raised = True
+    ok = say("surface", raised, "stats() after deinit raises; deinit twice is fine") and ok
+    audiopump.shutdown()
+    return ok
+
+
+CASES = (("surface", surface), ("identity", identity), ("loop", loop),
+         ("starved", starved), ("unload", unload))
+
+
+def main():
+    args = sys.argv[1:]
+    fault = None
+    if "--fault" in args:
+        at = args.index("--fault")
+        fault = args[at + 1]
+        del args[at:at + 2]
+    if not hasattr(audiopump, "Decode"):
+        print("audiopump.Decode is not in this build: nothing to test")
+        return 0
+    wanted = args or [name for name, _run in CASES]
+    print("audiopump.Decode's gates    fault: %s" % fault)
+    ok = True
+    for name, run in CASES:
+        if name in wanted:
+            print(" %s" % name)
+            ok = run(fault) and ok
+            audiopump.shutdown()
+    print("VERDICT:", "kept" if ok else "BROKEN")
+    return 0 if ok else 1
+
+
+sys.exit(main())

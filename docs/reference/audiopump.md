@@ -57,6 +57,42 @@ silence played because the Ring ran dry, after which it waits for `target`
 again. `reset()` starts over and forgets the rate. Why it is built this way,
 and what it measured: [the drift resampler](../how-it-works/drift-resampler.md).
 
+## `Decode`
+
+An Ogg Vorbis file decoded on a second thread, as an audio sample. Decoding is
+the slow part of playing a compressed file, and doing it where your program
+runs takes milliseconds from it at a time. `Decode` gives that work to a worker
+thread beside the pump. Your thread reads compressed bytes from the file into
+the worker's input with `feed()`, a few times a second, and the graph reads the
+PCM the worker leaves in a ring.
+
+```python
+import audiopump
+
+if hasattr(audiopump, "Decode"):
+    with open("music.ogg", "rb") as f:
+        music = audiopump.Decode(f, loop=True)
+        # put `music` in a graph, then keep it fed
+        while playing:
+            music.feed()
+            time.sleep_ms(50)
+        music.deinit()
+```
+
+It is there only on a build with `audiovorbis` whose driver fills in the
+worker hooks ([the pump-port guide](../how-it-works/pump-ports.md)), which a
+driver does where a second core is free. Elsewhere `hasattr(audiopump,
+"Decode")` is False and `VorbisDecoder` is the way to play a file.
+
+The ring holds about 370 ms of CD-quality stereo, so a looping `Decode` joins
+its end to its start with no gap as long as `feed()` runs more often than that.
+`stats()` says how it is going: `input_starved` counts the times the worker had
+fewer bytes than a packet and `pcm_full_waits` the times it had to wait for the
+graph, and `max_decode_us` is the slowest packet. The first packet is decoded in
+the constructor, on your thread, and a long file can ask the allocator for a
+small pool refill on the worker now and then, so a driver's memory hooks have
+to be callable from its worker.
+
 ## What feeds the pump
 
 Three kinds of source feed it and they are all the same kind of thing to it:

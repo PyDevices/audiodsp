@@ -22,8 +22,10 @@
 // a count of each, so the MP3 decoder's buffers come through here on this
 // binary and a probe can see them all come back (pump_probe.py, `hotmem`).
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "py/obj.h"
 #include "py/runtime.h"
@@ -90,6 +92,68 @@ static void pumpsink_mem_free_hot(void *ptr) {
     free(ptr);
 }
 
+// A worker thread, the way a second core would run one: the decode worker
+// (audiopump.Decode) starts its loop here, and a probe reads worker() to see
+// that it ran and that it was released. The clock and the sleep are what that
+// loop waits with.
+static pthread_t pumpsink_worker_thread;
+static bool pumpsink_worker_up;
+static uint32_t pumpsink_worker_starts;
+static uint32_t pumpsink_worker_releases;
+
+static uint64_t pumpsink_now_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+static void pumpsink_sleep_us(uint64_t us) {
+    struct timespec ts = { (time_t)(us / 1000000u), (long)(us % 1000000u) * 1000L };
+    nanosleep(&ts, NULL);
+}
+
+typedef struct {
+    void (*entry)(void *);
+    void *arg;
+} pumpsink_worker_boot_t;
+
+static pumpsink_worker_boot_t pumpsink_worker_boot;
+
+static void *pumpsink_worker_main(void *unused) {
+    (void)unused;
+    pumpsink_worker_boot.entry(pumpsink_worker_boot.arg);
+    return NULL;
+}
+
+static bool pumpsink_worker_start(void (*entry)(void *), void *arg,
+    const audiodsp_port_thread_cfg_t *cfg, int *where) {
+    (void)cfg;
+    if (pumpsink_worker_up) {
+        return false;
+    }
+    pumpsink_worker_boot.entry = entry;
+    pumpsink_worker_boot.arg = arg;
+    if (pthread_create(&pumpsink_worker_thread, NULL, pumpsink_worker_main, NULL) != 0) {
+        return false;
+    }
+    pumpsink_worker_up = true;
+    pumpsink_worker_starts++;
+    *where = -1;
+    return true;
+}
+
+static void pumpsink_worker_wake(void) {
+    // The worker's idle wait is a short sleep: nothing to cut short.
+}
+
+static void pumpsink_worker_release(void) {
+    if (pumpsink_worker_up) {
+        pthread_join(pumpsink_worker_thread, NULL);
+        pumpsink_worker_up = false;
+        pumpsink_worker_releases++;
+    }
+}
+
 static const audiodsp_port_ops_t pumpsink_ops = {
     .name = "sinkstub",
     .sink_open = pumpsink_sink_open,
@@ -101,6 +165,11 @@ static const audiodsp_port_ops_t pumpsink_ops = {
     // A graph's memory through the same counted pair: hot() counts both.
     .mem_alloc_graph = pumpsink_mem_alloc_hot,
     .mem_free_graph = pumpsink_mem_free_hot,
+    .now_us = pumpsink_now_us,
+    .sleep_us = pumpsink_sleep_us,
+    .worker_start = pumpsink_worker_start,
+    .worker_wake = pumpsink_worker_wake,
+    .worker_release = pumpsink_worker_release,
 };
 
 const audiodsp_port_ops_t *audiodsp_port_driver(void) {
@@ -221,11 +290,23 @@ static mp_obj_t pumpsink_c_sink(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_c_sink_obj, 2, 5, pumpsink_c_sink);
 
+// worker(): (times the worker was started, times it was released, running).
+static mp_obj_t pumpsink_worker(void) {
+    mp_obj_t t[3] = {
+        mp_obj_new_int_from_uint(pumpsink_worker_starts),
+        mp_obj_new_int_from_uint(pumpsink_worker_releases),
+        mp_obj_new_bool(pumpsink_worker_up),
+    };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_worker_obj, pumpsink_worker);
+
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
+    { MP_ROM_QSTR(MP_QSTR_worker), MP_ROM_PTR(&pumpsink_worker_obj) },
     { MP_ROM_QSTR(MP_QSTR_c_sink), MP_ROM_PTR(&pumpsink_c_sink_obj) },
     { MP_ROM_QSTR(MP_QSTR_space_cut), MP_ROM_PTR(&pumpsink_space_cut_obj) },
 };

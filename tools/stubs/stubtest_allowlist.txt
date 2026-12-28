@@ -49,6 +49,10 @@ audioutility\.I2SIn
 # USB device to read.
 audiopump\.Ring\.from_usb
 
+# Decode needs a worker thread and the C Vorbis decoder, which only a
+# MicroPython port carries.
+audiopump\.Decode(\..*)?
+
 # Splitter.tap() and SamplerVoice are how scripts get these on both
 # interpreters. CPython's classes take the internal arguments its own module
 # builds them with; MicroPython refuses to build them directly.
