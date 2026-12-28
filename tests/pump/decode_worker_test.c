@@ -10,8 +10,8 @@
 //
 // Cases: crc, chain, loop, race, restart, shutdown, starve, slots, stop, alloc. Faults: flip (crc,
 // chain), nofeed (starve), skip (slots), and the two the script plants in the
-// worker with -DAUDIOPUMP_DECODE_FAULT (deaf for stop, alloc for alloc, rewind-flush for race, and stale-ack for
-// restart).
+// worker with -DAUDIOPUMP_DECODE_FAULT (deaf for stop, alloc for alloc, rewind-flush for race, stale-ack for
+// restart, and two more for shutdown).
 
 #define _GNU_SOURCE
 #include <inttypes.h>
@@ -529,7 +529,6 @@ static void case_shutdown(void) {
     audiopump_decode_input_end(a);
     check(start(a, k, &ch, &rate) == 0, "the decoder opens");
     audiopump_decode_shutdown();
-    audiopump_decode_free(a);
     bool all = true;
     sink_t *ks[AUDIOPUMP_DECODE_MAX_STREAMS];
     for (int i = 0; i < AUDIOPUMP_DECODE_MAX_STREAMS; i++) {
@@ -539,6 +538,13 @@ static void case_shutdown(void) {
         all = start(n, ks[i], &ch, &rate) == 0 && all;
     }
     check(all, "after it, all eight slots are free for a new worker");
+    // The stream the shutdown could not stop is nobody's now: stopping it
+    // answers at once, rather than waiting on a worker that never knew it, and
+    // leaves the stream that took its slot alone.
+    const uint64_t t0 = t_now_us();
+    const bool stopped = audiopump_decode_stop(a);
+    const uint64_t took = t_now_us() - t0;
+    check(stopped && took < 100000, "and stopping the stranded stream answers at once");
 }
 
 static void case_slots(const char *fault) {

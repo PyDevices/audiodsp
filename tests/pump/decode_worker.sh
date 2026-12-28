@@ -47,6 +47,8 @@ if ! timeout 60 "$work/$out" shutdown "$fixture" >/dev/null; then
 fi
 out=stale; build -DAUDIOPUMP_DECODE_FAULT=5 || exit 1
 planted shutdown "$fixture"
+out=strand; build -DAUDIOPUMP_DECODE_FAULT=6 || exit 1
+planted shutdown "$fixture"
 out=race; build -DAUDIOPUMP_DECODE_FAULT=3 || exit 1
 planted race "$fixture"
 out=ack; build -DAUDIOPUMP_DECODE_FAULT=4 || exit 1
