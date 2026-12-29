@@ -13,8 +13,7 @@
 // - Tremor's warnings silenced here, for its code only, so a port that
 //   builds with -Werror keeps every warning on for ours.
 //
-// Tremor itself is changed only where third_party/tremor/ORIGIN.txt says:
-// two portability fixes, and codebook scratch moved off the stack.
+// See third_party/tremor/ORIGIN.txt for the changes to Tremor.
 
 #include <errno.h>
 #include <limits.h>
@@ -324,6 +323,8 @@ static long vorbis_cb_tell(void *ds) {
 
 static int vorbis_error(int ov) {
     switch (ov) {
+        case OV_ENOMEM:
+            return AUDIODSP_VORBIS_ENOMEM;
         case OV_EREAD:
             return AUDIODSP_VORBIS_EREAD;
         case OV_ENOTVORBIS:

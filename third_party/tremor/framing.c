@@ -24,6 +24,14 @@
 #include "ogg.h"
 #include "misc.h"
 
+#ifdef AUDIODSP_VORBIS_FRAMING_TEST
+#include <stdbool.h>
+extern bool audiodsp_test_framing_fail(int site);
+#define OGG_FRAMING_FAIL(site) audiodsp_test_framing_fail(site)
+#else
+#define OGG_FRAMING_FAIL(site) 0
+#endif
+
 
 /* A complete description of Ogg framing exists in docs/framing.html */
 
@@ -78,27 +86,37 @@ static void ogg_buffer_destroy(ogg_buffer_state *bs){
   _ogg_buffer_destroy(bs);
 }
 
+static int _grow_buffer(ogg_buffer *ob,long bytes){
+  if(ob->size<bytes){
+    unsigned char *data=OGG_FRAMING_FAIL(3)?NULL:_ogg_realloc(ob->data,bytes);
+    if(!data)return OGG_ENOMEM;
+    ob->data=data;
+    ob->size=bytes;
+  }
+  return OGG_SUCCESS;
+}
+
 static ogg_buffer *_fetch_buffer(ogg_buffer_state *bs,long bytes){
   ogg_buffer    *ob;
-  bs->outstanding++;
 
   /* do we have an unused buffer sitting in the pool? */
   if(bs->unused_buffers){
     ob=bs->unused_buffers;
+    if(_grow_buffer(ob,bytes))return NULL;
     bs->unused_buffers=ob->ptr.next;
-
-    /* if the unused buffer is too small, grow it */
-    if(ob->size<bytes){
-      ob->data=_ogg_realloc(ob->data,bytes);
-      ob->size=bytes;
-    }
   }else{
     /* allocate a new buffer */
-    ob=_ogg_malloc(sizeof(*ob));
-    ob->data=_ogg_malloc(bytes<16?16:bytes);
+    ob=OGG_FRAMING_FAIL(1)?NULL:_ogg_malloc(sizeof(*ob));
+    if(!ob)return NULL;
+    ob->data=OGG_FRAMING_FAIL(2)?NULL:_ogg_malloc(bytes<16?16:bytes);
+    if(!ob->data){
+      _ogg_free(ob);
+      return NULL;
+    }
     ob->size=bytes;
   }
 
+  bs->outstanding++;
   ob->refcount=1;
   ob->ptr.owner=bs;
   return ob;
@@ -106,7 +124,6 @@ static ogg_buffer *_fetch_buffer(ogg_buffer_state *bs,long bytes){
 
 static ogg_reference *_fetch_ref(ogg_buffer_state *bs){
   ogg_reference *or;
-  bs->outstanding++;
 
   /* do we have an unused reference sitting in the pool? */
   if(bs->unused_references){
@@ -114,9 +131,11 @@ static ogg_reference *_fetch_ref(ogg_buffer_state *bs){
     bs->unused_references=or->next;
   }else{
     /* allocate a new reference */
-    or=_ogg_malloc(sizeof(*or));
+    or=OGG_FRAMING_FAIL(4)?NULL:_ogg_malloc(sizeof(*or));
+    if(!or)return NULL;
   }
 
+  bs->outstanding++;
   or->begin=0;
   or->length=0;
   or->next=0;
@@ -127,49 +146,45 @@ static ogg_reference *_fetch_ref(ogg_buffer_state *bs){
    of at least [bytes] length */
 static ogg_reference *ogg_buffer_alloc(ogg_buffer_state *bs,long bytes){
   ogg_buffer    *ob=_fetch_buffer(bs,bytes);
-  ogg_reference *or=_fetch_ref(bs);
+  ogg_reference *or;
+  if(!ob)return NULL;
+  or=_fetch_ref(bs);
+  if(!or){
+    bs->outstanding--;
+    ob->refcount=0;
+    ob->ptr.next=bs->unused_buffers;
+    bs->unused_buffers=ob;
+    return NULL;
+  }
   or->buffer=ob;
   return or;
-}
-
-/* enlarge the data buffer in the current link */
-static void ogg_buffer_realloc(ogg_reference *or,long bytes){
-  ogg_buffer    *ob=or->buffer;
-  
-  /* if the unused buffer is too small, grow it */
-  if(ob->size<bytes){
-    ob->data=_ogg_realloc(ob->data,bytes);
-    ob->size=bytes;
-  }
 }
 
 static void _ogg_buffer_mark_one(ogg_reference *or){
   or->buffer->refcount++;
 }
 
-/* increase the refcount of the buffers to which the reference points */
-static void ogg_buffer_mark(ogg_reference *or){
-  while(or){
-    _ogg_buffer_mark_one(or);
-    or=or->next;
-  }
-}
+static void ogg_buffer_release(ogg_reference *or);
 
 /* duplicate a reference (pointing to the same actual buffer memory)
-   and increment buffer refcount.  If the desired segment is zero
-   length, a zero length ref is returned. */
+   and increment buffer refcount. An empty segment has no reference. */
 static ogg_reference *ogg_buffer_sub(ogg_reference *or,long length){
   ogg_reference *ret=0,*head=0;
   
   /* duplicate the reference chain; increment refcounts */
   while(or && length){
     ogg_reference *temp=_fetch_ref(or->buffer->ptr.owner);
+    if(!temp){
+      ogg_buffer_release(ret);
+      return NULL;
+    }
     if(head)
       head->next=temp;
     else
       ret=temp;
     head=temp;
     head->buffer=or->buffer;    
+    _ogg_buffer_mark_one(head);
     head->begin=or->begin;
     head->length=length;
     if(head->length>or->length)
@@ -179,7 +194,6 @@ static ogg_reference *ogg_buffer_sub(ogg_reference *or,long length){
     or=or->next;
   }
 
-  ogg_buffer_mark(ret);
   return ret;
 }
 
@@ -188,34 +202,37 @@ ogg_reference *ogg_buffer_dup(ogg_reference *or){
   /* duplicate the reference chain; increment refcounts */
   while(or){
     ogg_reference *temp=_fetch_ref(or->buffer->ptr.owner);
+    if(!temp){
+      ogg_buffer_release(ret);
+      return NULL;
+    }
     if(head)
       head->next=temp;
     else
       ret=temp;
     head=temp;
     head->buffer=or->buffer;    
+    _ogg_buffer_mark_one(head);
     head->begin=or->begin;
     head->length=or->length;
     or=or->next;
   }
 
-  ogg_buffer_mark(ret);
   return ret;
 }
 
-/* split a reference into two references; 'return' is a reference to
-   the buffer preceeding pos and 'head'/'tail' are the buffer past the
-   split.  If pos is at or past the end of the passed in segment,
-   'head/tail' are NULL */
-static ogg_reference *ogg_buffer_split(ogg_reference **tail,
-                                ogg_reference **head,long pos){
+/* Put the leading segment in 'prefix' and leave the remainder in the
+   chain bounded by 'tail' and 'head'. On failure the chain is unchanged. */
+static int ogg_buffer_split(ogg_reference **tail,ogg_reference **head,
+                            long pos,ogg_reference **prefix){
 
   /* walk past any preceeding fragments to one of:
      a) the exact boundary that seps two fragments
      b) the fragment that needs split somewhere in the middle */
-  ogg_reference *ret=*tail;
-  ogg_reference *or=*tail;
+  ogg_reference *first=*tail;
+  ogg_reference *or=first;
 
+  *prefix=NULL;
   while(or && pos>or->length){
     pos-=or->length;
     or=or->next;
@@ -223,7 +240,7 @@ static ogg_reference *ogg_buffer_split(ogg_reference **tail,
 
   if(!or || pos==0){
 
-    return 0;
+    return OGG_SUCCESS;
     
   }else{
     
@@ -249,14 +266,16 @@ static ogg_reference *ogg_buffer_split(ogg_reference **tail,
       long lengthB=or->length-pos;
       
       /* make a new reference to tail the second piece */
-      *tail=_fetch_ref(or->buffer->ptr.owner);
-      
-      (*tail)->buffer=or->buffer;
-      (*tail)->begin=beginB;
-      (*tail)->length=lengthB;
-      (*tail)->next=or->next;
-      _ogg_buffer_mark_one(*tail);
-      if(head && or==*head)*head=*tail;    
+      ogg_reference *rest=_fetch_ref(or->buffer->ptr.owner);
+      if(!rest)return OGG_ENOMEM;
+
+      rest->buffer=or->buffer;
+      rest->begin=beginB;
+      rest->length=lengthB;
+      rest->next=or->next;
+      _ogg_buffer_mark_one(rest);
+      if(or==*head)*head=rest;
+      *tail=rest;
       
       /* update the first piece */
       or->next=0;
@@ -264,7 +283,8 @@ static ogg_reference *ogg_buffer_split(ogg_reference **tail,
       
     }
   }
-  return ret;
+  *prefix=first;
+  return OGG_SUCCESS;
 }
 
 static void ogg_buffer_release_one(ogg_reference *or){
@@ -559,8 +579,12 @@ static const ogg_uint32_t crc_lookup[256]={
 
 ogg_sync_state *ogg_sync_create(void){
   ogg_sync_state *oy=_ogg_calloc(1,sizeof(*oy));
-  memset(oy,0,sizeof(*oy));
+  if(!oy)return NULL;
   oy->bufferpool=ogg_buffer_create();
+  if(!oy->bufferpool){
+    _ogg_free(oy);
+    return NULL;
+  }
   return oy;
 }
 
@@ -593,6 +617,7 @@ unsigned char *ogg_sync_bufferin(ogg_sync_state *oy, long bytes){
   /* base case; fifo uninitialized */
   if(!oy->fifo_head){
     oy->fifo_head=oy->fifo_tail=ogg_buffer_alloc(oy->bufferpool,bytes);
+    if(!oy->fifo_head)return NULL;
     return oy->fifo_head->buffer->data;
   }
   
@@ -605,13 +630,14 @@ unsigned char *ogg_sync_bufferin(ogg_sync_state *oy, long bytes){
 
   /* current fragment is unused, but too small */
   if(!oy->fifo_head->length){
-    ogg_buffer_realloc(oy->fifo_head,bytes);
+    if(_grow_buffer(oy->fifo_head->buffer,bytes))return NULL;
     return oy->fifo_head->buffer->data+oy->fifo_head->begin;
   }
   
   /* current fragment used/full; get new fragment */
   {
     ogg_reference *new=ogg_buffer_alloc(oy->bufferpool,bytes);
+    if(!new)return NULL;
     oy->fifo_head->next=new;
     oy->fifo_head=new;
   }
@@ -651,6 +677,7 @@ static ogg_uint32_t _checksum(ogg_reference *or, int bytes){
   -n) skipped n bytes
    0) page not ready; more data (no bytes skipped)
    n) page synced at current location; page length n bytes
+   OGG_SYNC_ENOMEM) failed to allocate a reference
    
 */
 
@@ -707,9 +734,18 @@ long ogg_sync_pageseek(ogg_sync_state *oy,ogg_page *og){
   /* We have a page.  Set up page return. */
   if(og){
     /* set up page output */
-    og->header=ogg_buffer_split(&oy->fifo_tail,&oy->fifo_head,oy->headerbytes);
+    ogg_reference *header;
+    if(ogg_buffer_split(&oy->fifo_tail,&oy->fifo_head,oy->headerbytes,&header))
+      return OGG_SYNC_ENOMEM;
+    if(ogg_buffer_split(&oy->fifo_tail,&oy->fifo_head,oy->bodybytes,&og->body)){
+      /* Restore the input chain. The header split may have left it in
+         more fragments, but the buffered bytes have not changed. */
+      ogg_buffer_cat(header,oy->fifo_tail);
+      oy->fifo_tail=header;
+      return OGG_SYNC_ENOMEM;
+    }
+    og->header=header;
     og->header_len=oy->headerbytes;
-    og->body=ogg_buffer_split(&oy->fifo_tail,&oy->fifo_head,oy->bodybytes);
     og->body_len=oy->bodybytes;
   }else{
     /* simply advance */
@@ -763,6 +799,7 @@ long ogg_sync_pageseek(ogg_sync_state *oy,ogg_page *og){
    Supress 'sync errors' after reporting the first.
 
    return values:
+   OGG_ENOMEM) failed to allocate a reference
    OGG_HOLE) recapture (hole in data)
           0) need more data
           1) page returned
@@ -778,6 +815,7 @@ int ogg_sync_pageout(ogg_sync_state *oy, ogg_page *og){
 
   while(1){
     long ret=ogg_sync_pageseek(oy,og);
+    if(ret==OGG_SYNC_ENOMEM)return OGG_ENOMEM;
     if(ret>0){
       /* have a page */
       return 1;
@@ -814,6 +852,7 @@ int ogg_sync_reset(ogg_sync_state *oy){
 
 ogg_stream_state *ogg_stream_create(int serialno){
   ogg_stream_state *os=_ogg_calloc(1,sizeof(*os));
+  if(!os)return NULL;
   os->serialno=serialno;
   os->pageno=-1;
   return os;
@@ -1056,8 +1095,11 @@ static int _packetout(ogg_stream_state *os,ogg_packet *op,int adv){
 
     /* split the body contents off */
     if(op){
-      op->packet=ogg_buffer_split(&os->body_tail,&os->body_head,
-				  os->body_fill&FINMASK);
+      if(ogg_buffer_split(&os->body_tail,&os->body_head,
+                          os->body_fill&FINMASK,&op->packet)){
+        ogg_packet_release(op);
+        return OGG_ENOMEM;
+      }
       op->bytes=os->body_fill&FINMASK;
     }else{
       os->body_tail=ogg_buffer_pretruncate(os->body_tail,
@@ -1071,6 +1113,10 @@ static int _packetout(ogg_stream_state *os,ogg_packet *op,int adv){
   }else{
     if(op){
       op->packet=ogg_buffer_sub(os->body_tail,os->body_fill&FINMASK);
+      if(!op->packet && (os->body_fill&FINMASK)){
+        ogg_packet_release(op);
+        return OGG_ENOMEM;
+      }
       op->bytes=os->body_fill&FINMASK;
     }
   }
@@ -1108,10 +1154,19 @@ int ogg_page_release(ogg_page *og) {
   return OGG_SUCCESS;
 }
 
-void ogg_page_dup(ogg_page *dup,ogg_page *orig){
+int ogg_page_dup(ogg_page *dup,ogg_page *orig){
+  memset(dup,0,sizeof(*dup));
+  dup->header=ogg_buffer_dup(orig->header);
+  if(orig->header && !dup->header)return OGG_ENOMEM;
+  dup->body=ogg_buffer_dup(orig->body);
+  if(orig->body && !dup->body){
+    ogg_page_release(dup);
+    return OGG_ENOMEM;
+  }
   dup->header_len=orig->header_len;
   dup->body_len=orig->body_len;
-  dup->header=ogg_buffer_dup(orig->header);
-  dup->body=ogg_buffer_dup(orig->body);
+  return OGG_SUCCESS;
 }
+
+#undef OGG_FRAMING_FAIL
 

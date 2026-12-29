@@ -201,6 +201,7 @@ void common_hal_audiovorbis_vorbisdecoder_set_file(audiovorbis_vorbisdecoder_obj
     self->buffer_index = 0;
     self->eof = false;
     self->started = false;
+    self->out_of_memory = false;
     self->other_channel = -1;
     self->samples_decoded = 0;
 
@@ -227,21 +228,27 @@ void audiovorbis_vorbisdecoder_reset_buffer(audiovorbis_vorbisdecoder_obj_t *sel
     if (single_channel_output && channel == 1) {
         return;
     }
-    if (self->decoder == NULL || !self->started || !vorbis_stack_ok()) {
+    if (self->decoder == NULL || (!self->started && !self->out_of_memory)
+        || !vorbis_stack_ok()) {
         return;
     }
-    if (audiodsp_vorbis_seek(self->decoder, 0) == 0) {
+    int result = audiodsp_vorbis_seek(self->decoder, 0);
+    if (result == 0) {
         self->eof = false;
         self->started = false;
+        self->out_of_memory = false;
         self->samples_decoded = 0;
         self->other_channel = -1;
+    } else if (result == AUDIODSP_VORBIS_ENOMEM) {
+        // The reset callback cannot report a failure. The next pull can.
+        self->out_of_memory = true;
     }
 }
 
 audioio_get_buffer_result_t audiovorbis_vorbisdecoder_get_buffer(audiovorbis_vorbisdecoder_obj_t *self,
     bool single_channel_output, uint8_t channel,
     uint8_t **bufptr, uint32_t *buffer_length) {
-    if (self->decoder == NULL || !vorbis_stack_ok()) {
+    if (self->decoder == NULL || self->out_of_memory || !vorbis_stack_ok()) {
         *bufptr = NULL;
         *buffer_length = 0;
         return GET_BUFFER_ERROR;
@@ -274,6 +281,13 @@ audioio_get_buffer_result_t audiovorbis_vorbisdecoder_get_buffer(audiovorbis_vor
         if (got > 0) {
             frames += (uint32_t)got;
             self->started = true;
+        } else if (got == AUDIODSP_VORBIS_ENOMEM) {
+            self->out_of_memory = true;
+            self->other_channel = -1;
+            self->buffer_bytes[self->buffer_index] = 0;
+            *bufptr = NULL;
+            *buffer_length = 0;
+            return GET_BUFFER_ERROR;
         } else {
             // 0 is the end; an error ends the playback too, with what was
             // decoded before it.

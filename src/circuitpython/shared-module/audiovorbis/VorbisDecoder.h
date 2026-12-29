@@ -33,6 +33,7 @@ typedef struct {
     uint8_t buffer_index;
     bool eof;
     bool started;
+    bool out_of_memory;           // reported by get_buffer until reset
 
     int8_t other_channel;
     int8_t other_buffer_index;

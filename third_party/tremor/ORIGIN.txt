@@ -22,7 +22,10 @@ The files here are that commit's, with these changes:
 - bitwise.c (mask), floor0.c (ADJUST_SQRT2), floor1.c (quant_look),
   framing.c (crc_lookup) and mdct.c (bitrev): marked const, so every lookup
   table lives in .rodata even when natmod/build.py compiles the decoder as a
-  native .mpy module.
+  native .mpy module;
+- framing.c and vorbisfile.c: check Ogg pool allocations, preserve buffers
+  when growth fails, and release partial references. Vorbisfile reports
+  framing allocation failures as OV_ENOMEM during open, read and seek.
 
 The example program and the autotools build are left out. Nothing in this directory is compiled on its
 own: src/shared/audiodsp_vorbis.c includes the .c files into one translation

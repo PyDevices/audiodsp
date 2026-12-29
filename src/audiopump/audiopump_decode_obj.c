@@ -215,7 +215,12 @@ static mp_obj_t decode_feed_body(audiopump_decode_obj_t *self) {
         }
         uint32_t rate;
         uint32_t channels;
-        if (audiopump_decode_open(self->stream, &rate, &channels) != 0) {
+        int err = audiopump_decode_open(self->stream, &rate, &channels);
+        if (err == AUDIOPUMP_DECODE_ENOMEM) {
+            mp_raise_msg(&mp_type_MemoryError,
+                MP_ERROR_TEXT("Decode could not allocate decoder memory"));
+        }
+        if (err != 0) {
             mp_raise_msg(&mp_type_OSError,
                 MP_ERROR_TEXT("Decode could not reopen the file"));
         }
@@ -372,6 +377,10 @@ static void decode_build(audiopump_decode_obj_t *self, uint32_t ahead) {
     uint32_t rate = 0;
     uint32_t channels = 0;
     err = audiopump_decode_open(self->stream, &rate, &channels);
+    if (err == AUDIOPUMP_DECODE_ENOMEM) {
+        mp_raise_msg(&mp_type_MemoryError,
+            MP_ERROR_TEXT("Decode could not allocate decoder memory"));
+    }
     if (err != 0) {
         mp_raise_msg(&mp_type_ValueError,
             err == AUDIOPUMP_DECODE_ECHANNELS

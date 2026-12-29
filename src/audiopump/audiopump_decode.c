@@ -258,6 +258,10 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
     int err = 0;
     s->dec = audiodsp_vorbis_open(&decode_io, s, &err);
     if (s->dec == NULL) {
+        if (err == AUDIODSP_VORBIS_ENOMEM) {
+            STORE_RLX(&s->error, AUDIODSP_VORBIS_ENOMEM);
+            return AUDIOPUMP_DECODE_ENOMEM;
+        }
         return AUDIOPUMP_DECODE_EOPEN;
     }
     if (audiodsp_vorbis_channels(s->dec) > 2) {
@@ -266,8 +270,6 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
         return AUDIOPUMP_DECODE_ECHANNELS;
     }
     s->frame = (uint32_t)audiodsp_vorbis_channels(s->dec) * 2;
-    *channels = (uint32_t)audiodsp_vorbis_channels(s->dec);
-    *rate = (uint32_t)audiodsp_vorbis_sample_rate(s->dec);
     // Decode the first packet here. Tremor builds its synthesis state, and
     // the pool its framing draws from, on the first read; they should be
     // allocated on this thread, so the worker starts with them in place. What
@@ -276,6 +278,12 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
     s->primed = 0;
     if (audiopump_decode_input_level(s) >= s->in_min || LOAD_ACQ(&s->in_end)) {
         const long got = audiodsp_vorbis_read(s->dec, s->pcm, PCM_FRAMES);
+        if (got == AUDIODSP_VORBIS_ENOMEM) {
+            audiodsp_vorbis_close(s->dec);
+            s->dec = NULL;
+            STORE_RLX(&s->error, AUDIODSP_VORBIS_ENOMEM);
+            return AUDIOPUMP_DECODE_ENOMEM;
+        }
         if (got > 0) {
             s->pend = s->primed = (uint32_t)got * s->frame;
             s->pend_at = 0;
@@ -285,6 +293,11 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
                 s->tail = (s->tail + s->primed) % s->sink.block;
             }
         }
+    }
+    *channels = (uint32_t)audiodsp_vorbis_channels(s->dec);
+    *rate = (uint32_t)audiodsp_vorbis_sample_rate(s->dec);
+    if (LOAD_RLX(&s->error) == AUDIODSP_VORBIS_ENOMEM) {
+        STORE_RLX(&s->error, 0);
     }
     #if AUDIOPUMP_DECODE_FAULT == 3
     audiodsp_port()->sleep_us(30000);

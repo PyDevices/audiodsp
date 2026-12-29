@@ -17,6 +17,8 @@
 #ifndef _OGG_H
 #define _OGG_H
 
+#include <limits.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -185,7 +187,7 @@ extern int      ogg_page_getbuffer(ogg_page *og, unsigned char **buffer);
 extern int      ogg_packet_release(ogg_packet *op);
 extern int      ogg_page_release(ogg_page *og);
 
-extern void     ogg_page_dup(ogg_page *d, ogg_page *s);
+extern int      ogg_page_dup(ogg_page *d, ogg_page *s);
 
 /* Ogg BITSTREAM PRIMITIVES: return codes ***************************/
 
@@ -197,7 +199,10 @@ extern void     ogg_page_dup(ogg_page *d, ogg_page *s);
 #define  OGG_ESERIAL  -13
 #define  OGG_EINVAL   -14
 #define  OGG_EEOS     -15
+#define  OGG_ENOMEM   -16
 
+/* All other negative results from ogg_sync_pageseek count skipped bytes. */
+#define  OGG_SYNC_ENOMEM LONG_MIN
 
 #ifdef __cplusplus
 }
