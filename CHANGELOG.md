@@ -1,3 +1,7 @@
+## v0.7.1.dev2 (2026-12-29)
+
+- Release cached PCM when a mixer voice stops (#570)
+
 ## v0.7.1.dev1 (2026-12-28)
 
 - audiopump.Decode: Ogg Vorbis decoded on the driver's worker (#567)
