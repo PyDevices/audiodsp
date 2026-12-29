@@ -43,6 +43,8 @@ there is nothing to test and the probe says so.
     place; a ninth is refused.
 ``shutdown``  Shutdown ends playback and makes feed() and stats() raise.
     Shutdown from the constructor's first read also raises and starts no worker.
+``framing_oom`` Allocation failures reach both decoders and release their
+    memory. Run this case explicitly with a ``SINKSTUB_FRAMING_TEST=1`` build.
 ``reference`` The reference example writes PCM to a pre-opened test sink.
 ``surface``   ``Decode`` is there, raises ``OSError`` when the driver's worker
     hooks are empty after all, takes ``codec="vorbis"`` only, refuses a file
@@ -643,6 +645,79 @@ def chunked(fault):
     return ok
 
 
+def framing_oom(_fault):
+    import _pumpsink
+
+    ok = True
+    baseline = _pumpsink.framing_stats()[1]
+    for site, name in ((1, "buffer record"), (2, "buffer data"), (4, "reference")):
+        for decoder in (audiovorbis.VorbisDecoder, audiopump.Decode):
+            with open(FILE, "rb") as f:
+                _pumpsink.framing_fail(site, 0, False)
+                try:
+                    d = decoder(f)
+                except MemoryError:
+                    refused = True
+                else:
+                    d.deinit()
+                    refused = False
+            hits, live = _pumpsink.framing_stats()
+            ok = say("framing_oom", refused and hits == 1 and live == baseline,
+                     "%s %s: MemoryError=%s, faults=%d, live blocks=%d (was %d)"
+                     % (decoder.__name__, name, refused, hits, live, baseline)) and ok
+
+    for recycle in (False, True):
+        _pumpsink.framing_fail(3, 0, False)
+        recovered = _pumpsink.framing_growth(recycle)
+        hits, live = _pumpsink.framing_stats()
+        ok = say("framing_oom", recovered and hits == 1 and live == baseline,
+                 "%s growth retains its data and can retry: %s, faults=%d, live blocks=%d (was %d)"
+                 % ("pooled" if recycle else "current", recovered, hits, live, baseline)) and ok
+
+    # One link fits in the pool made at open. Later links can grow it
+    # on the read path, including on Decode's worker after it starts.
+    with open(FILE, "rb") as f:
+        chain = f.read() * 3
+    d = audiovorbis.VorbisDecoder(io.BytesIO(chain))
+    try:
+        _pumpsink.framing_fail(4, 0, False)
+        status = 1
+        while status == 1:
+            status, _ = audiocore.get_buffer(d)
+        audiocore.reset_buffer(d)
+        retry, buf = audiocore.get_buffer(d)
+        resumed = retry == 1 and len(buf) > 0
+    finally:
+        d.deinit()
+    hits, live = _pumpsink.framing_stats()
+    ok = say("framing_oom", status == 2 and resumed and hits == 1 and live == baseline,
+             "VorbisDecoder read: status=%d, resumed=%s, faults=%d, live blocks=%d (was %d)"
+             % (status, resumed, hits, live, baseline)) and ok
+
+    _pumpsink.framing_fail(4, 0, True)
+    d = audiopump.Decode(io.BytesIO(chain), ahead=8192)
+    try:
+        deadline = time.ticks_add(time.ticks_ms(), 3000)
+        stats = d.stats()
+        while stats[4] != 3 and time.ticks_diff(deadline, time.ticks_ms()) > 0:
+            d.feed()
+            stats = d.stats()
+            if stats[5] >= 1024:
+                audiocore.get_buffer(d)
+            else:
+                time.sleep_ms(1)
+        state, error = stats[4], stats[7]
+    finally:
+        d.deinit()
+    audiopump.shutdown()
+    hits, live = _pumpsink.framing_stats()
+    ok = say("framing_oom", state == 3 and error == -5 and hits == 1 and live == baseline,
+             "Decode worker: state=%d, error=%d, faults=%d, live blocks=%d (was %d)"
+             % (state, error, hits, live, baseline)) and ok
+    _pumpsink.framing_fail(0, 0, False)
+    return identity(None) and ok
+
+
 def surface(fault):
     ok = say("surface", hasattr(audiopump, "Decode"), "audiopump.Decode is there")
     import _pumpsink
@@ -717,7 +792,7 @@ def main():
     wanted = args or [name for name, _run in CASES]
     print("audiopump.Decode's gates    fault: %s" % fault)
     ok = True
-    for name, run in CASES:
+    for name, run in CASES + (("framing_oom", framing_oom),):
         if name in wanted:
             print(" %s" % name)
             ok = run(fault) and ok

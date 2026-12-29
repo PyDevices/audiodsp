@@ -139,9 +139,11 @@ Flash: the decoder is about 90 KB of code and tables on an ESP32-P4
 (`riscv32-esp-elf-size` on `audiodsp_vorbis.c`'s object), most of it the
 MDCT and window lookup tables.
 
-Tremor doesn't check for a failed allocation. A board that runs out of
-memory while opening or decoding a file fails the way it would in any other
-C library that doesn't, so leave it the room above.
+Ogg framing checks its pool allocations: a failed buffer, growth or reference
+allocation releases partial work and returns `AUDIODSP_VORBIS_ENOMEM`
+(`MemoryError` when opening, `GET_BUFFER_ERROR` from `VorbisDecoder`, and a
+stopped stream with error `-5` in `audiopump.Decode`). Other allocations inside
+Tremor are still unchecked, so leave the decoder the room above.
 
 ## Tests
 

@@ -33,6 +33,94 @@
 #include "shared/audiodsp_port.h"
 #include "audiopump/pcm_c_sink.h"
 
+#ifdef AUDIODSP_VORBIS_FRAMING_TEST
+#include "shared/audiodsp_tremor_names.h"
+#include "../../../third_party/tremor/ogg.h"
+
+static _Thread_local bool on_worker;
+static int fail_site;
+static unsigned fail_skip;
+static bool fail_worker;
+static unsigned fail_hits;
+static unsigned live_blocks;
+
+bool audiodsp_test_framing_fail(int site);
+bool audiodsp_test_framing_fail(int site) {
+    if (__atomic_load_n(&fail_site, __ATOMIC_ACQUIRE) != site || fail_worker != on_worker) {
+        return false;
+    }
+    if (fail_skip != 0) {
+        fail_skip--;
+        return false;
+    }
+    __atomic_add_fetch(&fail_hits, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&fail_site, 0, __ATOMIC_RELEASE);
+    return true;
+}
+
+static void *pumpsink_mem_alloc(size_t size) {
+    void *ptr = malloc(size);
+    if (ptr != NULL) {
+        __atomic_add_fetch(&live_blocks, 1, __ATOMIC_RELAXED);
+    }
+    return ptr;
+}
+
+static void *pumpsink_mem_realloc(void *ptr, size_t size) {
+    return ptr != NULL ? realloc(ptr, size) : pumpsink_mem_alloc(size);
+}
+
+static void pumpsink_mem_free(void *ptr) {
+    if (ptr != NULL) {
+        __atomic_sub_fetch(&live_blocks, 1, __ATOMIC_RELAXED);
+    }
+    free(ptr);
+}
+
+// Arm before opening or reading a decoder, then fail one call at the site.
+static mp_obj_t pumpsink_framing_fail(mp_obj_t site, mp_obj_t skip, mp_obj_t worker) {
+    fail_worker = mp_obj_is_true(worker);
+    fail_skip = (unsigned)mp_obj_get_int(skip);
+    __atomic_store_n(&fail_hits, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&fail_site, mp_obj_get_int(site), __ATOMIC_RELEASE);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(pumpsink_framing_fail_obj, pumpsink_framing_fail);
+
+static mp_obj_t pumpsink_framing_stats(void) {
+    mp_obj_t items[2] = {
+        mp_obj_new_int_from_uint(__atomic_load_n(&fail_hits, __ATOMIC_RELAXED)),
+        mp_obj_new_int_from_uint(__atomic_load_n(&live_blocks, __ATOMIC_RELAXED)),
+    };
+    return mp_obj_new_tuple(2, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_framing_stats_obj, pumpsink_framing_stats);
+
+// Vorbisfile always requests the same chunk size. Request two sizes here
+// to exercise both growing a current buffer and growing a recycled one.
+static mp_obj_t pumpsink_framing_growth(mp_obj_t recycle) {
+    ogg_sync_state *sync = ogg_sync_create();
+    if (sync == NULL) {
+        return mp_const_false;
+    }
+    bool ok = false;
+    unsigned char *small = ogg_sync_bufferin(sync, 16);
+    if (small != NULL) {
+        small[0] = 0x5a;
+        if (mp_obj_is_true(recycle)) {
+            ogg_sync_reset(sync);
+        }
+        const bool refused = ogg_sync_bufferin(sync, 32) == NULL;
+        unsigned char *retained = ogg_sync_bufferin(sync, 16);
+        ok = refused && retained != NULL && retained[0] == 0x5a &&
+            ogg_sync_bufferin(sync, 32) != NULL;
+    }
+    ogg_sync_destroy(sync);
+    return mp_obj_new_bool(ok);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_framing_growth_obj, pumpsink_framing_growth);
+#endif
+
 MP_REGISTER_ROOT_POINTER(mp_obj_t pumpsink_buffer);
 
 static uint8_t *pumpsink_buf;
@@ -121,6 +209,9 @@ static pumpsink_worker_boot_t pumpsink_worker_boot;
 
 static void *pumpsink_worker_main(void *unused) {
     (void)unused;
+    #ifdef AUDIODSP_VORBIS_FRAMING_TEST
+    on_worker = true;
+    #endif
     pumpsink_worker_boot.entry(pumpsink_worker_boot.arg);
     return NULL;
 }
@@ -160,6 +251,11 @@ static audiodsp_port_ops_t pumpsink_ops = {
     .sink_close = pumpsink_sink_close,
     .sink_ready = pumpsink_sink_ready,
     .sink_write = pumpsink_sink_write,
+    #ifdef AUDIODSP_VORBIS_FRAMING_TEST
+    .mem_alloc = pumpsink_mem_alloc,
+    .mem_realloc = pumpsink_mem_realloc,
+    .mem_free = pumpsink_mem_free,
+    #endif
     .mem_alloc_hot = pumpsink_mem_alloc_hot,
     .mem_free_hot = pumpsink_mem_free_hot,
     // A graph's memory through the same counted pair: hot() counts both.
@@ -321,6 +417,11 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
+    #ifdef AUDIODSP_VORBIS_FRAMING_TEST
+    { MP_ROM_QSTR(MP_QSTR_framing_fail), MP_ROM_PTR(&pumpsink_framing_fail_obj) },
+    { MP_ROM_QSTR(MP_QSTR_framing_stats), MP_ROM_PTR(&pumpsink_framing_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_framing_growth), MP_ROM_PTR(&pumpsink_framing_growth_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_worker), MP_ROM_PTR(&pumpsink_worker_obj) },
     { MP_ROM_QSTR(MP_QSTR_hooks), MP_ROM_PTR(&pumpsink_hooks_obj) },
     { MP_ROM_QSTR(MP_QSTR_c_sink), MP_ROM_PTR(&pumpsink_c_sink_obj) },

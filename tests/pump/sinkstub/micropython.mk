@@ -18,3 +18,8 @@ SINKSTUB_WORKER ?= 1
 ifeq ($(SINKSTUB_WORKER),1)
 CFLAGS_USERMOD += -DAUDIOPUMP_DECODE_WORKER=1
 endif
+
+# Build the allocator probe only for a binary that includes Vorbis.
+ifeq ($(SINKSTUB_FRAMING_TEST),1)
+CFLAGS_USERMOD += -DAUDIODSP_VORBIS_FRAMING_TEST
+endif

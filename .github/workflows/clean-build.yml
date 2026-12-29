@@ -155,7 +155,7 @@ jobs:
         run: |
           make -C micropython/mpy-cross -j2
           make -C micropython/ports/unix submodules
-          USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j2 \
+          SINKSTUB_FRAMING_TEST=1 USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j2 \
             FROZEN_MANIFEST=$GITHUB_WORKSPACE/audiodsp/manifest.py \
             CFLAGS_EXTRA="${{ matrix.float-impl.cflags }}"
       - name: Smoke the result
@@ -500,6 +500,7 @@ jobs:
             fi
           done
           (cd audiodsp && "../$MP" -X heapsize=64M tests/pump/decode_probe.py)
+          (cd audiodsp && timeout 45 "../$MP" -X heapsize=64M tests/pump/decode_probe.py framing_oom)
       # CircuitPython's audiopump.Ring is checked on a CircuitPython build
       # (tests/circuitpython/). The same file runs here against MicroPython's
       # Ring, so a producer written for one is known to run on the other.
@@ -514,7 +515,7 @@ jobs:
         run: |
           git -C audiodsp -c user.name=ci -c user.email=ci@localhost \
               commit -q --allow-empty -m "move HEAD"
-          USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j2 \
+          SINKSTUB_FRAMING_TEST=1 USER_C_MODULES=$GITHUB_WORKSPACE/audiodsp/tests/pump make -C micropython/ports/unix -j2 \
             FROZEN_MANIFEST=$GITHUB_WORKSPACE/audiodsp/manifest.py \
             CFLAGS_EXTRA="${{ matrix.float-impl.cflags }}"
           want=$(git -C audiodsp describe --tags --match 'v[0-9]*' --always --dirty --abbrev=7)
