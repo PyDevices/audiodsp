@@ -17,6 +17,10 @@
 
 extern const mp_obj_type_t audiopump_ring_type;
 
+// Decode only: call on its private Ring before publishing it to either task.
+// Decode never exposes the Ring or reads its consumer digest.
+void audiopump_ring_skip_consumer_digest(mp_obj_t ring);
+
 // A C producer's write, for another module that moves packets into a Ring
 // from its own task (a USB host's isochronous IN stream): `ctx` is the
 // Ring's pointer (MP_OBJ_TO_PTR). Takes whole frames, as many as fit, and

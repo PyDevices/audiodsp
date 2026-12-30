@@ -397,6 +397,7 @@ static void decode_build(audiopump_decode_obj_t *self, uint32_t ahead) {
     };
     self->ring = mp_call_function_n_kw(MP_OBJ_FROM_PTR(&audiopump_ring_type),
         0, 4, ring_args);
+    audiopump_ring_skip_consumer_digest(self->ring);
     self->ring_proto = mp_proto_get(MP_QSTR_protocol_audiosample,
         self->ring);
     MP_STATE_VM(audiopump_decode_rings)[self->held] = self->ring;
