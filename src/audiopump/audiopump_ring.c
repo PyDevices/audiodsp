@@ -118,6 +118,7 @@ typedef struct {
     // Input ping-pongs, and the reason single_buffer is false.
     uint8_t *out[2];
     uint8_t which;
+    bool skip_consumer_digest;
 
     // Statistics. Each is written by exactly one thread. 64-bit ones are
     // read from Python after the pump has stopped; the 32-bit ones are live.
@@ -177,12 +178,14 @@ static audioio_get_buffer_result_t AUDIODSP_HOT audiopump_ring_get_buffer(
         if (block > first) {
             memcpy(dst + first, self->ring, block - first);
         }
-        uint64_t digest = self->out_digest;
-        for (uint32_t i = 0; i < block; i++) {
-            digest ^= dst[i];
-            digest *= AUDIOPUMP_RING_FNV_PRIME;
+        if (!self->skip_consumer_digest) {
+            uint64_t digest = self->out_digest;
+            for (uint32_t i = 0; i < block; i++) {
+                digest ^= dst[i];
+                digest *= AUDIOPUMP_RING_FNV_PRIME;
+            }
+            self->out_digest = digest;
         }
-        self->out_digest = digest;
         self->read += block;
         self->rpos = (at + block) % self->cap;
         // Release: the bytes are copied out before the space is given back,
@@ -194,6 +197,11 @@ static audioio_get_buffer_result_t AUDIODSP_HOT audiopump_ring_get_buffer(
     *buffer = dst;
     *buffer_length = block;
     return GET_BUFFER_MORE_DATA;
+}
+
+void audiopump_ring_skip_consumer_digest(mp_obj_t ring) {
+    audiopump_ring_obj_t *self = MP_OBJ_TO_PTR(ring);
+    self->skip_consumer_digest = true;
 }
 
 // The same consumer, for a node that reads at its own pace. See
@@ -497,6 +505,7 @@ static mp_obj_t audiopump_ring_make_new(const mp_obj_type_t *type,
     self->starved = 0;
     self->in_digest = AUDIOPUMP_RING_FNV_OFFSET;
     self->out_digest = AUDIOPUMP_RING_FNV_OFFSET;
+    self->skip_consumer_digest = false;
 
     self->base.sample_rate = (uint32_t)args[ARG_rate].u_int;
     self->base.max_buffer_length = self->block;
