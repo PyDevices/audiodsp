@@ -1,3 +1,8 @@
+## v0.7.1.dev3 (2026-12-30)
+
+- Skip the unused consumer digest on Decode’s private ring (#573)
+- Tremor: check Ogg framing allocations and propagate OV_ENOMEM (#572)
+
 ## v0.7.1.dev2 (2026-12-29)
 
 - Release cached PCM when a mixer voice stops (#570)
