@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.release-ref || github.ref }}
+          ref: ${{ github.ref }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -103,7 +103,7 @@ jobs:
     # proven here (build-sdist.yml) and joins them at the upload.
     uses: ./.github/workflows/build-sdist.yml
     with:
-      release-ref: ${{ inputs.release-ref || github.ref }}
+      release-ref: ${{ (inputs.dry-run && inputs.release-ref) || github.ref }}
 
   attach-sdist:
     # The coordinator attaches the wheels to the GitHub Release; this adds
