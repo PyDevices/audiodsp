@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release-ref:
-        description: Exact vX.Y.Z tag to retry
+        description: Release tag to retry. Select this same tag in Run workflow.
         required: true
         type: string
       dry-run:
@@ -25,7 +25,23 @@ permissions:
   contents: write
 
 jobs:
+  require-release-tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Match the dispatch ref to the requested release tag
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry-run
+        env:
+          RELEASE_TAG: ${{ inputs.release-ref }}
+        run: |
+          if [[ -z "$RELEASE_TAG" || "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
+            echo "::error::Select the requested release tag in Run workflow and enter the same tag in the input."
+            exit 1
+          fi
+
   parity:
+    needs: require-release-tag
     if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-latest
     steps:
@@ -82,6 +98,7 @@ jobs:
     secrets: inherit
 
   sdist:
+    needs: require-release-tag
     # The wheels come from the coordinator above; the sdist is built and
     # proven here (build-sdist.yml) and joins them at the upload.
     uses: ./.github/workflows/build-sdist.yml
