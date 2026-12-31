@@ -223,6 +223,7 @@ void common_hal_audiovorbis_vorbisdecoder_set_file(audiovorbis_vorbisdecoder_obj
     self->buffer_bytes[0] = self->buffer_bytes[1] = 0;
     self->buffer_index = 0;
     self->eof = false;
+    self->read_failed = false;
     self->started = false;
     self->out_of_memory = false;
     self->other_channel = -1;
@@ -266,15 +267,18 @@ void audiovorbis_vorbisdecoder_reset_buffer(audiovorbis_vorbisdecoder_obj_t *sel
     if (single_channel_output && channel == 1) {
         return;
     }
-    if (self->decoder == NULL || (!self->started && !self->out_of_memory)
+    if (self->decoder == NULL || (!self->started && !self->out_of_memory && !self->read_failed)
         || !vorbis_stack_ok()) {
         return;
     }
     int result = audiodsp_vorbis_seek(self->decoder, 0);
     if (result == 0) {
         self->eof = false;
+        self->read_failed = false;
         self->started = false;
         self->out_of_memory = false;
+        self->stream_error = MP_OBJ_NULL;
+        self->stream_errcode = 0;
         self->samples_decoded = 0;
         self->other_channel = -1;
     } else if (result == AUDIODSP_VORBIS_ENOMEM) {
@@ -302,7 +306,7 @@ audioio_get_buffer_result_t audiovorbis_vorbisdecoder_get_buffer(audiovorbis_vor
     }
 
     // The second channel of a stereo buffer handed out one channel at a time.
-    if (channel == self->other_channel) {
+    if (single_channel_output && channel == self->other_channel) {
         *bufptr = (uint8_t *)(self->pcm_buffer[self->other_buffer_index] + channel);
         *buffer_length = self->buffer_bytes[self->other_buffer_index];
         self->other_channel = -1;
@@ -310,15 +314,21 @@ audioio_get_buffer_result_t audiovorbis_vorbisdecoder_get_buffer(audiovorbis_vor
         return self->eof ? GET_BUFFER_DONE : GET_BUFFER_MORE_DATA;
     }
 
+    if (self->read_failed) {
+        self->other_channel = -1;
+        *bufptr = NULL;
+        *buffer_length = 0;
+        return GET_BUFFER_ERROR;
+    }
+
     self->buffer_index = !self->buffer_index;
-    self->other_channel = 1 - channel;
+    self->other_channel = single_channel_output ? 1 - channel : -1;
     self->other_buffer_index = self->buffer_index;
     int16_t *buffer = self->pcm_buffer[self->buffer_index];
     *bufptr = (uint8_t *)buffer;
 
     const uint32_t channels = self->base.channel_count;
     uint32_t frames = 0;
-    bool failed = false;
     while (!self->eof && frames < self->buffer_frames) {
         long got = audiodsp_vorbis_read(self->decoder, buffer + frames * channels,
             self->buffer_frames - frames);
@@ -332,18 +342,23 @@ audioio_get_buffer_result_t audiovorbis_vorbisdecoder_get_buffer(audiovorbis_vor
             *bufptr = NULL;
             *buffer_length = 0;
             return GET_BUFFER_ERROR;
-        } else {
-            // 0 is the end; an error ends the playback too, with what was
-            // decoded before it.
+        } else if (got == 0 && self->stream_error == MP_OBJ_NULL && self->stream_errcode == 0) {
             self->eof = true;
-            failed = got < 0;
+        } else {
+            // Tremor can turn a stream callback failure into a zero read.
+            // Deliver valid PCM first so both channels can consume it.
+            // Returning DONE would hide the failure from the consumer.
+            self->read_failed = true;
+            break;
         }
     }
     uint32_t bytes = frames * channels * sizeof(int16_t);
     self->buffer_bytes[self->buffer_index] = bytes;
     *buffer_length = bytes;
     self->samples_decoded += bytes / sizeof(int16_t);
-    if (failed && frames == 0) {
+    if (self->read_failed && frames == 0) {
+        self->other_channel = -1;
+        *bufptr = NULL;
         return GET_BUFFER_ERROR;
     }
     return self->eof ? GET_BUFFER_DONE : GET_BUFFER_MORE_DATA;

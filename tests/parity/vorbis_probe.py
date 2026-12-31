@@ -18,6 +18,8 @@ compared with ffmpeg's in verify_vorbis.py; this file is about behaviour:
 - an optional buffer sets the block size;
 - a file cut off in its headers is refused, and one cut off in its audio
   plays what is there and ends with DONE;
+- a late stream read failure returns the decoded prefix, then ERROR on
+  MicroPython;
 - things that aren't Vorbis (WAV, MP3, Ogg with a damaged header, noise, an
   empty file) are refused with RuntimeError, never a crash;
 - opened with the stack nearly used up, it raises RuntimeError and the
@@ -241,6 +243,60 @@ full.deinit()
 audiocore.reset_buffer(cut)
 check("cut rewinds", lap(cut) == (result, total, value))
 cut.deinit()
+
+# --- a read error after some frames in a buffer -------------------------------
+
+if sys.implementation.name == "micropython":
+    print("late read failure")
+
+    class PrefixStream(io.IOBase):
+        def __init__(self, fail):
+            self.fail = fail
+            self.position = 0
+            self.ended = False
+
+        def readinto(self, dest):
+            size = min(len(dest), last_page - self.position)
+            if not size:
+                self.ended = True
+                if self.fail:
+                    raise OSError(5)
+                return 0
+            dest[:size] = whole[self.position:self.position + size]
+            self.position += size
+            return size
+
+        def ioctl(self, req, arg):
+            return -1
+
+    def drain_prefix(fail):
+        source = PrefixStream(fail)
+        with audiovorbis.VorbisDecoder(source) as sample:
+            total = 0
+            value = 2166136261
+            tail = (None, 0)
+            for _ in range(100):
+                status, buf = audiocore.get_buffer(sample)
+                data = bytes(buf) if buf else b""
+                total += len(data)
+                value = fnv(value, data)
+                if source.ended and tail[0] is None:
+                    tail = (status, len(data))
+                if status != MORE:
+                    break
+            repeated, repeated_data = audiocore.get_buffer(sample)
+            check("terminal result persists", repeated == status and not repeated_data)
+            with open(STEREO, "rb") as handle:
+                sample.file = handle
+                check("new file clears terminal state", lap(sample) == first)
+        return tail, status, total, value
+
+    clean_tail, clean_status, clean_bytes, clean_digest = drain_prefix(False)
+    bad_tail, bad_status, bad_bytes, bad_digest = drain_prefix(True)
+    check("clean EOF with partial PCM", clean_status == DONE and 0 < clean_tail[1] < 4096, clean_tail)
+    check("late error drains partial PCM", bad_tail == (MORE, clean_tail[1]), bad_tail)
+    check("late error reports ERROR", bad_status == ERROR, bad_status)
+    check("valid prefix unchanged", (bad_bytes, bad_digest) == (clean_bytes, clean_digest), bad_bytes)
 
 # --- not Vorbis --------------------------------------------------------------
 
