@@ -73,8 +73,8 @@ jobs:
               members = set(tar.getnames())
           for path in (
               ".deps/mp3/src/mp3dec.c",
-              ".deps/picotts/modules/picotts/src/cpython/_picotts.c",
-              ".deps/picotts/modules/picotts/py/picotts.py",
+              ".deps/picotts/src/cpython/_picotts.c",
+              ".deps/picotts/py/picotts.py",
               ".deps/picotts_voice/en_US_ta.bin",
               ".deps/picotts_voice/en_US_lh0_sg.bin",
           ):

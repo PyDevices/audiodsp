@@ -74,6 +74,8 @@ def fetch_pinned(want):
         dest.mkdir(parents=True, exist_ok=True)
         git("init", "-q")
         git("remote", "add", "origin", url)
+    # A pin can move to another repository; fetch from the one the lock names.
+    git("remote", "set-url", "origin", url)
     git("fetch", "-q", "--depth", "1", "origin", rev)
     git("checkout", "-qf", rev)
     return dest
@@ -112,12 +114,12 @@ if os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
 
 # picotts: text to speech on the SVOX Pico engine (Apache-2.0), the same module
 # MicroPython firmware builds. The engine, its CPython binding and picotts.py
-# come from omnipython-builds' modules/picotts at the commit DEPENDENCIES.lock
-# pins; the en-US voice comes from the URLs in that tree's voices/en-US.json,
-# checked against the hashes here. The wheel carries the voice inside the
+# come from the picotts repository at the commit DEPENDENCIES.lock pins; the
+# en-US voice comes from the URLs in that tree's voices/en-US.json, checked
+# against the hashes here. The wheel carries the voice inside the
 # picotts package, which is where picotts.py looks for it, so speaking needs
 # no download. AUDIODSP_OPTIONAL_DEPS=1 leaves picotts out, as it does mp3.
-PICOTTS_DIR = HERE / ".deps" / "picotts" / "modules" / "picotts"
+PICOTTS_DIR = HERE / ".deps" / "picotts"
 PICOTTS_VOICE = HERE / ".deps" / "picotts_voice"
 VOICE_SHA256 = {
     "en_US_ta.bin": "3a2a4d23de2a44dbbff50f69dcb9486be53b6d0a871d77cdc35f45c3e25e82aa",
@@ -145,11 +147,10 @@ def fetch_voice():
 
 PICOTTS_EXTENSIONS = []
 if os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
-    checkout = HERE / ".deps" / "picotts"
     if not (PICOTTS_DIR / "src" / "cpython" / "_picotts.c").is_file() or (
         # A checkout from before the pin moved; an sdist has no .git and keeps what it carries.
-        (checkout / ".git").is_dir()
-        and subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True,
+        (PICOTTS_DIR / ".git").is_dir()
+        and subprocess.run(["git", "-C", str(PICOTTS_DIR), "rev-parse", "HEAD"], capture_output=True,
                            text=True).stdout.strip() != pinned("picotts")[1]
     ):
         fetch_pinned("picotts")
@@ -164,7 +165,7 @@ if os.environ.get("AUDIODSP_OPTIONAL_DEPS") != "1":
             include_dirs=[svox.relative_to(HERE).as_posix()],
             # The engine's file-less platform: picotts.py reads the voice and
             # hands it over in memory, as on a board.
-            # _picotts.__revision__ names the omnipython-builds commit.
+            # _picotts.__revision__ names the picotts commit.
             define_macros=[("PICO_PLATFORM", "PICO_CIRCUITPY"),
                            ("PICOTTS_REVISION", '"%s"' % pinned("picotts")[1][:7])],
             # Third-party C, built as it came: its warnings are not ours to fix.
