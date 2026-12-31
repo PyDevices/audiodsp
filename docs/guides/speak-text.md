@@ -32,5 +32,5 @@ also hand `TTS` a voice of your own `audiomixer.Mixer` running at 16 kHz.
 
 The same code runs on a MicroPython board with PSRAM, where `picotts` is a
 firmware module and the voice is two files you copy on. The
-[picotts README](https://github.com/PyDevices/omnipython-builds/tree/main/modules/picotts)
+[picotts README](https://github.com/PyDevices/picotts)
 covers the board, and where every file comes from.
