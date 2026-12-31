@@ -19,5 +19,6 @@ circuitpython https://github.com/adafruit/circuitpython.git d53b2277cfad71589028
 #      CPython binding and picotts.py, which the wheel builds and carries as
 #      the picotts package. setup.py also fetches the voice it names.
 picotts https://github.com/PyDevices/omnipython-builds.git 07e45b0c74b199d1f7bb3df28f09a83e4fc8f3e1
-# natmod-kit: shared build support for native .mpy files on MicroPython v1.29.0.
-natmod-kit https://github.com/PyDevices/omnipython-builds.git 690b297a2c345c6e80fc438f86ea5d6aa1c974c0
+# natmod-kit: shared build support for native .mpy files on MicroPython v1.29.0,
+#      micropython-natmod at its v0.1.0 tag.
+natmod-kit https://github.com/PyDevices/micropython-natmod.git f3ac1858eaa3e68da1d909846f2d4109632b0693

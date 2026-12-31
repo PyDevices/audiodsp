@@ -7,9 +7,10 @@
         --out build-natmod audiocore audiotone audiofx=audiospace+audioutility
 
 Each argument is one `.mpy`: a module by its own name, or `name=a+b+c` for one
-file that holds the classes of several. The builder fetches the pinned native
-build kit. It uses Make for MicroPython's math library and calls MicroPython's
-`tools/mpy_ld.py`, which needs `pyelftools` and `ar`.
+file that holds the classes of several. The builder fetches the native build
+kit from micropython-natmod at the commit DEPENDENCIES.lock pins. It uses Make
+for MicroPython's math library and calls MicroPython's `tools/mpy_ld.py`, which
+needs `pyelftools` and `ar`.
 
 For an ESP32-P4 use rv32imafc: rv32imc files also load there, but do their
 float maths in software, about ten times slower.
