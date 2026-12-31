@@ -78,7 +78,7 @@ jobs:
     # publishing-v12 (cut 2026-09-26) is the first publishing tag that carries
     # PyDevices/.github's caller-side PyPI change (#53: the coordinator's
     # pypi-gate job and its pypi-publish / dist-artifact / version outputs).
-    uses: PyDevices/.github/.github/workflows/reusable-publish-release-packages.yml@publishing-v33
+    uses: PyDevices/.github/.github/workflows/reusable-publish-release-packages.yml@publishing-v38
     with:
       build-kind: native-and-wasm
       distribution-name: omnipython-audiodsp
@@ -177,7 +177,7 @@ jobs:
     if: >-
       !cancelled() && needs.publish.outputs.pypi-publish == 'true'
     # Same placeholder as the publish job above: the same tag, both lines.
-    uses: PyDevices/.github/.github/workflows/reusable-report-pypi-result.yml@publishing-v33
+    uses: PyDevices/.github/.github/workflows/reusable-report-pypi-result.yml@publishing-v38
     with:
       distribution-name: omnipython-audiodsp
       version: ${{ needs.publish.outputs.version }}
@@ -191,7 +191,7 @@ jobs:
   request-index:
     needs: publish
     if: ${{ !inputs.dry-run }}
-    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v34
+    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v38
     with:
       release-ref: v${{ needs.publish.outputs.version }}
       version: ${{ needs.publish.outputs.version }}
