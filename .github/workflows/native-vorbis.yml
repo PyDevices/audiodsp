@@ -20,14 +20,15 @@ on:
   workflow_dispatch:
     inputs:
       release-ref:
-        description: Exact tag whose release gets the files (empty builds only)
+        description: Select this same tag in Run workflow to attach files. Leave empty to build only.
         type: string
 
 permissions:
   contents: read
 
 env:
-  SOURCE_REF: ${{ github.event.release.tag_name || inputs.release-ref || github.sha }}
+  SOURCE_TAG: ${{ github.event.release.tag_name || inputs.release-ref || github.sha }}
+  SOURCE_REF: ${{ ((github.event.release.tag_name || inputs.release-ref) != '' && github.ref) || github.sha }}
   SPEC: natmod/audiovorbis/package.json
   PYTHONHASHSEED: '0'
 
@@ -40,6 +41,15 @@ jobs:
       micropython: ${{ steps.spec.outputs.micropython }}
       version: ${{ steps.spec.outputs.version }}
     steps:
+      - name: Match the dispatch ref to the requested release tag
+        if: github.event_name == 'workflow_dispatch' && inputs.release-ref != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release-ref }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
+            echo "::error::Select the requested release tag in Run workflow and enter the same tag in the input."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_REF }}
@@ -49,7 +59,7 @@ jobs:
           {
             echo "archs=$(PYTHONPATH=natmod python3 -c 'import build, json; print(json.dumps(sorted(build.ARCHS)))')"
             echo "micropython=$(jq -r '.native_release.micropython' "$SPEC")"
-            echo "version=${SOURCE_REF#v}"
+            echo "version=${SOURCE_TAG#v}"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -157,7 +167,7 @@ jobs:
   request-index:
     needs: [plan, attach]
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release-ref != '')
-    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v34
+    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v38
     with:
       release-ref: ${{ github.event.release.tag_name || inputs.release-ref }}
       version: ${{ needs.plan.outputs.version }}
