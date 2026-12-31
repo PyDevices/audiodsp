@@ -37,6 +37,8 @@ while read -r name url rev; do
         git init -q "$dir"
         git -C "$dir" remote add origin "$url"
     fi
+    # A pin can move to another repository; fetch from the one the lock names.
+    git -C "$dir" remote set-url origin "$url"
     git -C "$dir" fetch -q --depth 1 origin "$rev"
     git -C "$dir" checkout -qf "$rev"
     if [[ "$MODE" == "--natmod" ]]; then
