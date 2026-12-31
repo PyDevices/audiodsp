@@ -31,6 +31,7 @@ typedef struct {
     uint32_t buffer_bytes[2];     // what each buffer holds right now
     uint8_t buffer_index;
     bool eof;
+    bool read_failed;             // report after any already decoded PCM
     bool started;                 // anything decoded since the last rewind
     bool out_of_memory;           // reported by get_buffer until reset
 
