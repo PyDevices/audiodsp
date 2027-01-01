@@ -1173,9 +1173,9 @@ static void audiopump_swap_now(audiopump_ctx_t *ctx) {
 // The tail points into a block the current sample handed back, so it lives
 // only as long as that block can be trusted. stop(), a teardown, a plain
 // retarget and a deinit() drop it whole: what was due to follow it (a loop's
-// rewind, the end) belonged to the old sample too. A park drops only the
-// bytes, because the graph may be rewired before the next service(); a swap,
-// rewind or end that was waiting on them still happens.
+// rewind, the end) belonged to the old sample too. A boundary park drops
+// only the bytes, because the graph may be rewired before the next service();
+// a swap, rewind or end that was waiting on them still happens.
 static void audiopump_tail_drop(audiopump_ctx_t *ctx, bool keep_after) {
     ctx->tail.pending = false;
     ctx->tail.buffer = NULL;
@@ -1237,14 +1237,22 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             why = AUDIOPUMP_SERVICE_MORE;
             break;
         }
+        // A pause can leave part of a block to write before the next pull.
+        // End the park before offering those bytes to the sink.
+        if (ctx->service_mode && ctx->parked && !ctx->park_req) {
+            ctx->parked = false;
+            ctx->status[STATUS_PARKED] = 0;
+            out.park_us += audiopump_now_us() - ctx->park_enter_us;
+            ctx->status[STATUS_PARK_US] = out.park_us;
+        }
         // Service mode: what the sink didn't take last time goes first, and
         // then what was waiting for it.
         if (ctx->tail.pending && ctx->sample != MP_OBJ_NULL
             && audiosample_deinited((audiosample_base_t *)MP_OBJ_TO_PTR(ctx->sample))) {
             audiopump_tail_drop(ctx, false);    // the pull below reports it
         }
-        // Not while parked: a park dropped the bytes, and what waited on them
-        // waits for unpark(), after the rewire.
+        // The unwritten bytes and anything waiting on them resume only
+        // after unpark().
         if ((ctx->tail.pending || ctx->tail.swap || ctx->tail.reset || ctx->tail.end)
             && !ctx->park_req) {
             if (ctx->tail.pending && !audiopump_tail_resume(ctx, port, &out)) {
@@ -1411,15 +1419,6 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             audiopump_release_held(ctx, port, &out);
             continue;
         }
-        // The other end of the park above: park_req has gone, so charge the
-        // time it lasted and let the block through.
-        if (ctx->service_mode && ctx->parked) {
-            ctx->parked = false;
-            ctx->status[STATUS_PARKED] = 0;
-            out.park_us += audiopump_now_us() - ctx->park_enter_us;
-            ctx->status[STATUS_PARK_US] = out.park_us;
-        }
-
         // A starved ring in front of a sink that still has plenty queued:
         // wait for the ring rather than write silence into the middle of
         // the sound. A garbage collection on the interpreter can stop the
@@ -2470,7 +2469,8 @@ uint64_t audiopump_c_status(unsigned index) {
 }
 
 bool audiopump_c_parked(void) {
-    return audiopump_ctx.parked;
+    return audiopump_ctx.parked
+        && !(audiopump_ctx.service_mode && audiopump_ctx.tail.pending);
 }
 
 bool audiopump_c_service_mode(void) {
@@ -2578,13 +2578,12 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade, bool mid) {
     }
     if (audiopump_ctx.service_mode) {
         audiodsp_pump_lock_acquire();
-        audiopump_tail_drop(&audiopump_ctx, true);
+        if (!mid) {
+            audiopump_tail_drop(&audiopump_ctx, true);
+        }
         audiodsp_pump_lock_release();
-        // The loop is not running -- this call IS the only thread -- so the
-        // pump is already at a block boundary by construction and park() is a
-        // store. The wait below would spin until the timeout and then report
-        // success anyway; saying so straight is the same answer without the
-        // 200 ms.
+        // The next service() observes the request before writing the tail or
+        // pulling. A pause can keep the tail because the graph stays as is.
         return true;
     }
     uint32_t waited = 0;
