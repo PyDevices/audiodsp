@@ -9,7 +9,8 @@
 Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
 ``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``,
-``retarget_room``, ``hotmem``, ``park`` (all by default).
+``retarget_room``, ``fade_retarget_null``, ``hotmem``, ``park`` (all by
+default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
@@ -1934,6 +1935,39 @@ def retarget_room(_fault):
                % (room, large_bytes, dropped, drained, pulled, new_frames))
 
 
+def fade_retarget_null(_fault):
+    """Fade in a replacement when the one-shot ends with no final block."""
+    try:
+        import _pumpsink
+    except ImportError:
+        return say("fade_retarget_null", True, "skipped: this build has no _pumpsink test driver")
+    if audiopump.threaded():
+        return say("fade_retarget_null", True, "skipped: the pump has a thread here, so no service mode")
+    old_level, new_level = 8000, -6000
+
+    def run(block):
+        # Ending says DONE with no block on the pull after the old sample's
+        # last one, the way audiopump.Decode ends a file.
+        audiopump.spawn(_pumpsink.Ending(_flat(old_level)), 1 << 30, block,
+                        sink="stub", loop=False)
+        audiopump.service(1)
+        audiopump.retarget(_flat(new_level), loop=False, fade=True)
+        _tail_service(block, lambda why: why == 3, limit=6)
+
+    frames = [old_level] * BLOCK_FRAMES + _ramp(new_level, BLOCK_FRAMES, True)
+    want = bytes(array("h", [frame for frame in frames for _ in range(CHANNELS)]))
+    ok = True
+    block_bytes = BLOCK_FRAMES * CHANNELS * 2
+    for step in (block_bytes, block_bytes // 2):
+        got, writes = _tail_capture(step, False, run)
+        new_frames = sum(frame < 0 for frame in _frames(got))
+        ok = say("fade_retarget_null", bytes(got) == want,
+                 "%d-byte sink step, %d of %d bytes in %d writes, "
+                 "%d frames from the new sample"
+                 % (step, len(got), len(want), writes, new_frames)) and ok
+    return ok
+
+
 # --- park --------------------------------------------------------------------
 
 
@@ -1991,7 +2025,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("graph", graph), ("table", table), ("tail", tail),
          ("switch", switch), ("retarget_eof", retarget_eof),
          ("fade_retarget_eof", fade_retarget_eof),
-         ("retarget_room", retarget_room), ("csink", csink), ("hotmem", hotmem),
+         ("retarget_room", retarget_room),
+         ("fade_retarget_null", fade_retarget_null), ("csink", csink), ("hotmem", hotmem),
          ("park", park))
 
 
