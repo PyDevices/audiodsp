@@ -137,6 +137,8 @@ static bool pumpsink_threaded;
 static atomic_bool pumpsink_woken;
 static atomic_bool pumpsink_hold_wait;
 static atomic_bool pumpsink_wait_held;
+static unsigned pumpsink_delayed_write;
+static uint64_t pumpsink_delay_us;
 
 static void pumpsink_sleep_us(uint64_t us);
 static uint64_t pumpsink_now_us(void);
@@ -175,13 +177,17 @@ static bool pumpsink_sink_ready(void) {
 
 static uint32_t pumpsink_sink_write(const uint8_t *buffer, uint32_t length,
     uint32_t timeout_ms, bool *timed_out) {
-    if (++pumpsink_writes == 1 && pumpsink_threaded) {
+    const unsigned call = ++pumpsink_writes;
+    if (call == 1 && pumpsink_threaded) {
         // Let the probe request its park with this write already in flight.
         // The control call's wake releases it, with a bound for cleanup.
         pumpsink_park_spin(1000000);
     }
     if (pumpsink_threaded) {
-        const uint64_t us = (uint64_t)length * 1000000 / 48000;
+        uint64_t us = (uint64_t)length * 1000000 / 48000;
+        if (call == pumpsink_delayed_write) {
+            us += pumpsink_delay_us;
+        }
         if (timeout_ms && us > (uint64_t)timeout_ms * 1000) {
             pumpsink_sleep_us((uint64_t)timeout_ms * 1000);
             *timed_out = true;
@@ -420,6 +426,7 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     pumpsink_cap = info.len;
     pumpsink_len = 0;
     pumpsink_writes = 0;
+    pumpsink_delayed_write = 0;
     pumpsink_step = (uint32_t)mp_obj_get_int(args[1]);
     pumpsink_lie = n_args > 2 && mp_obj_is_true(args[2]);
     // A pre-opened sink, as when a board has already opened I2S.
@@ -429,6 +436,14 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_arm_obj, 2, 4, pumpsink_arm);
+
+// delay_write(call, ms): stall one numbered threaded write after arm().
+static mp_obj_t pumpsink_delay_write(mp_obj_t call, mp_obj_t ms) {
+    pumpsink_delayed_write = mp_obj_get_int(call);
+    pumpsink_delay_us = (uint64_t)mp_obj_get_int(ms) * 1000u;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(pumpsink_delay_write_obj, pumpsink_delay_write);
 
 static mp_obj_t pumpsink_retarget_on_write(mp_obj_t sample) {
     if (pumpsink_threaded) {
@@ -563,6 +578,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_hooks_obj, pumpsink_hooks);
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_delay_write), MP_ROM_PTR(&pumpsink_delay_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_retarget_on_write), MP_ROM_PTR(&pumpsink_retarget_on_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
     { MP_ROM_QSTR(MP_QSTR_enable_thread), MP_ROM_PTR(&pumpsink_enable_thread_obj) },
