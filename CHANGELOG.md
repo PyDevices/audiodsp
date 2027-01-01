@@ -1,5 +1,6 @@
 ## v0.7.1.dev4 (2027-01-01)
 
+- audiopump: test pause against a threaded blocking sink (#582)
 - audiopump: a pause lands inside a long block, not after it (#580)
 - picotts: build from the picotts repository at v0.2.0 (#579)
 - native modules: build with the micropython-natmod v0.1.0 kit (#578)
