@@ -1669,6 +1669,11 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         if (port->sink_rx_bytes != NULL) {
             ctx->status[STATUS_RX_BYTES] = port->sink_rx_bytes();
         }
+        // The fading swap takes over after this block, including any part
+        // kept for the next service call. EOF belongs to the outgoing tail.
+        if (swapping && !ctx->stop) {
+            result = AUDIODSP_BUFFER_MORE_DATA;
+        }
         if (result == AUDIODSP_BUFFER_DONE) {
             if (!ctx->loop) {
                 // A retarget during the write supersedes this sample's EOF.

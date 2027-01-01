@@ -8,7 +8,8 @@
 
 Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
-``tail``, ``switch``, ``retarget_eof``, ``hotmem``, ``park`` (all by default).
+``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``, ``hotmem``,
+``park`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
@@ -1832,6 +1833,45 @@ def retarget_eof(_fault):
     return ok
 
 
+def fade_retarget_eof(_fault):
+    """Fade out a one-shot's final block, then fade in its replacement."""
+    old_level, new_level = 8000, -6000
+
+    def run(block, sink=None, ring=None):
+        audiopump.spawn(_flat(old_level), 4, block, sink=sink, ring=ring, loop=False)
+        audiopump.retarget(_flat(new_level), loop=False, fade=True)
+        _tail_service(block, lambda why: why == 3, limit=6)
+
+    ramps = _ramp(old_level, BLOCK_FRAMES, False) + _ramp(new_level, BLOCK_FRAMES, True)
+    want = bytes(array("h", [frame for frame in ramps for _ in range(CHANNELS)]))
+
+    def check(got, path):
+        new_frames = sum(frame < 0 for frame in _frames(got))
+        return say("fade_retarget_eof", bytes(got) == want,
+                   "%s, %d of %d bytes, %d frames from the new sample"
+                   % (path, len(got), len(want), new_frames))
+
+    if sys.implementation.name == "cpython":
+        got = bytearray(len(want) * 2)
+        try:
+            run(status(), ring=bytearray(len(got)))
+            return check(got[:audiopump.drain(got)], "ring")
+        finally:
+            audiopump.shutdown()
+
+    try:
+        import _pumpsink  # noqa: F401
+    except ImportError:
+        return say("fade_retarget_eof", True, "skipped: this build has no _pumpsink test driver")
+
+    ok = True
+    block_bytes = BLOCK_FRAMES * CHANNELS * 2
+    for step in (block_bytes, block_bytes // 2):
+        got, writes = _tail_capture(step, False, lambda block: run(block, sink="stub"))
+        ok = check(got, "%d-byte sink step, %d writes" % (step, writes)) and ok
+    return ok
+
+
 # --- park --------------------------------------------------------------------
 
 
@@ -1887,7 +1927,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
          ("graph", graph), ("table", table), ("tail", tail),
-         ("switch", switch), ("retarget_eof", retarget_eof), ("csink", csink), ("hotmem", hotmem),
+         ("switch", switch), ("retarget_eof", retarget_eof),
+         ("fade_retarget_eof", fade_retarget_eof), ("csink", csink), ("hotmem", hotmem),
          ("park", park))
 
 
