@@ -1,3 +1,9 @@
+## v0.7.1.dev5 (2027-01-01)
+
+- audiopump: deinit of a held sample waits for the writer (#594)
+- audiopump: a fading retarget into a one-shot's last block plays the new sample (#593)
+- audiopump: a retarget during a one-shot's last block plays the new sample (#590)
+
 ## v0.7.1.dev4 (2027-01-01)
 
 - audiopump: test pause against a threaded blocking sink (#582)
