@@ -32,7 +32,7 @@ jobs:
   # tag, and CHANGELOG.md has its section. The scope below already leaves the
   # suites out of one.
   release:
-    uses: PyDevices/.github/.github/workflows/reusable-release-pr-check.yml@publishing-v37
+    uses: PyDevices/.github/.github/workflows/reusable-release-pr-check.yml@publishing-v42
 
   # What this change can reach (tools/ci_scope.py). A pull request is diffed
   # against its base and a push to main from the commit it moved from; a manual
@@ -212,13 +212,7 @@ jobs:
           printf '%s\n' "$@"
           test -f "$1" && test "$#" -eq 6
 
-  # The same non-publishing proof for Linux aarch64, on a native ARM
-  # runner. This job is currently the ONLY thing that builds an ARM wheel:
-  # the org release matrix (reusable-build-native-and-wasm-wheels.yml, at
-  # publishing-v8) runs ubuntu-latest, windows-latest and macos-latest, so
-  # releases still ship no aarch64 wheel. See docs/how-it-works/wheels-and-platforms.md for
-  # what closing that gap costs. Proving the build here first means the org
-  # change, when it comes, is a matrix line rather than a discovery.
+  # Build the Linux aarch64 wheels on a native ARM runner before release.
   linux-arm-wheels:
     needs: scope
     if: needs.scope.outputs.wheels == 'true'
