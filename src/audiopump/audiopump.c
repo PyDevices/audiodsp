@@ -329,7 +329,7 @@ typedef struct {
     // so the flag is the pump's. It is a plain bool and only the loop reads
     // it; a caller who wants to stop a loop calls stop().
     bool loop;
-    volatile bool retarget_req; // re-read `sample` at the next block boundary
+    uint32_t retarget_req; // re-read `sample` at the next block boundary
     // What `loop` becomes WITH that swap: -1 leave it, 0 off, 1 on. It has to
     // travel with the retarget rather than be stored straight into `loop`,
     // because the swap only happens at the next block boundary and the OLD
@@ -1461,8 +1461,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         // holding this lock while it does, so either we see the whole swap or
         // none of it -- the registry entry the handoff page designs, which is
         // one word of state and one lock rather than a park.
-        if (ctx->retarget_req) {
-            ctx->retarget_req = false;
+        if (AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)) {
+            AUDIOPUMP_STORE_REL(&ctx->retarget_req, false);
             if (ctx->retarget_loop >= 0) {
                 ctx->loop = ctx->retarget_loop != 0;
                 ctx->retarget_loop = -1;
@@ -1671,6 +1671,12 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         }
         if (result == AUDIODSP_BUFFER_DONE) {
             if (!ctx->loop) {
+                // A retarget during the write supersedes this sample's EOF.
+                if (AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)) {
+                    audiopump_tail_drop(ctx, false);
+                    result = AUDIODSP_BUFFER_MORE_DATA;
+                    continue;
+                }
                 if (kept) {
                     // The one-shot ends once its last block is all out.
                     ctx->tail.end = true;
@@ -2719,7 +2725,7 @@ void audiopump_c_retarget(mp_obj_t sample, int loop) {
     audiopump_ctx.retarget_loop = loop;
     // The type word is re-read by the loop, inside the same lock, so the
     // soft-reset guard cannot see a half-updated pair.
-    audiopump_ctx.retarget_req = true;
+    AUDIOPUMP_STORE_REL(&audiopump_ctx.retarget_req, true);
     audiodsp_pump_lock_release();
 }
 
