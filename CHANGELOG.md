@@ -1,3 +1,12 @@
+## v0.7.1.dev4 (2027-01-01)
+
+- audiopump: a pause lands inside a long block, not after it (#580)
+- picotts: build from the picotts repository at v0.2.0 (#579)
+- native modules: build with the micropython-natmod v0.1.0 kit (#578)
+- CI: a gate job that waits for every other check (#577)
+- audiovorbis: report late read errors after valid audio (#576)
+- Publishing: require the selected Audio DSP release tag before building (#575)
+
 ## v0.7.1.dev3 (2026-12-30)
 
 - Skip the unused consumer digest on Decode’s private ring (#573)
