@@ -1060,7 +1060,9 @@ static void AUDIODSP_HOT audiopump_hold(audiopump_ctx_t *ctx,
     ctx->parked = true;
     ctx->status[STATUS_PARKED] = 1;
     ctx->status[STATUS_PARKS] = out->parks;
-    const uint32_t len = ctx->held_len;
+    // An oversized block was already faded in pieces. The scratch still
+    // bounds each stretch of silence the park can write.
+    const uint32_t len = ctx->held_len < ctx->fade_len ? ctx->held_len : ctx->fade_len;
     bool faded = ctx->held_faded;
     bool silent = false;
     while (ctx->park_req && !ctx->stop) {
