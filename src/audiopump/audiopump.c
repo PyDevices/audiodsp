@@ -1575,8 +1575,17 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         if (buffer == NULL) {
             // A one-shot source can report EOF without a final block.
             // Keep an empty looping source from spinning without output.
-            error = result == AUDIODSP_BUFFER_DONE && length == 0 && !ctx->loop
-                ? 3 : 2;
+            const bool eof = result == AUDIODSP_BUFFER_DONE && length == 0
+                && !ctx->loop;
+            // A fading swap was waiting for this block, and there is none to
+            // fade out: the old tail has ended by itself. Swap now and fade
+            // the new tail in, as the swap after a last block would.
+            if (eof && swapping && !ctx->stop) {
+                audiopump_swap_now(ctx);
+                result = AUDIODSP_BUFFER_MORE_DATA;
+                continue;
+            }
+            error = eof ? 3 : 2;
             break;
         }
         // A stop that arrived while the pull was running must not be followed

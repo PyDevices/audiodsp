@@ -15,6 +15,9 @@
 // first `refuse` writes or for ever, and closed once it has kept `close_at`
 // bytes.
 //
+// Ending(sample) wraps a sample so that it ends with no final block, as
+// audiopump.Decode does at the end of a file.
+//
 // By default the probe drives the pump with audiopump.service(). The
 // threaded probe opts into a blocking sink clocked at 24 kHz, mono, 16-bit.
 //
@@ -31,6 +34,7 @@
 #include "py/obj.h"
 #include "py/runtime.h"
 
+#include "audiocore/__init__.h"
 #include "shared/audiodsp_port.h"
 #include "audiopump/audiopump.h"
 #include "audiopump/pcm_c_sink.h"
@@ -575,9 +579,81 @@ static mp_obj_t pumpsink_hooks(mp_obj_t on_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_hooks_obj, pumpsink_hooks);
 
+// Ending(sample): plays `sample` once, then says DONE with no block, the way
+// audiopump.Decode reports the end of a file. The block `sample` comes back
+// DONE with goes out as MORE_DATA, so the end arrives on the pull after it.
+typedef struct {
+    audiosample_base_t base;
+    mp_obj_t source;
+    bool ended;
+} pumpsink_ending_obj_t;
+
+static mp_obj_t pumpsink_ending_make_new(const mp_obj_type_t *type,
+    size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 1, 1, false);
+    (void)mp_proto_get_or_throw(MP_QSTR_protocol_audiosample, args[0]);
+    const audiosample_base_t *source = MP_OBJ_TO_PTR(args[0]);
+    pumpsink_ending_obj_t *self = mp_obj_malloc(pumpsink_ending_obj_t, type);
+    self->base.sample_rate = source->sample_rate;
+    self->base.max_buffer_length = source->max_buffer_length;
+    self->base.bits_per_sample = source->bits_per_sample;
+    self->base.channel_count = source->channel_count;
+    self->base.samples_signed = source->samples_signed;
+    self->base.single_buffer = source->single_buffer;
+    self->source = args[0];
+    self->ended = false;
+    return MP_OBJ_FROM_PTR(self);
+}
+
+static void pumpsink_ending_reset(mp_obj_t self_in, bool single_channel_output,
+    uint8_t channel) {
+    pumpsink_ending_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    self->ended = false;
+    audiosample_reset_buffer(self->source, single_channel_output, channel);
+}
+
+static audioio_get_buffer_result_t pumpsink_ending_get(mp_obj_t self_in,
+    bool single_channel_output, uint8_t channel, uint8_t **buffer,
+    uint32_t *buffer_length) {
+    pumpsink_ending_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (self->ended) {
+        *buffer = NULL;
+        *buffer_length = 0;
+        return GET_BUFFER_DONE;
+    }
+    audioio_get_buffer_result_t result = audiosample_get_buffer(self->source,
+        single_channel_output, channel, buffer, buffer_length);
+    if (result == GET_BUFFER_DONE) {
+        self->ended = true;
+        result = GET_BUFFER_MORE_DATA;
+    }
+    return result;
+}
+
+static mp_obj_t pumpsink_ending_sources(mp_obj_t self_in, uint8_t index) {
+    pumpsink_ending_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    return index == 0 ? self->source : MP_OBJ_NULL;
+}
+
+static const audiosample_p_t pumpsink_ending_proto = {
+    MP_PROTO_IMPLEMENT(MP_QSTR_protocol_audiosample)
+    .reset_buffer = pumpsink_ending_reset,
+    .get_buffer = pumpsink_ending_get,
+    .sources = pumpsink_ending_sources,
+};
+
+static MP_DEFINE_CONST_OBJ_TYPE(
+    pumpsink_ending_type,
+    MP_QSTR_Ending,
+    MP_TYPE_FLAG_NONE,
+    make_new, pumpsink_ending_make_new,
+    protocol, &pumpsink_ending_proto
+    );
+
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_Ending), MP_ROM_PTR(&pumpsink_ending_type) },
     { MP_ROM_QSTR(MP_QSTR_delay_write), MP_ROM_PTR(&pumpsink_delay_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_retarget_on_write), MP_ROM_PTR(&pumpsink_retarget_on_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
