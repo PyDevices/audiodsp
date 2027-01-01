@@ -236,7 +236,11 @@ def shutdown() -> None:
     call twice, and a soft reset does it for you."""
 
 def running() -> bool:
-    """Whether a pump is running."""
+    """Whether a pump is running.
+
+    This returns False once the pump decides to end, possibly just before
+    the thread can be joined with `join`.
+    """
 
 def park(timeout_us: int = 100000, *, fade: bool = False) -> bool:
     """Hold the pump at a block boundary so the graph can be rewired.

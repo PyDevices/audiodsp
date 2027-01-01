@@ -292,7 +292,7 @@ typedef struct {
     // The loop decided, under the pump lock, that a one-shot tail is over.
     // A retarget that takes the lock after this raises rather than return as
     // though the new tail will play.
-    bool ended;
+    volatile bool ended;
     // The pump is asleep waiting for room in the output ring. The DRAIN reads
     // this, on the interpreter thread, and wakes the pump when it has given
     // space back. A stale read either way costs nothing: a stale true is one
@@ -1193,13 +1193,14 @@ static void audiopump_swap_now(audiopump_ctx_t *ctx) {
 
 // A one-shot tail has played its last block. True if the pump ends here.
 // The decision is made under the lock a retarget takes, so a retarget either
-// lands before it and plays, or after it and raises. One that got in first
-// keeps the pump going: a plain one is adopted at the top of the next pull,
-// and a fading one swaps now and fades in, as it would after a last block.
-static bool audiopump_one_shot_ends(audiopump_ctx_t *ctx) {
+// lands in time to play or is told the pump has ended. With another pull
+// available, a plain retarget is adopted at the top of the next pull, and a
+// fading one swaps now and fades in, as it would after a last block.
+static bool audiopump_one_shot_ends(audiopump_ctx_t *ctx, uint64_t blocks) {
     audiodsp_pump_lock_acquire_pump();
-    const bool ends = !AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)
-        && !audiopump_swap_locked(ctx);
+    const bool ends = blocks >= ctx->blocks
+        || (!AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)
+            && !audiopump_swap_locked(ctx));
     ctx->ended = ends;
     audiodsp_pump_lock_release_pump();
     return ends;
@@ -1268,7 +1269,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
     uint64_t waits_seen = out.sink_us + ring_wait_us + out.park_us;
 
     const bool root_block = ctx->to_sink && !ctx->service_mode;
-    while (blocks < ctx->blocks && !ctx->stop) {
+    // A short write can leave one-shot bytes due after the last allowed pull.
+    while ((blocks < ctx->blocks || ctx->tail.end) && !ctx->stop) {
         AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_TOP);
         if (spent >= budget) {
             why = AUDIOPUMP_SERVICE_MORE;
@@ -1307,7 +1309,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             }
             if (ctx->tail.end) {
                 ctx->tail.end = false;
-                if (audiopump_one_shot_ends(ctx)) {
+                if (audiopump_one_shot_ends(ctx, blocks)) {
                     error = 3;
                     break;
                 }
@@ -1452,6 +1454,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // room -- and pulling here would drop exactly the block the wait
             // above exists to keep.
             continue;
+        }
+        // The extra pass at the limit is only for the already-counted tail.
+        if (blocks >= ctx->blocks) {
+            break;
         }
         if (ctx->holding) {
             audiopump_release_held(ctx, port, &out);
@@ -1604,7 +1610,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             const bool eof = result == AUDIODSP_BUFFER_DONE && length == 0
                 && !ctx->loop;
             // A retarget that got in first, plain or fading, plays instead.
-            if (eof && !ctx->stop && !audiopump_one_shot_ends(ctx)) {
+            if (eof && !ctx->stop && !audiopump_one_shot_ends(ctx, blocks)) {
                 result = AUDIODSP_BUFFER_MORE_DATA;
                 continue;
             }
@@ -1748,7 +1754,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
                     why = AUDIOPUMP_SERVICE_FULL;
                     break;
                 }
-                if (!ctx->stop && !audiopump_one_shot_ends(ctx)) {
+                if (!ctx->stop && !audiopump_one_shot_ends(ctx, blocks)) {
                     result = AUDIODSP_BUFFER_MORE_DATA;
                     continue;
                 }
@@ -2882,13 +2888,18 @@ static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
     // is the one that drains it, so waiting here would only wait out the
     // timeout. The swap happens on the first block after the next drain.
     uint32_t waited = 0;
-    while (!audiopump_ctx.swap_done && !audiopump_ctx.finished
+    while (!audiopump_ctx.swap_done && !audiopump_ctx.ended
+           && !audiopump_ctx.finished
            && !AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.park_req) && !audiopump_ctx.ring_wait
            && waited < timeout_us) {
         mp_hal_delay_us(20);
         waited += 20;
     }
     audiopump_settle_swap();
+    // A replacement that was adopted may itself have played out by now.
+    if (audiopump_ctx.ended && !audiopump_ctx.swap_done) {
+        audiopump_raise_over();
+    }
     return audiopump_ctx.swap_done;
 }
 

@@ -9,8 +9,8 @@
 Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
 ``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``,
-``retarget_room``, ``fade_retarget_null``, ``hotmem``, ``park`` (all by
-default).
+``retarget_room``, ``fade_retarget_null``, ``fade_retarget_limit``, ``hotmem``,
+``park`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
@@ -1968,6 +1968,42 @@ def fade_retarget_null(_fault):
     return ok
 
 
+def fade_retarget_limit(_fault):
+    """Finish a partial one-shot block when the pull limit is already spent."""
+    try:
+        import _pumpsink
+    except ImportError:
+        return say("fade_retarget_limit", True, "skipped: this build has no _pumpsink test driver")
+    if audiopump.threaded():
+        return say("fade_retarget_limit", True, "skipped: the pump has a thread here")
+
+    want = bytes(array("h", [8000] * (BLOCK_FRAMES * CHANNELS)))
+    capture = bytearray(len(want) * 2)
+    step = len(want) // 2
+    block = status()
+    _pumpsink.arm(capture, step)
+    audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=False)
+    try:
+        first = audiopump.service(1) & 3
+        partial = _pumpsink.taken()[0]
+        replacement = _flat(-6000)
+        queued = audiopump.retarget(replacement, loop=False, fade=True)
+        done = _tail_service(block, lambda why: why == 3, limit=4)
+        try:
+            outcome = audiopump.retarget(replacement, loop=False, fade=True)
+        except RuntimeError as err:
+            outcome = err
+        taken, writes = _pumpsink.taken()
+        error = read(block)[ERROR_AT]
+    finally:
+        audiopump.shutdown()
+    good = (first == 1 and partial == step and queued is False and done
+            and isinstance(outcome, RuntimeError) and error == 3 and capture[:taken] == want)
+    return say("fade_retarget_limit", good,
+               "%d of %d one-shot bytes in %d writes, error %d, next retarget %r"
+               % (taken, len(want), writes, error, outcome))
+
+
 # --- park --------------------------------------------------------------------
 
 
@@ -2026,7 +2062,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("switch", switch), ("retarget_eof", retarget_eof),
          ("fade_retarget_eof", fade_retarget_eof),
          ("retarget_room", retarget_room),
-         ("fade_retarget_null", fade_retarget_null), ("csink", csink), ("hotmem", hotmem),
+         ("fade_retarget_null", fade_retarget_null),
+         ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
          ("park", park))
 
 
