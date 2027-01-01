@@ -1542,11 +1542,12 @@ def tail(fault):
 
     A board with no thread for its pump (the stm32 DAC) takes what fits in
     its ring and returns; the engine keeps the rest and offers it first on
-    the next service(). Two runs through `_pumpsink`, a test driver that
+    the next service(). Runs through `_pumpsink`, a test driver that
     takes 37 frames a write and keeps what it got: a one-shot RawSample
     forty blocks long, one block to the pump, which must arrive whole and in
-    order and then end; and a fading swap between two looped constants,
-    whose ramps must arrive unbroken. ``--fault drop`` has the sink claim
+    order and then end, with and without a pause inside the write; and a
+    fading swap between two looped constants, whose ramps must arrive
+    unbroken. ``--fault drop`` has the sink claim
     every byte while keeping only 37 frames, which is what a dropped tail
     sounds like, and must fail.
     """
@@ -1575,6 +1576,30 @@ def tail(fault):
                  len(got), len(want),
                  next((i for i in range(min(len(got), len(want))) if got[i] != want[i]),
                       min(len(got), len(want)))))
+
+    pause_state = []
+
+    def paused_one_shot(block):
+        audiopump.spawn(audiocore.RawSample(source, sample_rate=RATE,
+                                            channel_count=CHANNELS),
+                        1 << 30, block, sink="stub")
+        audiopump.service(1)
+        assert _pumpsink.taken() == (step, 1), "expected a partial first write"
+        assert _pumpsink.park_in_write(0), "service pump did not park"
+        assert audiopump.service(1) == 2, "service pump did not stay parked"
+        assert _pumpsink.taken() == (step, 1), "write while parked"
+        pause_state.append(_pumpsink.at_boundary())
+        audiopump.unpark()
+        why = audiopump.service(1) & 3
+        pause_state.append(bool(read(block)[7]))
+        assert why == 3 or _tail_service(block, lambda why: why == 3), "one-shot did not finish"
+
+    if not lie:
+        got, writes = _tail_capture(step, False, paused_one_shot)
+        at_boundary, parked_after_resume = pause_state
+        ok = say("tail: pause in write", bytes(got) == want and not at_boundary and not parked_after_resume,
+                 "%d of %d bytes in %d writes, boundary while paused: %s, parked after resuming: %s" % (
+                     len(got), len(want), writes, at_boundary, parked_after_resume)) and ok
 
     old, new = _flat(8000), _flat(-6000)
     swapped = [False]
