@@ -135,11 +135,21 @@ static bool pumpsink_lie;
 static bool pumpsink_open;
 static bool pumpsink_threaded;
 static atomic_bool pumpsink_woken;
+static atomic_bool pumpsink_hold_wait;
+static atomic_bool pumpsink_wait_held;
 
 static void pumpsink_sleep_us(uint64_t us);
 static uint64_t pumpsink_now_us(void);
 
 static void pumpsink_park_spin(uint32_t max_us) {
+    // Let the probe leave the pump inside its old park wait across unpark().
+    if (atomic_load(&pumpsink_hold_wait)) {
+        atomic_store(&pumpsink_wait_held, true);
+        while (atomic_load(&pumpsink_hold_wait)) {
+            pumpsink_sleep_us(250);
+        }
+        atomic_store(&pumpsink_wait_held, false);
+    }
     const uint64_t deadline = pumpsink_now_us() + max_us;
     while (!atomic_exchange(&pumpsink_woken, false) && pumpsink_now_us() < deadline) {
         pumpsink_sleep_us(250);
@@ -384,6 +394,18 @@ static mp_obj_t pumpsink_at_boundary(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_at_boundary_obj, pumpsink_at_boundary);
 
+static mp_obj_t pumpsink_hold_park_wait(mp_obj_t hold) {
+    atomic_store(&pumpsink_hold_wait, mp_obj_is_true(hold));
+    pumpsink_pump_wake();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_hold_park_wait_obj, pumpsink_hold_park_wait);
+
+static mp_obj_t pumpsink_park_wait_held(void) {
+    return mp_obj_new_bool(atomic_load(&pumpsink_wait_held));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_park_wait_held_obj, pumpsink_park_wait_held);
+
 const audiodsp_port_ops_t *audiodsp_port_driver(void) {
     return &pumpsink_ops;
 }
@@ -546,6 +568,8 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_enable_thread), MP_ROM_PTR(&pumpsink_enable_thread_obj) },
     { MP_ROM_QSTR(MP_QSTR_park_in_write), MP_ROM_PTR(&pumpsink_park_in_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_at_boundary), MP_ROM_PTR(&pumpsink_at_boundary_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hold_park_wait), MP_ROM_PTR(&pumpsink_hold_park_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_park_wait_held), MP_ROM_PTR(&pumpsink_park_wait_held_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
     #ifdef AUDIODSP_VORBIS_FRAMING_TEST
     { MP_ROM_QSTR(MP_QSTR_framing_fail), MP_ROM_PTR(&pumpsink_framing_fail_obj) },

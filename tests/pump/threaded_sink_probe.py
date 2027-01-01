@@ -119,12 +119,54 @@ def check(case):
     print("PASS threaded sink", case)
 
 
+def check_repark(case):
+    mid = case == "repark_mid"
+    park = sink.park_in_write if mid else audiopump.park
+    capture = bytearray(len(PCM) * 3)
+    status = bytearray(audiopump.STATUS_BYTES)
+    sink.arm(capture, len(capture))
+    sample = audiocore.RawSample(SAMPLES, sample_rate=RATE)
+    assert audiopump.spawn(sample, 3, status, sink="stub", loop=True, timeout_ms=1200) == -1
+    try:
+        wait_for(lambda: sink.taken()[1] != 0)
+        assert park(1200000), "initial park did not land"
+        assert sink.at_boundary() != mid, "initial park landed in the wrong place"
+        sink.hold_park_wait(True)
+        try:
+            wait_for(sink.park_wait_held)
+            paused = sink.taken()[0]
+            audiopump.unpark()
+            got = park(0)
+            print(case, "park(0) with the previous wait held:", got)
+            assert not got, "park acknowledged the previous request"
+        finally:
+            sink.hold_park_wait(False)
+
+        wait_for(lambda: sink.taken()[0] > paused)
+        assert park(1200000), "new park did not get an acknowledgement"
+        assert struct.unpack_from("<Q", status, PARKED * 8)[0] == 1
+        paused = sink.taken()
+        time.sleep_ms(25)
+        assert sink.taken() == paused, "wrote after acknowledging the new park"
+        audiopump.unpark()
+        assert audiopump.join(3000), "pump did not finish after the second unpark"
+        assert capture == PCM * 3, "samples after resume changed or moved"
+    finally:
+        audiopump.stop()
+        assert audiopump.join(2000), "pump did not release its thread"
+    print("PASS threaded sink", case)
+
+
+repark_cases = ("repark_boundary", "repark_mid")
 cases = ("resume", "boundary", "stop", "deadline",
-         "deinit_resume", "deinit_stop", "deinit_in_flight", "deinit_retarget")
+         "deinit_resume", "deinit_stop", "deinit_in_flight", "deinit_retarget") + repark_cases
 if len(sys.argv) > 1:
     assert sys.argv[1] in cases
     cases = (sys.argv[1],)
 sink.enable_thread()
 assert audiopump.driver() == "sinkstub" and audiopump.threaded()
 for name in cases:
-    check(name)
+    if name in repark_cases:
+        check_repark(name)
+    else:
+        check(name)
