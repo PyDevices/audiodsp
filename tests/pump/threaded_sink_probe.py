@@ -1,5 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
 # SPDX-License-Identifier: MIT
-# SPDX-FileCopyrightText: Copyright (c) 2026 PyDevices
 
 """Run the production pump against a clocked, blocking Unix test sink."""
 
