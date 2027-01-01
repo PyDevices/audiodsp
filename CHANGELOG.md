@@ -1,7 +1,7 @@
 ## v0.7.1.dev4 (2027-01-01)
 
 - audiopump: test pause against a threaded blocking sink (#582)
-- audiopump: a pause lands inside a long block, not after it (#580)
+- audiopump: pause() silences a long looped sample within about 10 ms, not after the whole block plays (#580)
 - picotts: build from the picotts repository at v0.2.0 (#579)
 - native modules: build with the micropython-natmod v0.1.0 kit (#578)
 - CI: a gate job that waits for every other check (#577)
