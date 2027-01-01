@@ -501,6 +501,10 @@ jobs:
           done
           (cd audiodsp && "../$MP" -X heapsize=64M tests/pump/decode_probe.py)
           (cd audiodsp && timeout 45 "../$MP" -X heapsize=64M tests/pump/decode_probe.py framing_oom)
+      - name: Threaded pump through a blocking sink
+        run: |
+          timeout 30 ./micropython/ports/unix/build-standard/micropython \
+            audiodsp/tests/pump/threaded_sink_probe.py
       # CircuitPython's audiopump.Ring is checked on a CircuitPython build
       # (tests/circuitpython/). The same file runs here against MicroPython's
       # Ring, so a producer written for one is known to run on the other.
