@@ -1907,7 +1907,7 @@ def retarget_room(_fault):
     out = bytearray(len(ring))
     block = status()
     audiopump.spawn(_flat(8000, small), 1 << 30, block, ring=ring, loop=True)
-    drained = 0
+    drained = new_frames = 0
     try:
         # Fill the ring with the small tail, then take a little out: room for
         # the small block, not for one of the new tail's.
@@ -1917,17 +1917,21 @@ def retarget_room(_fault):
         audiopump.retarget(_flat(-6000, large), loop=True)
         for _ in range(8):
             audiopump.service(1)
-            drained += audiopump.drain(out)
+            got = audiopump.drain(out)
+            drained += got
+            new_frames += _frames(memoryview(out)[:got]).count(-6000)
         pulled = read(block)[1]
         dropped = struct.unpack_from("<Q", block, 10 * 8)[0]
     finally:
         audiopump.stop()
         audiopump.shutdown()
-    good = small_bytes <= room < large_bytes and dropped == 0 and drained == pulled
+    # A pump that never pulls again drops nothing, so ask for the new tail too.
+    good = (small_bytes <= room < large_bytes and dropped == 0
+            and drained == pulled and new_frames >= large)
     return say("retarget_room", good,
                "%d bytes of room for a %d-byte block, %d blocks dropped, "
-               "%d of %d bytes pulled reached the ring"
-               % (room, large_bytes, dropped, drained, pulled))
+               "%d of %d bytes pulled reached the ring, %d frames of the new tail"
+               % (room, large_bytes, dropped, drained, pulled, new_frames))
 
 
 # --- park --------------------------------------------------------------------
