@@ -49,6 +49,12 @@ def check(case):
     capture = bytearray(len(PCM) * 2)
     status = bytearray(audiopump.STATUS_BYTES)
     sink.arm(capture, len(capture))
+    if case == "progress":
+        # This write fits within 200 ms on its own, but crosses that mark
+        # from the start of the block after the first eleven 10 ms chunks.
+        sink.delay_write(12, 120)
+    elif case == "deadline":
+        sink.delay_write(4, 5000)
     deinit = case.startswith("deinit_")
     if deinit:
         gc.collect()
@@ -58,8 +64,9 @@ def check(case):
         del samples
     else:
         sample = audiocore.RawSample(SAMPLES, sample_rate=RATE)
-    limit = 70 if case == "deadline" else 1200
-    blocks = 1 if case == "deadline" else 2
+    check_timeout = case in ("progress", "deadline")
+    limit = 200 if check_timeout else 1200
+    blocks = 1 if check_timeout else 2
     assert audiopump.spawn(sample, blocks, status, sink="stub", loop=True,
                            pace=True, timeout_ms=limit) == -1
     try:
@@ -106,13 +113,20 @@ def check(case):
             audiopump.stop()
             assert audiopump.join(2000), "pump never stopped"
             assert sink.taken() == paused, "sink was called after stop"
-        elif case == "deadline":
-            time.sleep_ms(120)
+        elif check_timeout:
+            time.sleep_ms(250)
             audiopump.unpark()
-            assert audiopump.join(2000), "sink exceeded the block deadline"
+            assert audiopump.join(1200), "sink did not finish within its write timeout"
             written, calls = sink.taken()
-            assert CHUNK_BYTES * 2 <= written <= CHUNK_BYTES * (limit // 10), (written, calls)
-            assert struct.unpack_from("<Q", status, SINK_TIMEOUTS * 8)[0] == 1
+            timeouts = struct.unpack_from("<Q", status, SINK_TIMEOUTS * 8)[0]
+            print("%s: %d/%d bytes captured, %d writes, %d sink timeouts"
+                  % (case, written, len(PCM), calls, timeouts))
+            if case == "progress":
+                assert written == len(PCM), "sink truncated a block while making progress"
+                assert timeouts == 0
+            else:
+                assert (written, calls, timeouts) == (3 * CHUNK_BYTES, 4, 1)
+            assert capture[:written] == PCM[:written], "sink output changed"
     finally:
         audiopump.stop()
         assert audiopump.join(2000), "pump did not release its thread"
@@ -158,7 +172,7 @@ def check_repark(case):
 
 
 repark_cases = ("repark_boundary", "repark_mid")
-cases = ("resume", "boundary", "stop", "deadline",
+cases = ("resume", "boundary", "stop", "progress", "deadline",
          "deinit_resume", "deinit_stop", "deinit_in_flight", "deinit_retarget") + repark_cases
 if len(sys.argv) > 1:
     assert sys.argv[1] in cases

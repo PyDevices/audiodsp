@@ -894,12 +894,9 @@ static uint32_t AUDIODSP_HOT audiopump_emit_sink(audiopump_ctx_t *ctx,
         bool timed_out = false;
         const uint64_t s0 = audiopump_now_us();
         uint64_t parked_us = 0;
-        // About 10 ms of whole frames in each threaded write. The DMA sink
-        // uses a timeout for each wait for room, so a full block can take
-        // seconds at its normal playback rate. Other sinks get one deadline
-        // for the write, with time intentionally parked excluded.
-        const bool per_chunk = port->sink_dma_bytes != NULL;
-        const uint64_t limit_us = (uint64_t)ctx->sink_timeout_ms * 1000u;
+        // About 10 ms of whole frames in each threaded write. Each write
+        // gets its own timeout so a sink making progress can take longer
+        // to accept the whole block.
         uint32_t chunk = length;
         if (!ctx->service_mode && port->park_spin != NULL) {
             const uint32_t frames = ctx->stream_rate / 100u;
@@ -907,19 +904,10 @@ static uint32_t AUDIODSP_HOT audiopump_emit_sink(audiopump_ctx_t *ctx,
                 ? ctx->frame_bytes * frames : 2048u;
         }
         while (written < length && !ctx->stop && !audiopump_drop_requested(ctx)) {
-            uint32_t timeout_ms = ctx->sink_timeout_ms;
-            if (!per_chunk && written && timeout_ms) {
-                const uint64_t elapsed = audiopump_now_us() - s0 - parked_us;
-                if (elapsed >= limit_us) {
-                    timed_out = true;
-                    break;
-                }
-                timeout_ms = (uint32_t)((limit_us - elapsed + 999u) / 1000u);
-            }
             const uint32_t want = length - written < chunk
                 ? length - written : chunk;
             const uint32_t n = port->sink_write(buffer + written, want,
-                timeout_ms, &timed_out);
+                ctx->sink_timeout_ms, &timed_out);
             written += n;
             if (timed_out || n < want || written >= length || ctx->stop) {
                 break;
