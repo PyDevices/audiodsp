@@ -185,12 +185,14 @@ static uint32_t pumpsink_sink_write(const uint8_t *buffer, uint32_t length,
     }
     memcpy(pumpsink_buf + pumpsink_len, buffer, n);
     pumpsink_len += n;
-    // This sink runs inside service() on the interpreter thread. Retarget
-    // before returning so the pump still has the old block's result.
-    mp_obj_t sample = MP_STATE_VM(pumpsink_retarget_sample);
-    if (sample != MP_OBJ_NULL) {
-        audiopump_c_retarget(sample, 0);
-        MP_STATE_VM(pumpsink_retarget_sample) = MP_OBJ_NULL;
+    // In service mode the interpreter owns the sink write. Retarget here
+    // while the pump still has the old block's result.
+    if (!pumpsink_threaded) {
+        mp_obj_t sample = MP_STATE_VM(pumpsink_retarget_sample);
+        if (sample != MP_OBJ_NULL) {
+            audiopump_c_retarget(sample, 0);
+            MP_STATE_VM(pumpsink_retarget_sample) = MP_OBJ_NULL;
+        }
     }
     return pumpsink_lie ? length : n;
 }
@@ -359,6 +361,7 @@ static void pumpsink_pump_release(void) {
 // a port with no pump thread, even though they can test the decoder worker.
 static mp_obj_t pumpsink_enable_thread(void) {
     pthread_once(&pumpsink_lock_init_once, pumpsink_lock_init);
+    MP_STATE_VM(pumpsink_retarget_sample) = MP_OBJ_NULL;
     pumpsink_threaded = true;
     pumpsink_ops.lock_take = pumpsink_lock_take;
     pumpsink_ops.lock_give = pumpsink_lock_give;
@@ -406,6 +409,9 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_arm_obj, 2, 4, pumpsink_arm);
 
 static mp_obj_t pumpsink_retarget_on_write(mp_obj_t sample) {
+    if (pumpsink_threaded) {
+        mp_raise_ValueError(MP_ERROR_TEXT("retarget_on_write requires service mode"));
+    }
     MP_STATE_VM(pumpsink_retarget_sample) = sample;
     return mp_const_none;
 }

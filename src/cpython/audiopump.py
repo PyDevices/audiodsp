@@ -497,6 +497,9 @@ def _run_blocks(ctx, budget):
             ctx.swap_done = True
             ctx.fade_in = True
             ctx.fades += 1
+            # The result belongs to the block that just faded out.
+            result = GET_BUFFER_MORE_DATA
+            ctx.result = result
         ctx.bytes += length
         ctx.done += 1
         spent += 1
