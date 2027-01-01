@@ -15,6 +15,7 @@
 
 #include "audiocore/RawSample.h"
 #include "audiocore/__init__.h"
+#include "audiopump/audiopump.h"
 #include "cp_compat/argcheck.h"
 #include "cp_compat/context_manager_helpers.h"
 #include "cp_compat/objproperty.h"
@@ -46,13 +47,12 @@ void common_hal_audioio_rawsample_construct(audioio_rawsample_obj_t *self,
 }
 
 void common_hal_audioio_rawsample_deinit(audioio_rawsample_obj_t *self) {
-    // The whole body. mark_deinit is not the damage; the pointer
-    // nulling AFTER it is -- the funnel's guard has already let a
-    // pull in by then, and the pull writes into a buffer that has
-    // just become NULL. Detach under the lock, free afterwards.
     audiodsp_pump_lock_acquire();
-    audiodsp_rawsample_deinit(&self->shared_state);
+    // Refuse new pulls before waiting for the writer. Keep the PCM rooted
+    // through shared_state until the last user of the held block is done.
     audiosample_mark_deinit(&self->base);
+    audiopump_c_drop_held_block(MP_OBJ_FROM_PTR(self));
+    audiodsp_rawsample_deinit(&self->shared_state);
     audiodsp_pump_lock_release();
 }
 

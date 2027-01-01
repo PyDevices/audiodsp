@@ -5,9 +5,11 @@
 """Run the production pump against a clocked, blocking Unix test sink."""
 
 import array
+import gc
 import struct
 import sys
 import time
+import uctypes
 
 import _pumpsink as sink
 import audiocore
@@ -20,6 +22,7 @@ PARKED = 7
 SINK_TIMEOUTS = 14
 SAMPLES = array.array("h", range(RATE * 2 // 5))
 PCM = bytes(SAMPLES)
+REPLACEMENT = b"\xa5" * len(PCM)
 
 
 def wait_for(predicate):
@@ -29,11 +32,32 @@ def wait_for(predicate):
         time.sleep_ms(1)
 
 
+def reclaim_buffer(address):
+    # MicroPython's GC uses its own heap. Prove it has handed out the very
+    # same allocation before looking for the replacement bytes in the sink.
+    gc.collect()
+    candidates = []
+    for _ in range(16):
+        candidate = bytearray(REPLACEMENT)
+        if uctypes.addressof(candidate) == address:
+            return candidate
+        candidates.append(candidate)
+    raise AssertionError("could not reuse the deinitialised sample's buffer")
+
+
 def check(case):
     capture = bytearray(len(PCM) * 2)
     status = bytearray(audiopump.STATUS_BYTES)
     sink.arm(capture, len(capture))
-    sample = audiocore.RawSample(SAMPLES, sample_rate=RATE)
+    deinit = case.startswith("deinit_")
+    if deinit:
+        gc.collect()
+        samples = array.array("h", PCM)
+        address = uctypes.addressof(samples)
+        sample = audiocore.RawSample(samples, sample_rate=RATE)
+        del samples
+    else:
+        sample = audiocore.RawSample(SAMPLES, sample_rate=RATE)
     limit = 70 if case == "deadline" else 1200
     blocks = 1 if case == "deadline" else 2
     assert audiopump.spawn(sample, blocks, status, sink="stub", loop=True,
@@ -42,14 +66,32 @@ def check(case):
         # The first write blocks in the sink until the park request wakes it.
         wait_for(lambda: sink.taken()[1] != 0)
         assert sink.taken() == (0, 1)
-        assert sink.park_in_write(200000), "did not park within a chunk"
-        paused = sink.taken()
-        assert paused == (CHUNK_BYTES, 1), ("park did not land at the first chunk", paused)
-        assert struct.unpack_from("<Q", status, PARKED * 8)[0] == 1
-        time.sleep_ms(25)
-        assert sink.taken() == paused, "wrote while paused"
+        if case != "deinit_in_flight":
+            assert sink.park_in_write(200000), "did not park within a chunk"
+            paused = sink.taken()
+            assert paused == (CHUNK_BYTES, 1), ("park did not land at the first chunk", paused)
+            assert struct.unpack_from("<Q", status, PARKED * 8)[0] == 1
+            time.sleep_ms(25)
+            assert sink.taken() == paused, "wrote while paused"
 
-        if case == "resume":
+        if deinit:
+            if case == "deinit_retarget":
+                audiopump.retarget(audiocore.RawSample(SAMPLES, sample_rate=RATE))
+            sample.deinit()
+            reclaimed = reclaim_buffer(address)
+            if case != "deinit_in_flight":
+                assert sink.taken() == paused, "deinit wrote while paused"
+            if case == "deinit_stop":
+                audiopump.stop()
+            else:
+                audiopump.unpark()
+            assert audiopump.join(2000), "pump still held a deinitialised sample"
+            written, _ = sink.taken()
+            assert written >= CHUNK_BYTES, "sink did not finish its first chunk"
+            expected = PCM[:CHUNK_BYTES] + PCM if case == "deinit_retarget" else PCM[:written]
+            assert capture[:written] == expected, "sink output changed after deinit"
+            assert reclaimed == REPLACEMENT
+        elif case == "resume":
             audiopump.unpark()
             assert audiopump.join(2000), "pump never finished the two blocks"
             assert sink.taken()[0] == len(capture), "short output after resume"
@@ -77,7 +119,8 @@ def check(case):
     print("PASS threaded sink", case)
 
 
-cases = ("resume", "boundary", "stop", "deadline")
+cases = ("resume", "boundary", "stop", "deadline",
+         "deinit_resume", "deinit_stop", "deinit_in_flight", "deinit_retarget")
 if len(sys.argv) > 1:
     assert sys.argv[1] in cases
     cases = (sys.argv[1],)

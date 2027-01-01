@@ -281,6 +281,7 @@ typedef struct {
     volatile bool park_mid;
     volatile bool parked;       // at a block boundary
     volatile bool parked_mid;   // a sink write still holds the block
+    mp_obj_t drop_sample;       // deinit asked to drop this sample's held block
     volatile bool finished;
     // The pump is asleep waiting for room in the output ring. The DRAIN reads
     // this, on the interpreter thread, and wakes the pump when it has given
@@ -444,12 +445,9 @@ static audiopump_ctx_t audiopump_ctx;
 // ctx.service_mode, and that comes from whether a driver supplied a thread.
 static bool audiopump_live;
 
-// The control side's wait, in the two places the interpreter has to hold for
-// the pump: park()'s poll and teardown's bounded wait. The driver's, because
-// one of its callers is a finaliser and mp_hal_delay_ms ends in
-// mp_handle_pending, which can raise -- on esp32 that was a vTaskDelay written
-// out by hand. mp_hal_delay_us is the fallback and does not raise on any port
-// here.
+// The driver's wait keeps pending Python work out of teardown and the wait
+// for a held block. mp_hal_delay_ms can raise through mp_handle_pending.
+// mp_hal_delay_us is safe on ports without a driver's wait.
 static void audiopump_wait_us(uint64_t us) {
     const audiodsp_port_ops_t *port = audiodsp_port();
     if (port->sleep_us != NULL) {
@@ -610,6 +608,12 @@ MP_REGISTER_ROOT_POINTER(mp_obj_t audiopump_held[10]);
 #define AUDIOPUMP_HELD_EVENTS (4)
 #define AUDIOPUMP_HELD_TAP (5)
 
+static inline bool audiopump_drop_requested(const audiopump_ctx_t *ctx) {
+    const mp_obj_t sample = AUDIOPUMP_LOAD_ACQ(&ctx->drop_sample);
+    return sample != MP_OBJ_NULL && sample == AUDIOPUMP_LOAD_ACQ(
+        &MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK]);
+}
+
 // Counters shared by output, fade and park.
 typedef struct {
     uint64_t ring_ovf;
@@ -683,7 +687,8 @@ static void AUDIODSP_HOT audiopump_emit_front(audiopump_ctx_t *ctx,
     if (ctx->ring != NULL && length) {
         if (!ctx->service_mode && port->park_spin != NULL
             && length <= ctx->ring_len) {
-            while (!ctx->stop && !audiopump_ring_room(ctx, length)) {
+            while (!ctx->stop && !audiopump_ring_room(ctx, length)
+                   && !audiopump_drop_requested(ctx)) {
                 ctx->ring_wait = true;
                 port->park_spin(AUDIOPUMP_RING_WAIT_US);
             }
@@ -766,7 +771,7 @@ static uint32_t AUDIODSP_HOT audiopump_csink_write(audiopump_ctx_t *ctx,
     const uint64_t limit_us = (uint64_t)ctx->sink_timeout_ms * 1000ULL;
     uint32_t written = 0;
     uint64_t full_since = 0;
-    while (written < length) {
+    while (written < length && !audiopump_drop_requested(ctx)) {
         if (ctx->csink_gone) {
             return length;
         }
@@ -818,7 +823,7 @@ static uint32_t AUDIODSP_HOT audiopump_csink_write(audiopump_ctx_t *ctx,
 }
 
 // A pause that arrived while a block was being written: stay here, with the
-// rest of the block in hand, until unpark() or stop. The graph is not touched.
+// rest of the block in hand, until unpark(), stop or deinit drops the block.
 // Returns how long it waited.
 static uint64_t AUDIODSP_HOT audiopump_park_in_write(audiopump_ctx_t *ctx,
     const audiodsp_port_ops_t *port, audiopump_out_t *out) {
@@ -827,7 +832,8 @@ static uint64_t AUDIODSP_HOT audiopump_park_in_write(audiopump_ctx_t *ctx,
     ctx->status[STATUS_PARKED] = 1;
     ctx->status[STATUS_PARKS] = ++out->parks;
     ctx->parked_mid = true;
-    while (ctx->park_req && ctx->park_mid && !ctx->stop) {
+    while (ctx->park_req && ctx->park_mid && !ctx->stop
+           && !audiopump_drop_requested(ctx)) {
         port->park_spin(AUDIOPUMP_RING_WAIT_US);
     }
     ctx->parked_mid = false;
@@ -884,7 +890,7 @@ static uint32_t AUDIODSP_HOT audiopump_emit_sink(audiopump_ctx_t *ctx,
             chunk = ctx->frame_bytes && frames
                 ? ctx->frame_bytes * frames : 2048u;
         }
-        while (written < length && !ctx->stop) {
+        while (written < length && !ctx->stop && !audiopump_drop_requested(ctx)) {
             uint32_t timeout_ms = ctx->sink_timeout_ms;
             if (!per_chunk && written && timeout_ms) {
                 const uint64_t elapsed = audiopump_now_us() - s0 - parked_us;
@@ -946,7 +952,7 @@ static void AUDIODSP_HOT audiopump_emit_faded(audiopump_ctx_t *ctx,
     }
     const uint32_t total = length / frame;
     uint32_t done = 0;
-    while (done < length && !ctx->stop) {
+    while (done < length && !ctx->stop && !audiopump_drop_requested(ctx)) {
         uint32_t n = length - done;
         if (n > chunk) {
             n = chunk;
@@ -1514,8 +1520,9 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         }
         audiodsp_status_t status = audiodsp_sample_get(&ctx->source, false, 0,
             &buffer, &length, &result);
-        if (root_block) {
-            MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK] = ctx->sample;
+        if (root_block && buffer != NULL) {
+            AUDIOPUMP_STORE_REL(
+                &MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK], ctx->sample);
         }
         audiodsp_pump_lock_release_pump();
         AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_DIGEST);
@@ -1598,7 +1605,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             ctx->fade_in = false;
         }
         if (root_block) {
-            MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK] = MP_OBJ_NULL;
+            AUDIOPUMP_STORE_REL(
+                &MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK], MP_OBJ_NULL);
         }
         if (swapping && !ctx->stop) {
             if (kept) {
@@ -1712,7 +1720,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
     }
 
     if (root_block) {
-        MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK] = MP_OBJ_NULL;
+        AUDIOPUMP_STORE_REL(
+            &MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK], MP_OBJ_NULL);
     }
     ctx->acc_digest = digest;
     ctx->acc_blocks = blocks;
@@ -2398,6 +2407,28 @@ static mp_obj_t audiopump_join(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiopump_join_obj, 0, 1,
     audiopump_join);
+
+void audiopump_c_drop_held_block(mp_obj_t sample) {
+    mp_obj_t *held = &MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK];
+    if (AUDIOPUMP_LOAD_ACQ(held) != sample) {
+        return;
+    }
+    // A live retarget may already have replaced ctx.sample. Drop only this
+    // block, leaving any pause in effect for the block boundary.
+    AUDIOPUMP_STORE_REL(&audiopump_ctx.drop_sample, sample);
+    audiodsp_pump_lock_release();
+    const audiodsp_port_ops_t *port = audiodsp_port();
+    if (port->thread_wake != NULL) {
+        port->thread_wake();
+    }
+    while (AUDIOPUMP_LOAD_ACQ(held) == sample) {
+        audiopump_wait_us(1000);
+    }
+    audiodsp_pump_lock_acquire();
+    if (AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.drop_sample) == sample) {
+        AUDIOPUMP_STORE_REL(&audiopump_ctx.drop_sample, MP_OBJ_NULL);
+    }
+}
 
 void audiopump_c_stop(void) {
     audiopump_ctx.stop = true;
