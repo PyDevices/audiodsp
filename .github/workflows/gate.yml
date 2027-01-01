@@ -19,12 +19,7 @@ permissions:
   statuses: read
   contents: read
   pull-requests: read
-concurrency:
-  # One evaluation per commit at a time; a newer one queues behind it and
-  # replaces any older queued one. Never cancel a run that may be posting.
-  group: gate-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || (github.event_name == 'status' && github.event.sha) || github.sha }}
-  cancel-in-progress: false
 jobs:
   gate:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.name != 'Gate'
-    uses: PyDevices/.github/.github/workflows/reusable-gate.yml@publishing-v40
+    uses: PyDevices/.github/.github/workflows/reusable-gate.yml@publishing-v41
