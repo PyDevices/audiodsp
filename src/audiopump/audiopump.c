@@ -274,6 +274,11 @@ typedef struct {
     bool conv_signed;
     volatile bool stop;
     volatile bool park_req;
+    // The park being asked for may take effect between the chunks of a block
+    // still being written, and not only between blocks. Only a caller that
+    // leaves the graph alone until unpark() may ask (a pause): the rest of
+    // the block is kept, and goes out after unpark().
+    volatile bool park_mid;
     volatile bool parked;
     volatile bool finished;
     // The pump is asleep waiting for room in the output ring. The DRAIN reads
@@ -788,6 +793,23 @@ static uint32_t AUDIODSP_HOT audiopump_csink_write(audiopump_ctx_t *ctx,
     return written;
 }
 
+// A pause that arrived while a block was being written: stay here, with the
+// rest of the block in hand, until unpark() or stop. The graph is not touched.
+// Returns how long it waited.
+static uint64_t AUDIODSP_HOT audiopump_park_in_write(audiopump_ctx_t *ctx,
+    const audiodsp_port_ops_t *port) {
+    const uint64_t start = audiopump_now_us();
+    ctx->status[STATUS_PARKED] = 1;
+    ctx->parked = true;
+    while (ctx->park_req && ctx->park_mid && !ctx->stop
+           && port->park_spin != NULL) {
+        port->park_spin(AUDIOPUMP_RING_WAIT_US);
+    }
+    ctx->parked = false;
+    ctx->status[STATUS_PARKED] = 0;
+    return audiopump_now_us() - start;
+}
+
 // The sink: what it took.
 static uint32_t AUDIODSP_HOT audiopump_emit_sink(audiopump_ctx_t *ctx,
     const audiodsp_port_ops_t *port, const uint8_t *buffer, uint32_t length,
@@ -823,9 +845,32 @@ static uint32_t AUDIODSP_HOT audiopump_emit_sink(audiopump_ctx_t *ctx,
         }
         bool timed_out = false;
         const uint64_t s0 = audiopump_now_us();
-        written = port->sink_write(buffer, length,
-            ctx->sink_timeout_ms, &timed_out);
-        out->sink_us += audiopump_now_us() - s0;
+        uint64_t parked_us = 0;
+        // In chunks of about 10 ms, so a pause asked for while a long block
+        // is being written lands within a chunk or two and not after the
+        // whole block: a looped one-second sample is one block.
+        uint32_t chunk = length;
+        if (!ctx->service_mode) {
+            chunk = ctx->pace_rate && ctx->frame_bytes
+                ? ctx->frame_bytes * (ctx->pace_rate / 100u) : 2048u;
+            if (chunk < 256u) {
+                chunk = 256u;
+            }
+        }
+        while (written < length) {
+            const uint32_t want = length - written < chunk
+                ? length - written : chunk;
+            const uint32_t n = port->sink_write(buffer + written, want,
+                ctx->sink_timeout_ms, &timed_out);
+            written += n;
+            if (timed_out || n < want || written >= length || ctx->stop) {
+                break;
+            }
+            if (ctx->park_req && ctx->park_mid && !ctx->park_fade) {
+                parked_us += audiopump_park_in_write(ctx, port);
+            }
+        }
+        out->sink_us += audiopump_now_us() - s0 - parked_us;
         if (timed_out) {
             out->sink_timeouts++;
         }
@@ -1903,6 +1948,7 @@ static void audiopump_teardown(bool release_guard) {
     #endif
     audiopump_ctx.stop = true;
     audiopump_ctx.park_req = false;
+    audiopump_ctx.park_mid = false;
     if (audiopump_ctx.service_mode) {
         audiodsp_pump_lock_acquire();
         audiopump_tail_drop(&audiopump_ctx, false);
@@ -2325,6 +2371,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiopump_join_obj, 0, 1,
 void audiopump_c_stop(void) {
     audiopump_ctx.stop = true;
     audiopump_ctx.park_req = false;
+    audiopump_ctx.park_mid = false;
     if (audiopump_ctx.service_mode) {
         audiodsp_pump_lock_acquire();
         audiopump_tail_drop(&audiopump_ctx, false);
@@ -2432,7 +2479,7 @@ static void audiopump_settle_swap(void) {
     }
 }
 
-static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade) {
+static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade, bool mid) {
     audiopump_settle_swap();
     if (!audiopump_live || audiopump_ctx.finished) {
         return true;
@@ -2441,6 +2488,7 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade) {
         audiopump_fade_scratch(MP_OBJ_NULL);
     }
     audiopump_ctx.park_fade = fade;
+    audiopump_ctx.park_mid = mid && !fade;
     audiopump_ctx.park_req = true;
     // Wake it, because it may be asleep on a full output ring and nothing else
     // is going to drain that ring while this call is waiting for it to park.
@@ -2480,6 +2528,7 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade) {
     // and carries on; the caller never touched the graph, so that is right.
     audiopump_ctx.park_req = false;
     audiopump_ctx.park_fade = false;
+    audiopump_ctx.park_mid = false;
     {
         const audiodsp_port_ops_t *port = audiodsp_port();
         if (port->thread_wake != NULL) {
@@ -2490,7 +2539,14 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade) {
 }
 
 bool audiopump_c_park(uint32_t timeout_us) {
-    return audiopump_c_park_fade(timeout_us, false);
+    return audiopump_c_park_fade(timeout_us, false, false);
+}
+
+// A park that may land inside a block being written, for a caller that leaves
+// the graph alone until unpark(): a pause. The rest of the block goes out
+// after unpark(), so a resume carries on from where it stopped.
+bool audiopump_c_park_in_write(uint32_t timeout_us) {
+    return audiopump_c_park_fade(timeout_us, false, true);
 }
 
 // park(timeout_us=100000, *, fade=False). With fade=True it is a park with a
@@ -2508,7 +2564,7 @@ static mp_obj_t audiopump_park(size_t n_args, const mp_obj_t *pos_args,
     mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed),
         allowed, args);
     return mp_obj_new_bool(audiopump_c_park_fade(
-        (uint32_t)args[ARG_timeout_us].u_int, args[ARG_fade].u_bool));
+        (uint32_t)args[ARG_timeout_us].u_int, args[ARG_fade].u_bool, false));
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(audiopump_park_obj, 0, audiopump_park);
 
@@ -2724,6 +2780,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(audiopump_retarget_obj, 1,
 void audiopump_c_unpark(void) {
     audiopump_ctx.park_req = false;
     audiopump_ctx.park_fade = false;
+    audiopump_ctx.park_mid = false;
     const audiodsp_port_ops_t *port = audiodsp_port();
     if (port->thread_wake != NULL) {
         port->thread_wake();
