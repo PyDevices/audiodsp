@@ -131,8 +131,9 @@ def spawn(
         stack: The thread's stack in bytes, on ports that need one.
         psram: Whether the thread's stack goes in PSRAM, where the port has
             it.
-        timeout_ms: How long the pump waits on a full sink before counting a
-            timeout.
+        timeout_ms: How long the pump waits for a sink write before counting
+            a timeout. DMA sinks apply this limit to each chunk of about
+            10 ms of audio. C sinks apply it while the sink makes no progress.
         pace: On a desktop, pull at the graph's own sample rate in real time.
         loop: Rewind the tail and carry on when it reports it is done, as
             ``audiobusio.I2SOut.play(sample, loop=True)`` does.

@@ -81,6 +81,7 @@ bool audiopump_c_park(uint32_t timeout_us);
 // it is writing. The caller must not touch the graph until audiopump_c_unpark().
 bool audiopump_c_park_in_write(uint32_t timeout_us);
 void audiopump_c_unpark(void);
+// True only at a block boundary, where the caller can rewire the graph.
 bool audiopump_c_parked(void);
 // Layout of the status bytearray: 34 x uint64_t, little endian, written by
 // the loop and read by Python with struct.unpack_from. Here as well as in
