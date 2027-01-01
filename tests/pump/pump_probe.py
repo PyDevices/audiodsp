@@ -8,8 +8,8 @@
 
 Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
-``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``, ``hotmem``,
-``park`` (all by default).
+``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``,
+``retarget_room``, ``hotmem``, ``park`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
@@ -1897,6 +1897,39 @@ def fade_retarget_eof(_fault):
     return ok
 
 
+def retarget_room(_fault):
+    """Retarget onto larger blocks when the ring has room for a smaller one."""
+    if audiopump.threaded():
+        return say("retarget_room", True, "skipped: the pump has a thread here, so no service mode")
+    small, large = 64, BLOCK_FRAMES
+    small_bytes, large_bytes = small * CHANNELS * 2, large * CHANNELS * 2
+    ring = bytearray(large_bytes * 2)
+    out = bytearray(len(ring))
+    block = status()
+    audiopump.spawn(_flat(8000, small), 1 << 30, block, ring=ring, loop=True)
+    drained = 0
+    try:
+        # Fill the ring with the small tail, then take a little out: room for
+        # the small block, not for one of the new tail's.
+        audiopump.service(0)
+        drained += audiopump.drain(memoryview(out)[:small_bytes * 2])
+        room = len(ring) - (read(block)[1] - drained)
+        audiopump.retarget(_flat(-6000, large), loop=True)
+        for _ in range(8):
+            audiopump.service(1)
+            drained += audiopump.drain(out)
+        pulled = read(block)[1]
+        dropped = struct.unpack_from("<Q", block, 10 * 8)[0]
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+    good = small_bytes <= room < large_bytes and dropped == 0 and drained == pulled
+    return say("retarget_room", good,
+               "%d bytes of room for a %d-byte block, %d blocks dropped, "
+               "%d of %d bytes pulled reached the ring"
+               % (room, large_bytes, dropped, drained, pulled))
+
+
 # --- park --------------------------------------------------------------------
 
 
@@ -1953,7 +1986,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
          ("graph", graph), ("table", table), ("tail", tail),
          ("switch", switch), ("retarget_eof", retarget_eof),
-         ("fade_retarget_eof", fade_retarget_eof), ("csink", csink), ("hotmem", hotmem),
+         ("fade_retarget_eof", fade_retarget_eof),
+         ("retarget_room", retarget_room), ("csink", csink), ("hotmem", hotmem),
          ("park", park))
 
 

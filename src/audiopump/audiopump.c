@@ -657,6 +657,13 @@ static inline bool audiopump_ring_room(audiopump_ctx_t *ctx, uint32_t length) {
            <= ctx->ring_len;
 }
 
+// Service mode: is there room in the ring for a whole block of the current
+// tail?
+static inline bool audiopump_service_room(const audiopump_ctx_t *ctx) {
+    const uint32_t need = ctx->max_block_bytes ? ctx->max_block_bytes : 1;
+    return ctx->ring_len - (ctx->ring_w - ctx->ring_r) >= need;
+}
+
 // One stretch of output: the ring, the tap, the clock and the sink, in that
 // order -- the order the loop has always used, so now() is published after
 // the ring and the tap and before the sink write. `clock_bytes` is how much
@@ -1294,10 +1301,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         // thread the loop SLEEPS here, and a `stop` or a `park` still gets
         // through on the next turn because both of them wake it.
         if (ctx->service_mode && ctx->ring != NULL) {
-            const uint32_t level = ctx->ring_w - ctx->ring_r;
-            const uint32_t room = ctx->ring_len - level;
-            const uint32_t need = ctx->max_block_bytes ? ctx->max_block_bytes : 1;
-            if (room < need) {
+            if (!audiopump_service_room(ctx)) {
                 why = AUDIOPUMP_SERVICE_FULL;
                 break;
             }
@@ -1492,6 +1496,15 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             ctx->max_block_bytes = (uint32_t)
                 ((audiosample_base_t *)MP_OBJ_TO_PTR(ctx->sample))
                 ->max_buffer_length;
+            // Service mode checked the ring's room against the old tail's
+            // block. Check it again for the new tail's, and pull once the
+            // ring has drained rather than drop the block.
+            if (ctx->service_mode && ctx->ring != NULL
+                && !audiopump_service_room(ctx)) {
+                audiodsp_pump_lock_release_pump();
+                why = AUDIOPUMP_SERVICE_FULL;
+                break;
+            }
         }
         // The net under the finaliser, and it has to be INSIDE the lock and
         // AFTER the retarget: a retarget to a different class legitimately
