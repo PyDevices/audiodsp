@@ -663,13 +663,17 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
     new tail. With `fade`, the current tail's next block goes out faded to
     silence and the new tail's first block fades in. The swap happens inside
     the next `service()`, so this returns False: there is no thread to wait
-    for. Without `fade` it returns None, as it always has.
+    for. Without `fade` it returns None, as it always has. Raises
+    RuntimeError once a spawned pump has stopped, because nothing would play
+    the new tail.
     """
     del timeout_us
     _refuse_unpumpable(sample)
     _check(sample)
     ctx = _ctx
-    if fade and _live and not ctx.finished:
+    if _live and ctx.finished:
+        raise RuntimeError("the pump has stopped; spawn it again")
+    if fade and _live:
         ctx.swap_sample = sample
         ctx.swap_loop = -1 if loop is None else (1 if loop else 0)
         ctx.swap_done = False

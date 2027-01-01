@@ -289,6 +289,10 @@ typedef struct {
     volatile bool parked;       // at a block boundary
     mp_obj_t drop_sample;       // deinit asked to drop this sample's held block
     volatile bool finished;
+    // The loop decided, under the pump lock, that a one-shot tail is over.
+    // A retarget that takes the lock after this raises rather than return as
+    // though the new tail will play.
+    bool ended;
     // The pump is asleep waiting for room in the output ring. The DRAIN reads
     // this, on the interpreter thread, and wakes the pump when it has given
     // space back. A stale read either way costs nothing: a stale true is one
@@ -1166,19 +1170,39 @@ static void audiopump_adopt(audiopump_ctx_t *ctx, mp_obj_t sample,
         ((audiosample_base_t *)MP_OBJ_TO_PTR(sample))->max_buffer_length;
 }
 
+// Adopt a pending fading swap. Call with the pump lock held.
+static bool audiopump_swap_locked(audiopump_ctx_t *ctx) {
+    if (!ctx->swap_req) {
+        return false;
+    }
+    audiopump_adopt(ctx, ctx->swap_sample, ctx->swap_protocol, ctx->swap_loop);
+    ctx->swap_req = false;
+    ctx->fade_in = true;
+    ctx->fades++;
+    ctx->swap_done = true;
+    return true;
+}
+
 // The old tail's last block is out, faded; now the swap, under the lock, and
 // the new tail's first block fades in.
 static void audiopump_swap_now(audiopump_ctx_t *ctx) {
     audiodsp_pump_lock_acquire_pump();
-    if (ctx->swap_req) {
-        audiopump_adopt(ctx, ctx->swap_sample, ctx->swap_protocol,
-            ctx->swap_loop);
-        ctx->swap_req = false;
-        ctx->fade_in = true;
-        ctx->fades++;
-        ctx->swap_done = true;
-    }
+    (void)audiopump_swap_locked(ctx);
     audiodsp_pump_lock_release_pump();
+}
+
+// A one-shot tail has played its last block. True if the pump ends here.
+// The decision is made under the lock a retarget takes, so a retarget either
+// lands before it and plays, or after it and raises. One that got in first
+// keeps the pump going: a plain one is adopted at the top of the next pull,
+// and a fading one swaps now and fades in, as it would after a last block.
+static bool audiopump_one_shot_ends(audiopump_ctx_t *ctx) {
+    audiodsp_pump_lock_acquire_pump();
+    const bool ends = !AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)
+        && !audiopump_swap_locked(ctx);
+    ctx->ended = ends;
+    audiodsp_pump_lock_release_pump();
+    return ends;
 }
 
 // Service mode: the rest of a block the sink didn't take, before anything
@@ -1283,8 +1307,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             }
             if (ctx->tail.end) {
                 ctx->tail.end = false;
-                error = 3;
-                break;
+                if (audiopump_one_shot_ends(ctx)) {
+                    error = 3;
+                    break;
+                }
             }
             continue;
         }
@@ -1577,11 +1603,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // Keep an empty looping source from spinning without output.
             const bool eof = result == AUDIODSP_BUFFER_DONE && length == 0
                 && !ctx->loop;
-            // A fading swap was waiting for this block, and there is none to
-            // fade out: the old tail has ended by itself. Swap now and fade
-            // the new tail in, as the swap after a last block would.
-            if (eof && swapping && !ctx->stop) {
-                audiopump_swap_now(ctx);
+            // A retarget that got in first, plain or fading, plays instead.
+            if (eof && !ctx->stop && !audiopump_one_shot_ends(ctx)) {
                 result = AUDIODSP_BUFFER_MORE_DATA;
                 continue;
             }
@@ -1724,6 +1747,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
                     ctx->tail.end = true;
                     why = AUDIOPUMP_SERVICE_FULL;
                     break;
+                }
+                if (!ctx->stop && !audiopump_one_shot_ends(ctx)) {
+                    result = AUDIODSP_BUFFER_MORE_DATA;
+                    continue;
                 }
                 error = 3;
                 break;
@@ -2124,7 +2151,7 @@ void audiopump_arm_guard(void) {
 }
 
 bool audiopump_is_running(void) {
-    return audiopump_live && !audiopump_ctx.finished;
+    return audiopump_live && !audiopump_ctx.finished && !audiopump_ctx.ended;
 }
 
 static mp_obj_t audiopump_running(void) {
@@ -2750,6 +2777,18 @@ static mp_obj_t audiopump_driver(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(audiopump_driver_obj, audiopump_driver);
 
+// A spawned pump that has stopped, or decided to, pulls nothing more. Read
+// under the lock: a one-shot's end is decided under it
+// (audiopump_one_shot_ends), so a retarget is either in time or told.
+static bool audiopump_pump_over(void) {
+    return audiopump_live && (audiopump_ctx.ended || audiopump_ctx.finished);
+}
+
+static MP_NORETURN void audiopump_raise_over(void) {
+    mp_raise_msg(&mp_type_RuntimeError,
+        MP_ERROR_TEXT("the pump has stopped; spawn it again"));
+}
+
 // Point the pump at a different tail. The handoff page's registry entry, cut
 // down to the one thing the spike needs: a helper that swaps the effect class
 // parks, builds the new graph, retargets, unparks. The protocol lookup and
@@ -2772,6 +2811,10 @@ void audiopump_c_retarget(mp_obj_t sample, int loop) {
     audiosample_check_for_deinit(MP_OBJ_TO_PTR(sample));
     audiopump_settle_swap();
     audiodsp_pump_lock_acquire();
+    if (audiopump_pump_over()) {
+        audiodsp_pump_lock_release();
+        audiopump_raise_over();
+    }
     MP_STATE_VM(audiopump_held)[0] = sample;
     // A plain retarget overrides a fading one still waiting for its block:
     // the latest call is the tail that plays.
@@ -2819,6 +2862,11 @@ static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
     audiopump_fade_scratch(sample);
     MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = sample;
     audiodsp_pump_lock_acquire();
+    if (audiopump_pump_over()) {
+        audiodsp_pump_lock_release();
+        MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = MP_OBJ_NULL;
+        audiopump_raise_over();
+    }
     audiopump_ctx.swap_sample = sample;
     audiopump_ctx.swap_protocol = protocol;
     audiopump_ctx.swap_loop = loop;

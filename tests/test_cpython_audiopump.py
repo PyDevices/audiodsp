@@ -176,6 +176,17 @@ class ParkStopAndRetarget(Base):
         self.assertEqual(words(block)[5], 3)          # the source ran out
         self.assertFalse(audiopump.running())
 
+    def test_retarget_after_a_one_shot_ends_raises(self):
+        # Nothing is left to play the new tail, so retarget says so.
+        source = audiocore.RawSample(tone(FRAMES), sample_rate=RATE,
+                                     channel_count=2)
+        audiopump.spawn(source, 1000, status(), ring=bytearray(65536))
+        audiopump.service()
+        self.assertFalse(audiopump.running())
+        for fade in (False, True):
+            with self.assertRaises(RuntimeError):
+                audiopump.retarget(source, fade=fade)
+
     def test_retarget_carries_the_loop_flag(self):
         mixer, _source = graph()
         audiopump.spawn(mixer, 1000, status(), ring=bytearray(65536))

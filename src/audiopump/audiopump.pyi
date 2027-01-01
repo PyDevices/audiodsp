@@ -288,6 +288,8 @@ def retarget(
     Raises:
         ValueError: The graph contains a file-backed source, or the sample
             was deinitialised.
+        RuntimeError: The pump has stopped, or a one-shot tail has played
+            out, so nothing would play the new tail. Spawn it again.
     """
 
 def reset(sample: _AudioSample, /) -> None:

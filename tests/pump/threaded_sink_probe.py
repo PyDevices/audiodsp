@@ -171,9 +171,54 @@ def check_repark(case):
     print("PASS threaded sink", case)
 
 
+def check_end(case):
+    # A one-shot plays out, and the pump is held on its way out: its loop has
+    # ended, but it has not said finished yet. A retarget there used to return
+    # as though the new tail would play, and then nothing played it.
+    short = SAMPLES[:RATE // 10]
+    capture = bytearray(len(short) * 4)
+    status = bytearray(audiopump.STATUS_BYTES)
+    sink.arm(capture, len(capture))
+    sink.hold_end(True)
+    raised = None
+    try:
+        sample = audiocore.RawSample(short, sample_rate=RATE)
+        assert audiopump.spawn(sample, 100, status, sink="stub", loop=False,
+                               timeout_ms=1200) == -1
+        wait_for(lambda: sink.taken()[1] != 0)
+        audiopump.unpark()      # end the first write's wait for a park
+        started = time.ticks_ms()
+        while not sink.end_held():
+            assert time.ticks_diff(time.ticks_ms(), started) < 2000, "pump did not end"
+            time.sleep_ms(1)
+        replacement = audiocore.RawSample(array.array("h", [-1000] * len(short)),
+                                          sample_rate=RATE)
+        try:
+            if case == "end_retarget_fade":
+                audiopump.retarget(replacement, loop=False, fade=True)
+            else:
+                audiopump.retarget(replacement, loop=False)
+        except RuntimeError as err:
+            raised = err
+    finally:
+        sink.hold_end(False)
+        audiopump.stop()
+        assert audiopump.join(2000), "pump did not release its thread"
+    written = sink.taken()[0]
+    played = capture[len(short) * 2:written].count(b"\x18\xfc") * 2
+    print("%s: raised %r, %d of %d bytes, %d bytes of the new tail"
+          % (case, raised, written, len(capture), played))
+    assert capture[:len(short) * 2] == bytes(short), "the one-shot changed"
+    assert raised is not None or played == len(short) * 2, \
+        "retarget returned, and the new tail never played"
+    print("PASS threaded sink", case)
+
+
+end_cases = ("end_retarget", "end_retarget_fade")
 repark_cases = ("repark_boundary", "repark_mid")
 cases = ("resume", "boundary", "stop", "progress", "deadline",
-         "deinit_resume", "deinit_stop", "deinit_in_flight", "deinit_retarget") + repark_cases
+         "deinit_resume", "deinit_stop", "deinit_in_flight", "deinit_retarget") \
+    + repark_cases + end_cases
 if len(sys.argv) > 1:
     assert sys.argv[1] in cases
     cases = (sys.argv[1],)
@@ -182,5 +227,7 @@ assert audiopump.driver() == "sinkstub" and audiopump.threaded()
 for name in cases:
     if name in repark_cases:
         check_repark(name)
+    elif name in end_cases:
+        check_end(name)
     else:
         check(name)
