@@ -8,7 +8,7 @@
 
 Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
-``tail``, ``switch``, ``hotmem``, ``park`` (all by default).
+``tail``, ``switch``, ``retarget_eof``, ``hotmem``, ``park`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
@@ -1804,6 +1804,34 @@ def switch(fault):
     return ok
 
 
+def retarget_eof(_fault):
+    """Retarget during the sink write of a one-shot's final block."""
+    try:
+        import _pumpsink
+    except ImportError:
+        return say("retarget_eof", True, "skipped: this build has no _pumpsink test driver")
+
+    old_level = 8000
+    new_level = -6000
+
+    def run(block):
+        audiopump.spawn(_flat(old_level), 4, block, sink="stub", loop=False)
+        _pumpsink.retarget_on_write(_flat(new_level))
+        _tail_service(block, lambda why: why == 3, limit=4)
+
+    ok = True
+    block_bytes = BLOCK_FRAMES * CHANNELS * 2
+    for step in (block_bytes, block_bytes // 2):
+        got, writes = _tail_capture(step, False, run)
+        want = bytes(array("h", [old_level] * (step // 2)
+                           + [new_level] * (BLOCK_FRAMES * CHANNELS)))
+        ok = say("retarget_eof", bytes(got) == want,
+                 "%d-byte sink step, %d of %d bytes in %d writes, "
+                 "%d frames from the new sample"
+                 % (step, len(got), len(want), writes, _frames(got).count(new_level))) and ok
+    return ok
+
+
 # --- park --------------------------------------------------------------------
 
 
@@ -1859,7 +1887,7 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
          ("graph", graph), ("table", table), ("tail", tail),
-         ("switch", switch), ("csink", csink), ("hotmem", hotmem),
+         ("switch", switch), ("retarget_eof", retarget_eof), ("csink", csink), ("hotmem", hotmem),
          ("park", park))
 
 

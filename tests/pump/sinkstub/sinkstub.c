@@ -124,6 +124,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_framing_growth_obj, pumpsink_framing_g
 #endif
 
 MP_REGISTER_ROOT_POINTER(mp_obj_t pumpsink_buffer);
+MP_REGISTER_ROOT_POINTER(mp_obj_t pumpsink_retarget_sample);
 
 static uint8_t *pumpsink_buf;
 static size_t pumpsink_cap;
@@ -184,6 +185,13 @@ static uint32_t pumpsink_sink_write(const uint8_t *buffer, uint32_t length,
     }
     memcpy(pumpsink_buf + pumpsink_len, buffer, n);
     pumpsink_len += n;
+    // This sink runs inside service() on the interpreter thread. Retarget
+    // before returning so the pump still has the old block's result.
+    mp_obj_t sample = MP_STATE_VM(pumpsink_retarget_sample);
+    if (sample != MP_OBJ_NULL) {
+        audiopump_c_retarget(sample, 0);
+        MP_STATE_VM(pumpsink_retarget_sample) = MP_OBJ_NULL;
+    }
     return pumpsink_lie ? length : n;
 }
 
@@ -382,6 +390,7 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t info;
     mp_get_buffer_raise(args[0], &info, MP_BUFFER_WRITE);
     MP_STATE_VM(pumpsink_buffer) = args[0];
+    MP_STATE_VM(pumpsink_retarget_sample) = MP_OBJ_NULL;
     pumpsink_buf = info.buf;
     pumpsink_cap = info.len;
     pumpsink_len = 0;
@@ -395,6 +404,12 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_arm_obj, 2, 4, pumpsink_arm);
+
+static mp_obj_t pumpsink_retarget_on_write(mp_obj_t sample) {
+    MP_STATE_VM(pumpsink_retarget_sample) = sample;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_retarget_on_write_obj, pumpsink_retarget_on_write);
 
 // taken(): (bytes kept, writes made).
 static mp_obj_t pumpsink_taken(void) {
@@ -520,6 +535,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_hooks_obj, pumpsink_hooks);
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_retarget_on_write), MP_ROM_PTR(&pumpsink_retarget_on_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
     { MP_ROM_QSTR(MP_QSTR_enable_thread), MP_ROM_PTR(&pumpsink_enable_thread_obj) },
     { MP_ROM_QSTR(MP_QSTR_park_in_write), MP_ROM_PTR(&pumpsink_park_in_write_obj) },
