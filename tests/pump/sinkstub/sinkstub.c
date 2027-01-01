@@ -15,14 +15,15 @@
 // first `refuse` writes or for ever, and closed once it has kept `close_at`
 // bytes.
 //
-// No thread: thread_start is NULL, so the pump stays in service mode and the
-// probe drives it with audiopump.service().
+// By default the probe drives the pump with audiopump.service(). The
+// threaded probe opts into a blocking sink clocked at 24 kHz, mono, 16-bit.
 //
 // It also fills the hot-memory pair, with the C library's calloc and free and
 // a count of each, so the MP3 decoder's buffers come through here on this
 // binary and a probe can see them all come back (pump_probe.py, `hotmem`).
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -31,6 +32,7 @@
 #include "py/runtime.h"
 
 #include "shared/audiodsp_port.h"
+#include "audiopump/audiopump.h"
 #include "audiopump/pcm_c_sink.h"
 
 #ifdef AUDIODSP_VORBIS_FRAMING_TEST
@@ -125,11 +127,23 @@ MP_REGISTER_ROOT_POINTER(mp_obj_t pumpsink_buffer);
 
 static uint8_t *pumpsink_buf;
 static size_t pumpsink_cap;
-static size_t pumpsink_len;
+static atomic_size_t pumpsink_len;
 static uint32_t pumpsink_step;
-static uint32_t pumpsink_writes;
+static atomic_uint pumpsink_writes;
 static bool pumpsink_lie;
 static bool pumpsink_open;
+static bool pumpsink_threaded;
+static atomic_bool pumpsink_woken;
+
+static void pumpsink_sleep_us(uint64_t us);
+static uint64_t pumpsink_now_us(void);
+
+static void pumpsink_park_spin(uint32_t max_us) {
+    const uint64_t deadline = pumpsink_now_us() + max_us;
+    while (!atomic_exchange(&pumpsink_woken, false) && pumpsink_now_us() < deadline) {
+        pumpsink_sleep_us(250);
+    }
+}
 
 static bool pumpsink_sink_open(const char *path) {
     (void)path;
@@ -150,9 +164,20 @@ static bool pumpsink_sink_ready(void) {
 
 static uint32_t pumpsink_sink_write(const uint8_t *buffer, uint32_t length,
     uint32_t timeout_ms, bool *timed_out) {
-    (void)timeout_ms;
-    (void)timed_out;
-    pumpsink_writes++;
+    if (++pumpsink_writes == 1 && pumpsink_threaded) {
+        // Let the probe request its park with this write already in flight.
+        // The control call's wake releases it, with a bound for cleanup.
+        pumpsink_park_spin(1000000);
+    }
+    if (pumpsink_threaded) {
+        const uint64_t us = (uint64_t)length * 1000000 / 48000;
+        if (timeout_ms && us > (uint64_t)timeout_ms * 1000) {
+            pumpsink_sleep_us((uint64_t)timeout_ms * 1000);
+            *timed_out = true;
+            return 0;
+        }
+        pumpsink_sleep_us(us);
+    }
     uint32_t n = length < pumpsink_step ? length : pumpsink_step;
     if (n > pumpsink_cap - pumpsink_len) {
         n = (uint32_t)(pumpsink_cap - pumpsink_len);
@@ -267,6 +292,86 @@ static audiodsp_port_ops_t pumpsink_ops = {
     .worker_wake = pumpsink_worker_wake,
     .worker_release = pumpsink_worker_release,
 };
+
+static pthread_t pumpsink_pump_thread;
+static pumpsink_worker_boot_t pumpsink_pump_boot;
+static bool pumpsink_pump_up;
+static pthread_mutex_t pumpsink_lock;
+static pthread_once_t pumpsink_lock_init_once = PTHREAD_ONCE_INIT;
+
+static void pumpsink_lock_init(void) {
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&pumpsink_lock, &attr);
+    pthread_mutexattr_destroy(&attr);
+}
+
+static void pumpsink_lock_take(void) {
+    pthread_mutex_lock(&pumpsink_lock);
+}
+
+static void pumpsink_lock_give(void) {
+    pthread_mutex_unlock(&pumpsink_lock);
+}
+
+static uintptr_t pumpsink_self_id(void) {
+    static _Thread_local char marker;
+    return (uintptr_t)&marker;
+}
+
+static void *pumpsink_pump_main(void *unused) {
+    (void)unused;
+    pumpsink_pump_boot.entry(pumpsink_pump_boot.arg);
+    return NULL;
+}
+
+static bool pumpsink_pump_start(void (*entry)(void *), void *arg,
+    const audiodsp_port_thread_cfg_t *cfg, int *where) {
+    (void)cfg;
+    atomic_store(&pumpsink_woken, false);
+    pumpsink_pump_boot = (pumpsink_worker_boot_t){entry, arg};
+    pumpsink_pump_up = pthread_create(&pumpsink_pump_thread, NULL, pumpsink_pump_main, NULL) == 0;
+    *where = -1;
+    return pumpsink_pump_up;
+}
+
+static void pumpsink_pump_wake(void) {
+    atomic_store(&pumpsink_woken, true);
+}
+
+static void pumpsink_pump_release(void) {
+    if (pumpsink_pump_up) {
+        pthread_join(pumpsink_pump_thread, NULL);
+        pumpsink_pump_up = false;
+    }
+}
+
+// Opt in for the threaded probe process. The service-mode gates still see
+// a port with no pump thread, even though they can test the decoder worker.
+static mp_obj_t pumpsink_enable_thread(void) {
+    pthread_once(&pumpsink_lock_init_once, pumpsink_lock_init);
+    pumpsink_threaded = true;
+    pumpsink_ops.lock_take = pumpsink_lock_take;
+    pumpsink_ops.lock_give = pumpsink_lock_give;
+    pumpsink_ops.self_id = pumpsink_self_id;
+    pumpsink_ops.thread_start = pumpsink_pump_start;
+    pumpsink_ops.thread_wake = pumpsink_pump_wake;
+    pumpsink_ops.thread_release = pumpsink_pump_release;
+    pumpsink_ops.park_spin = pumpsink_park_spin;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_enable_thread_obj, pumpsink_enable_thread);
+
+static mp_obj_t pumpsink_park_in_write(mp_obj_t timeout) {
+    return mp_obj_new_bool(audiopump_c_park_in_write(mp_obj_get_int(timeout)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_park_in_write_obj, pumpsink_park_in_write);
+
+static mp_obj_t pumpsink_at_boundary(void) {
+    return mp_obj_new_bool(audiopump_c_parked());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_at_boundary_obj, pumpsink_at_boundary);
 
 const audiodsp_port_ops_t *audiodsp_port_driver(void) {
     return &pumpsink_ops;
@@ -416,6 +521,9 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },
+    { MP_ROM_QSTR(MP_QSTR_enable_thread), MP_ROM_PTR(&pumpsink_enable_thread_obj) },
+    { MP_ROM_QSTR(MP_QSTR_park_in_write), MP_ROM_PTR(&pumpsink_park_in_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_at_boundary), MP_ROM_PTR(&pumpsink_at_boundary_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
     #ifdef AUDIODSP_VORBIS_FRAMING_TEST
     { MP_ROM_QSTR(MP_QSTR_framing_fail), MP_ROM_PTR(&pumpsink_framing_fail_obj) },
