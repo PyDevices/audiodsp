@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
+
+"""Run the production pump against a clocked, blocking Unix test sink."""
+
+import array
+import struct
+import sys
+import time
+
+import _pumpsink as sink
+import audiocore
+import audiopump
+
+
+RATE = 24000
+CHUNK_BYTES = RATE // 100 * 2
+PARKED = 7
+SINK_TIMEOUTS = 14
+SAMPLES = array.array("h", range(RATE * 2 // 5))
+PCM = bytes(SAMPLES)
+
+
+def wait_for(predicate):
+    started = time.ticks_ms()
+    while not predicate():
+        assert time.ticks_diff(time.ticks_ms(), started) < 700, "pump did not make progress"
+        time.sleep_ms(1)
+
+
+def check(case):
+    capture = bytearray(len(PCM) * 2)
+    status = bytearray(audiopump.STATUS_BYTES)
+    sink.arm(capture, len(capture))
+    sample = audiocore.RawSample(SAMPLES, sample_rate=RATE)
+    limit = 70 if case == "deadline" else 1200
+    blocks = 1 if case == "deadline" else 2
+    assert audiopump.spawn(sample, blocks, status, sink="stub", loop=True,
+                           pace=True, timeout_ms=limit) == -1
+    try:
+        # The first write blocks in the sink until the park request wakes it.
+        wait_for(lambda: sink.taken()[1] != 0)
+        assert sink.taken() == (0, 1)
+        assert sink.park_in_write(200000), "did not park within a chunk"
+        paused = sink.taken()
+        assert paused == (CHUNK_BYTES, 1), ("park did not land at the first chunk", paused)
+        assert struct.unpack_from("<Q", status, PARKED * 8)[0] == 1
+        time.sleep_ms(25)
+        assert sink.taken() == paused, "wrote while paused"
+
+        if case == "resume":
+            audiopump.unpark()
+            assert audiopump.join(2000), "pump never finished the two blocks"
+            assert sink.taken()[0] == len(capture), "short output after resume"
+            assert capture == PCM * 2, "samples after resume changed or moved"
+        elif case == "boundary":
+            assert not audiopump.park(5000), "boundary park acknowledged a partial block"
+            assert not sink.at_boundary(), "boundary flag is set inside a write"
+            assert audiopump.park(1200000), "pump did not reach the block boundary"
+            assert sink.at_boundary(), "boundary flag is missing"
+            assert sink.taken()[0] == len(PCM), "park acknowledged before the block was written"
+        elif case == "stop":
+            audiopump.stop()
+            assert audiopump.join(2000), "pump never stopped"
+            assert sink.taken() == paused, "sink was called after stop"
+        elif case == "deadline":
+            time.sleep_ms(120)
+            audiopump.unpark()
+            assert audiopump.join(2000), "sink exceeded the block deadline"
+            written, calls = sink.taken()
+            assert CHUNK_BYTES * 2 <= written <= CHUNK_BYTES * (limit // 10), (written, calls)
+            assert struct.unpack_from("<Q", status, SINK_TIMEOUTS * 8)[0] == 1
+    finally:
+        audiopump.stop()
+        assert audiopump.join(2000), "pump did not release its thread"
+    print("PASS threaded sink", case)
+
+
+cases = ("resume", "boundary", "stop", "deadline")
+if len(sys.argv) > 1:
+    assert sys.argv[1] in cases
+    cases = (sys.argv[1],)
+sink.enable_thread()
+assert audiopump.driver() == "sinkstub" and audiopump.threaded()
+for name in cases:
+    check(name)
