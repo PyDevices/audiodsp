@@ -24,6 +24,7 @@
 static audiodsp_pump_lock_stats_t audiodsp_pump_lock_counters;
 static volatile bool audiodsp_pump_is_active;
 static volatile uint32_t audiodsp_pump_fault;
+static audiodsp_pump_drop_held_fn audiodsp_pump_drop_held_hook;
 
 // Who is pulling. Stamped by acquire_pump, which runs on the pump's own
 // thread; cleared when the pump goes away. One word, whatever the port's
@@ -318,6 +319,16 @@ bool audiodsp_pump_on_pump_thread(void) {
         return false;
     }
     return audiodsp_pump_thread == port->self_id();
+}
+
+void audiodsp_pump_set_drop_held(audiodsp_pump_drop_held_fn fn) {
+    audiodsp_pump_drop_held_hook = fn;
+}
+
+void audiodsp_pump_drop_held(void *sample) {
+    if (audiodsp_pump_drop_held_hook != NULL) {
+        audiodsp_pump_drop_held_hook(sample);
+    }
 }
 
 void audiodsp_pump_fault_set(uint32_t code) {

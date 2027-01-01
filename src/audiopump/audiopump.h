@@ -74,10 +74,6 @@ int audiopump_c_spawn(mp_obj_t sample, mp_obj_t status, uint64_t blocks,
 // to loop, and leaving it behind is how a looping client left alone on a
 // live pump stopped at the end of its first lap.
 void audiopump_c_retarget(mp_obj_t sample, int loop);
-// Drop a held write before its source detaches the buffer. Call with the
-// pump lock held and the sample marked deinitialized to prevent new pulls.
-// The lock is released during the wait and held again on return.
-void audiopump_c_drop_held_block(mp_obj_t sample);
 void audiopump_c_stop(void);
 bool audiopump_c_join(uint32_t timeout_ms);
 bool audiopump_c_park(uint32_t timeout_us);

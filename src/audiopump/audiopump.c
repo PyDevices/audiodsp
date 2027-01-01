@@ -1751,8 +1751,11 @@ static void audiopump_run(audiopump_ctx_t *ctx) {
 
 // --- the MicroPython side, all of it on the interpreter thread ------------
 
+static void audiopump_drop_held_block(void *sample_ptr);
+
 static void audiopump_prepare(mp_obj_t sample, mp_obj_t blocks_in,
     mp_obj_t status_in, mp_obj_t ring_in, audiopump_ctx_t *ctx) {
+    audiodsp_pump_set_drop_held(audiopump_drop_held_block);
     mp_buffer_info_t info;
     mp_get_buffer_raise(status_in, &info, MP_BUFFER_WRITE);
     if (info.len < AUDIOPUMP_STATUS_BYTES) {
@@ -2408,7 +2411,10 @@ static mp_obj_t audiopump_join(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(audiopump_join_obj, 0, 1,
     audiopump_join);
 
-void audiopump_c_drop_held_block(mp_obj_t sample) {
+// Drop a held write before its source detaches the buffer. Reached through
+// audiodsp_pump_drop_held(), which audiocore can call without linking this.
+static void audiopump_drop_held_block(void *sample_ptr) {
+    const mp_obj_t sample = MP_OBJ_FROM_PTR(sample_ptr);
     mp_obj_t *held = &MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK];
     if (AUDIOPUMP_LOAD_ACQ(held) != sample) {
         return;

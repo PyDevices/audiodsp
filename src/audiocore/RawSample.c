@@ -15,7 +15,6 @@
 
 #include "audiocore/RawSample.h"
 #include "audiocore/__init__.h"
-#include "audiopump/audiopump.h"
 #include "cp_compat/argcheck.h"
 #include "cp_compat/context_manager_helpers.h"
 #include "cp_compat/objproperty.h"
@@ -51,7 +50,7 @@ void common_hal_audioio_rawsample_deinit(audioio_rawsample_obj_t *self) {
     // Refuse new pulls before waiting for the writer. Keep the PCM rooted
     // through shared_state until the last user of the held block is done.
     audiosample_mark_deinit(&self->base);
-    audiopump_c_drop_held_block(MP_OBJ_FROM_PTR(self));
+    audiodsp_pump_drop_held(self);
     audiodsp_rawsample_deinit(&self->shared_state);
     audiodsp_pump_lock_release();
 }

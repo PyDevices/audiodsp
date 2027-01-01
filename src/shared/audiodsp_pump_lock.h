@@ -129,6 +129,20 @@ bool audiodsp_pump_active(void);
 // elsewhere is exactly the design that is coming, and it is fine.
 bool audiodsp_pump_on_pump_thread(void);
 
+// --- a held block, for a sample that frees its buffer ----------------------
+//
+// The pump keeps the block it is writing alive until the sink has it. A
+// sample that is about to free its buffer asks the pump to let go of that
+// block first. Only the pump knows how, and audiocore is built into firmware
+// and native modules that have no pump, so the pump installs the hook when
+// it is first prepared and the call does nothing until then.
+//
+// Call with the control lock held and the sample already refusing new pulls.
+// The hook may release the lock while it waits and holds it again on return.
+typedef void (*audiodsp_pump_drop_held_fn)(void *sample);
+void audiodsp_pump_set_drop_held(audiodsp_pump_drop_held_fn fn);
+void audiodsp_pump_drop_held(void *sample);
+
 // --- the fault register ---------------------------------------------------
 //
 // A pull may not raise: the exception audit found the raise dies one frame
