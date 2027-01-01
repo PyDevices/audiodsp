@@ -1,18 +1,30 @@
 name: Gate
+# A fork or Dependabot pull request gets a read-only token, so its verdict is
+# posted by the workflow_run or scheduled evaluation instead.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
   merge_group:
+  workflow_run:
+    workflows: ["*"]
+    types: [requested, completed]
+  status:
+  schedule:
+    - cron: "17 * * * *"
 permissions:
   actions: read
-  checks: read
+  checks: write
   statuses: read
   contents: read
+  pull-requests: read
 concurrency:
-  group: gate-${{ github.ref }}
-  cancel-in-progress: true
+  # One evaluation per commit at a time; a newer one queues behind it and
+  # replaces any older queued one. Never cancel a run that may be posting.
+  group: gate-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || (github.event_name == 'status' && github.event.sha) || github.sha }}
+  cancel-in-progress: false
 jobs:
   gate:
-    uses: PyDevices/.github/.github/workflows/reusable-gate.yml@publishing-v39
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.name != 'Gate'
+    uses: PyDevices/.github/.github/workflows/reusable-gate.yml@publishing-v40
