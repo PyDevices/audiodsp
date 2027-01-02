@@ -57,6 +57,7 @@ static uint64_t audiodsp_pump_lock_now_us(void) {
 #else
 #define AUDIODSP_LOCK_ADD(p, v) (*(p) += (v))
 #define AUDIODSP_LOCK_GET(p)    (*(p))
+// Only the GNU and Clang branch guarantees atomic callback access.
 #define AUDIOPUMP_LOAD_RLX(p)     (*(p))
 #define AUDIOPUMP_STORE_RLX(p, v) (*(p) = (v))
 #endif
