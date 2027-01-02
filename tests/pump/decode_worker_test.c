@@ -98,13 +98,15 @@ static void *t_realloc(void *p, size_t n) { note_alloc(); return realloc(p, n); 
 static void t_free(void *p) { note_alloc(); free(p); }
 
 // The table is part of the native-module ABI, so it only grows at the end: the
-// worker trio is the newest, and nothing follows it.
+// shutdown hook follows the worker trio.
 _Static_assert(offsetof(audiodsp_port_ops_t, worker_start) > offsetof(audiodsp_port_ops_t, render_kick),
     "worker_start sits after render_kick");
 _Static_assert(offsetof(audiodsp_port_ops_t, worker_wake) > offsetof(audiodsp_port_ops_t, worker_start),
     "worker_wake follows worker_start");
-_Static_assert(sizeof(audiodsp_port_ops_t) == offsetof(audiodsp_port_ops_t, worker_release) + sizeof(void (*)(void)),
-    "worker_release is the last member");
+_Static_assert(offsetof(audiodsp_port_ops_t, thread_unblock_sink) == offsetof(audiodsp_port_ops_t, worker_release) + sizeof(void (*)(void)),
+    "the shutdown hook follows the worker hooks");
+_Static_assert(sizeof(audiodsp_port_ops_t) == offsetof(audiodsp_port_ops_t, thread_unblock_sink) + sizeof(void (*)(void)),
+    "thread_unblock_sink is the last member");
 
 static audiodsp_port_ops_t ops = {
     .name = "pthread-test",

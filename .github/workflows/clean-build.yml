@@ -516,6 +516,10 @@ jobs:
         run: |
           timeout 30 ./micropython/ports/unix/build-standard/micropython \
             audiodsp/tests/pump/threaded_sink_probe.py
+      - name: Join keeps the replacement spawned by its callback
+        run: |
+          timeout 30 ./micropython/ports/unix/build-standard/micropython \
+            audiodsp/tests/pump/join_reentry_probe.py
       # CircuitPython's audiopump.Ring is checked on a CircuitPython build
       # (tests/circuitpython/). The same file runs here against MicroPython's
       # Ring, so a producer written for one is known to run on the other.

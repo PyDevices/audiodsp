@@ -221,6 +221,12 @@ typedef struct {
     // Join or delete the worker. Called only after `entry` has returned (or
     // the engine has given up waiting for it), and safe when none started.
     void (*worker_release)(void);
+
+    // Optional. Called after requesting stop and before waiting for the pump.
+    // Unblock an in-flight write. A write that starts after the hook returns
+    // must return within its sink timeout. Keep this interruption in effect
+    // until sink_close or teardown releases the sink.
+    void (*thread_unblock_sink)(void);
 } audiodsp_port_ops_t;
 
 // This header has render_kick.
