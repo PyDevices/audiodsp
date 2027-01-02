@@ -264,7 +264,7 @@ _tap = None
 _fault = _FAULT_NONE
 
 
-def _prepare(sample, blocks, status, ring):
+def _prepare(sample, blocks, status, ring, *, service=False):
     global _ctx, _fault
     view = memoryview(status)
     if view.readonly or view.nbytes < STATUS_BYTES:
@@ -276,6 +276,9 @@ def _prepare(sample, blocks, status, ring):
         if ring_view.nbytes < 64:
             raise ValueError("ring too small")
     _check(sample)
+    max_block = _max_block(sample)
+    if service and ring is not None and max_block > ring_view.nbytes:
+        raise ValueError("block too large for service ring")
     view.cast("B")[:STATUS_BYTES] = bytes(STATUS_BYTES)
     _fault = _FAULT_NONE
     ctx = _Context()
@@ -284,7 +287,7 @@ def _prepare(sample, blocks, status, ring):
         ctx.ring = ring_view
         ctx.ring_len = ring_view.nbytes
     ctx.sample = sample
-    ctx.max_block = _max_block(sample)
+    ctx.max_block = max_block
     ctx.frame_bytes = (int(sample.channel_count)
                        * (int(sample.bits_per_sample) // 8))
     if ctx.frame_bytes and ctx.max_block:
@@ -557,7 +560,7 @@ def spawn(sample, blocks, status, sink=None, ring=None, core=-1, prio=21,
         raise ValueError(
             "a pump is already spawned; call audiopump.shutdown() first")
     _refuse_unpumpable(sample)
-    ctx = _prepare(sample, blocks, status, ring)
+    ctx = _prepare(sample, blocks, status, ring, service=True)
     ctx.loop = bool(loop)
     ctx.retarget_loop = -1
     _open_sink(sink)
@@ -673,6 +676,8 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
     ctx = _ctx
     if _live and ctx.finished:
         raise RuntimeError("the pump has stopped; spawn it again")
+    if _live and ctx.ring is not None and _max_block(sample) > ctx.ring_len:
+        raise ValueError("block too large for service ring")
     if fade and _live:
         ctx.swap_sample = sample
         ctx.swap_loop = -1 if loop is None else (1 if loop else 0)
