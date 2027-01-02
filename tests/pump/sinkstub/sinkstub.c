@@ -680,7 +680,26 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     protocol, &pumpsink_ending_proto
     );
 
+uint32_t audiopump_test_max_block(void);
+
+static mp_obj_t pumpsink_max_block(void) {
+    return mp_obj_new_int_from_uint(audiopump_test_max_block());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_max_block_obj, pumpsink_max_block);
+
+static mp_obj_t pumpsink_spawn_u8_mono(mp_obj_t sample, mp_obj_t status,
+    mp_obj_t scratch) {
+    const audiopump_convert_t conv = {
+        .scratch = scratch, .bits = 8, .channels = 1, .is_signed = false,
+    };
+    return mp_obj_new_int(audiopump_c_spawn(sample, status, 8,
+        mp_const_none, true, false, -1, 200, &conv));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(pumpsink_spawn_u8_mono_obj, pumpsink_spawn_u8_mono);
+
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_max_block), MP_ROM_PTR(&pumpsink_max_block_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spawn_u8_mono), MP_ROM_PTR(&pumpsink_spawn_u8_mono_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_Ending), MP_ROM_PTR(&pumpsink_ending_type) },

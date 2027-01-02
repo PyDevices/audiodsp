@@ -29,6 +29,10 @@ the loop hands the thread back on a full ring and the caller's next
 `park_spin` — a driver that is not finished, which now says so rather than
 quietly losing blocks.
 
+In service mode, give the output ring room for at least one full block
+from the tail. `spawn()` and `retarget()` raise `ValueError` if a block
+is larger than the entire ring.
+
 ## `DriftResampler`
 
 ```python
