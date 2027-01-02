@@ -2282,6 +2282,45 @@ def threaded_fade_limit(_fault):
     return ok
 
 
+def threaded_retarget_loop(_fault):
+    """A newer fade replaces both the plain retarget's sample and loop flag."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_retarget_loop", True, "skipped: this build has no _pumpsink test driver")
+    sink.enable_thread()
+    ok = True
+    step = BLOCK_FRAMES * CHANNELS * 2
+    for looping in (True, False):
+        block = status()
+        ring = bytearray(step * 4)
+        sink.hold_pull(-1)
+        try:
+            audiopump.spawn(_flat(8000), 4, block, ring=ring, loop=looping)
+            _wait_thread(sink.at_pull)
+            # The first fade makes the pump take the swap path after its
+            # next pull. Replace that request while the old block is out.
+            assert audiopump.retarget(_flat(4000), fade=True, timeout_us=0) is False
+            sink.hold_pull(1)
+            _wait_thread(sink.at_pull)
+            audiopump.retarget(_flat(2000), loop=True)
+            assert audiopump.retarget(_flat(-6000), loop=False, fade=True, timeout_us=0) is False
+            sink.hold_pull(0)
+            _wait_thread(lambda: not read(block)[RUNNING_AT])
+            heard = bytearray(len(ring))
+            taken = audiopump.drain(heard)
+            words = read(block)
+        finally:
+            sink.hold_pull(0)
+            audiopump.shutdown()
+        ramps = _ramp(8000, BLOCK_FRAMES, False) + _ramp(-6000, BLOCK_FRAMES, True)
+        want = bytes(array("h", [frame for frame in ramps for _ in range(CHANNELS)]))
+        ok = say("threaded_retarget_loop", heard[:taken] == want and words[ERROR_AT] == 3,
+                 "old loop=%s, pulled %d blocks, captured %d of %d bytes, error %d"
+                 % (looping, words[BLOCKS_AT], taken, len(want), words[ERROR_AT])) and ok
+    return ok
+
+
 CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
@@ -2293,7 +2332,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("fade_retarget_null", fade_retarget_null),
          ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
          ("park", park), ("threaded_fade_root", threaded_fade_root),
-         ("threaded_hard_end", threaded_hard_end), ("threaded_fade_limit", threaded_fade_limit))
+         ("threaded_hard_end", threaded_hard_end), ("threaded_fade_limit", threaded_fade_limit),
+         ("threaded_retarget_loop", threaded_retarget_loop))
 
 
 def main():
