@@ -463,6 +463,8 @@ jobs:
                          "pump_probe.py graph --fault unqueued" \
                          "pump_probe.py table --fault refused" \
                          "pump_probe.py tail --fault drop" \
+                         "pump_probe.py fade_retarget_eof --fault no-end" \
+                         "pump_probe.py fade_retarget_null --fault no-end" \
                          "pump_probe.py zero_write --fault noretry" \
                          "pump_probe.py ring_capacity --fault fits" \
                          "pump_probe.py csink --fault drop" \
