@@ -10,12 +10,12 @@ Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
 ``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``,
 ``retarget_room``, ``fade_retarget_null``, ``fade_retarget_limit``, ``hotmem``,
-``park`` (all by default).
+``park``, ``park_control`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
 ``refused`` (table), ``drop`` (tail), ``locked`` (reads), ``leak`` (hotmem),
-``kept`` (park).
+``kept`` (park), ``no_upgrade`` (park_control).
 Each one must make this exit non-zero; a probe whose failing mode is never
 run is not a gate.
 
@@ -2050,6 +2050,78 @@ def park(fault):
     return ok
 
 
+def park_control(fault):
+    """Stop during pacing and upgrade parks that the pump already acknowledged."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("park_control", True, "skipped: needs the threaded test sink")
+    import time
+
+    def wait_for(condition):
+        start = time.ticks_ms()
+        while not condition():
+            if time.ticks_diff(time.ticks_ms(), start) >= 1000:
+                return False
+            _sleep_us(1000)
+        return True
+
+    sink.enable_thread()
+    size = BLOCK_FRAMES * CHANNELS * 2
+    frames = RATE * 2
+    ring = bytearray(frames * CHANNELS * 2)
+    audiopump.spawn(_flat(8000, frames), 8, status(), ring=ring, pace=True, loop=True)
+    try:
+        assert wait_for(lambda: audiopump.now() == frames), "paced block never reached the ring"
+        _sleep_us(30000)
+        audiopump.stop()
+        stopped = audiopump.join(250)
+        ok = say("pace_stop", stopped, "joined within 250 ms: %s" % stopped)
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # Drain the full ring after asking for the fade. The upgrade must hold
+    # and fade the next block before it can feed silence.
+    ring = bytearray(4 * size)
+    audiopump.spawn(_flat(8000), 100, status(), ring=ring, loop=True)
+    try:
+        assert wait_for(lambda: audiopump.now() >= 4 * BLOCK_FRAMES)
+        assert audiopump.park(300000)
+        before = audiopump.now()
+        upgraded = audiopump.park(300000, fade=fault != "no_upgrade")
+        out = bytearray(len(ring))
+        assert audiopump.drain(out) == len(ring)
+        audible = wait_for(lambda: audiopump.now() > before)
+        faded = _frames(out[:audiopump.drain(out)])[:BLOCK_FRAMES]
+        good = upgraded and audible and faded == _ramp(8000, BLOCK_FRAMES, False)
+        ok = say("boundary_to_fade", good, "upgrade acknowledged: %s, ramp played: %s"
+                 % (upgraded, good)) and ok
+        audiopump.stop()
+        ok = say("stop_fade", audiopump.join(250), "stop released the fading park") and ok
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # Finish the in-flight block before acknowledging a boundary park.
+    block = RATE // 10
+    capture = bytearray(block * 2 * 2)
+    sink.arm(capture, len(capture))
+    sample = audiocore.RawSample(array("h", [8000] * block), sample_rate=RATE)
+    audiopump.spawn(sample, 8, status(), sink="stub", loop=True)
+    try:
+        assert wait_for(lambda: sink.taken()[1] > 0)
+        assert sink.park_in_write(300000) and not sink.at_boundary()
+        upgraded = audiopump.park(500000)
+        got = sink.taken()[0]
+        good = upgraded and sink.at_boundary() and got == block * 2
+        return say("write_to_boundary", good, "upgrade acknowledged: %s after %d of %d bytes"
+                   % (upgraded, got, block * 2)) and ok
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+
 def _pumpsink_bytes():
     import _pumpsink
     return _pumpsink.taken()[0]
@@ -2064,7 +2136,7 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("retarget_room", retarget_room),
          ("fade_retarget_null", fade_retarget_null),
          ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
-         ("park", park))
+         ("park", park), ("park_control", park_control))
 
 
 def main():

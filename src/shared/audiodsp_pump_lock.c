@@ -52,9 +52,13 @@ static uint64_t audiodsp_pump_lock_now_us(void) {
 #if defined(__GNUC__) || defined(__clang__)
 #define AUDIODSP_LOCK_ADD(p, v) __atomic_add_fetch((p), (v), __ATOMIC_ACQ_REL)
 #define AUDIODSP_LOCK_GET(p)    __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define AUDIOPUMP_LOAD_RLX(p)     __atomic_load_n((p), __ATOMIC_RELAXED)
+#define AUDIOPUMP_STORE_RLX(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)
 #else
 #define AUDIODSP_LOCK_ADD(p, v) (*(p) += (v))
 #define AUDIODSP_LOCK_GET(p)    (*(p))
+#define AUDIOPUMP_LOAD_RLX(p)     (*(p))
+#define AUDIOPUMP_STORE_RLX(p, v) (*(p) = (v))
 #endif
 
 // Where a take or a give was called from, for the ledger. A compiler builtin
@@ -322,12 +326,14 @@ bool audiodsp_pump_on_pump_thread(void) {
 }
 
 void audiodsp_pump_set_drop_held(audiodsp_pump_drop_held_fn fn) {
-    audiodsp_pump_drop_held_hook = fn;
+    // prepare() can publish this while deinit() reads it under the pump lock.
+    AUDIOPUMP_STORE_RLX(&audiodsp_pump_drop_held_hook, fn);
 }
 
 void audiodsp_pump_drop_held(void *sample) {
-    if (audiodsp_pump_drop_held_hook != NULL) {
-        audiodsp_pump_drop_held_hook(sample);
+    const audiodsp_pump_drop_held_fn drop = AUDIOPUMP_LOAD_RLX(&audiodsp_pump_drop_held_hook);
+    if (drop != NULL) {
+        drop(sample);
     }
 }
 

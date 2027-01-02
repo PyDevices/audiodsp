@@ -148,6 +148,7 @@ static atomic_bool pumpsink_hold_end;
 static atomic_bool pumpsink_end_held;
 static unsigned pumpsink_delayed_write;
 static uint64_t pumpsink_delay_us;
+static atomic_uint pumpsink_delayed_timeout;
 
 static void pumpsink_sleep_us(uint64_t us);
 static uint64_t pumpsink_now_us(void);
@@ -208,6 +209,7 @@ static uint32_t pumpsink_sink_write(const uint8_t *buffer, uint32_t length,
     if (pumpsink_threaded) {
         uint64_t us = (uint64_t)length * 1000000 / 48000;
         if (call == pumpsink_delayed_write) {
+            pumpsink_delayed_timeout = timeout_ms;
             us += pumpsink_delay_us;
         }
         if (timeout_ms && us > (uint64_t)timeout_ms * 1000) {
@@ -461,6 +463,7 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
     pumpsink_len = 0;
     pumpsink_writes = 0;
     pumpsink_delayed_write = 0;
+    pumpsink_delayed_timeout = 0;
     pumpsink_step = (uint32_t)mp_obj_get_int(args[1]);
     pumpsink_lie = n_args > 2 && mp_obj_is_true(args[2]);
     // A pre-opened sink, as when a board has already opened I2S.
@@ -478,6 +481,11 @@ static mp_obj_t pumpsink_delay_write(mp_obj_t call, mp_obj_t ms) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(pumpsink_delay_write_obj, pumpsink_delay_write);
+
+static mp_obj_t pumpsink_delayed_timeout_ms(void) {
+    return mp_obj_new_int_from_uint(pumpsink_delayed_timeout);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_delayed_timeout_obj, pumpsink_delayed_timeout_ms);
 
 static mp_obj_t pumpsink_retarget_on_write(mp_obj_t sample) {
     if (pumpsink_threaded) {
@@ -684,6 +692,7 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__pumpsink) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_Ending), MP_ROM_PTR(&pumpsink_ending_type) },
+    { MP_ROM_QSTR(MP_QSTR_delayed_timeout_ms), MP_ROM_PTR(&pumpsink_delayed_timeout_obj) },
     { MP_ROM_QSTR(MP_QSTR_delay_write), MP_ROM_PTR(&pumpsink_delay_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_retarget_on_write), MP_ROM_PTR(&pumpsink_retarget_on_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },

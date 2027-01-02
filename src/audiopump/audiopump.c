@@ -840,11 +840,13 @@ static uint32_t AUDIODSP_HOT audiopump_csink_write(audiopump_ctx_t *ctx,
 
 // A pump that has stayed parked can acknowledge a new request in place.
 // Inside a write, a boundary request has to wait for the block to finish.
-static inline bool audiopump_ack_park(audiopump_ctx_t *ctx, bool in_write) {
+static inline bool audiopump_ack_park(audiopump_ctx_t *ctx, bool in_write,
+    bool fade_ready) {
     const uint32_t request = AUDIOPUMP_LOAD_ACQ(&ctx->park_req);
-    if (!request || ctx->stop || (in_write
-        && ((request & AUDIOPUMP_PARK_MODE_MASK) != AUDIOPUMP_PARK_IN_WRITE
-            || audiopump_drop_requested(ctx)))) {
+    const uint32_t mode = request & AUDIOPUMP_PARK_MODE_MASK;
+    if (!request || ctx->stop
+        || (in_write && (mode != AUDIOPUMP_PARK_IN_WRITE || audiopump_drop_requested(ctx)))
+        || (mode == AUDIOPUMP_PARK_FADE && !fade_ready)) {
         return false;
     }
     AUDIOPUMP_STORE_REL(&ctx->park_ack, request);
@@ -860,7 +862,7 @@ static uint64_t AUDIODSP_HOT audiopump_park_in_write(audiopump_ctx_t *ctx,
     const uint64_t start = audiopump_now_us();
     ctx->status[STATUS_PARKED] = 1;
     ctx->status[STATUS_PARKS] = ++out->parks;
-    while (audiopump_ack_park(ctx, true)) {
+    while (audiopump_ack_park(ctx, true, false)) {
         port->park_spin(AUDIOPUMP_RING_WAIT_US);
     }
     AUDIOPUMP_STORE_REL(&ctx->park_ack, 0);
@@ -1087,7 +1089,7 @@ static void AUDIODSP_HOT audiopump_hold(audiopump_ctx_t *ctx,
     const uint32_t len = ctx->held_len < ctx->fade_len ? ctx->held_len : ctx->fade_len;
     bool faded = ctx->held_faded;
     bool silent = false;
-    while (audiopump_ack_park(ctx, false)) {
+    while (audiopump_ack_park(ctx, false, true)) {
         uint32_t level = 0;
         const bool known = audiopump_level(ctx, port, out, &level);
         // Three blocks, not one: the deadline is polled every millisecond, a
@@ -1278,7 +1280,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         }
         // A pause can leave part of a block to write before the next pull.
         // End the park before offering those bytes to the sink.
-        if (ctx->service_mode && ctx->parked && !ctx->park_req) {
+        if (ctx->service_mode && ctx->parked && !AUDIOPUMP_LOAD_ACQ(&ctx->park_req)) {
             ctx->parked = false;
             ctx->status[STATUS_PARKED] = 0;
             out.park_us += audiopump_now_us() - ctx->park_enter_us;
@@ -1425,7 +1427,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             ctx->parked = true;
             ctx->status[STATUS_PARKED] = 1;
             ctx->status[STATUS_PARKS] = out.parks;
-            while (audiopump_ack_park(ctx, false)) {
+            // A fade upgrade needs a held block before it can acknowledge.
+            while (audiopump_ack_park(ctx, false, port->park_spin == NULL)) {
                 if (port->park_spin == NULL) {
                     // No driver, and service_mode left above -- so this is a
                     // pull() that somehow got here. Break rather than spin, so
@@ -1689,10 +1692,19 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             && port->sleep_us != NULL) {
             const uint64_t due = wall_start
                 + (uint64_t)ctx->frames * 1000000ULL / ctx->stream_rate;
-            const uint64_t at = audiopump_now_us();
-            if (due > at) {
+            uint64_t at = audiopump_now_us();
+            while (!ctx->stop && due > at) {
                 AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_PACE);
-                port->sleep_us(due - at);
+                const uint64_t delay = due - at;
+                if (!ctx->service_mode && port->park_spin != NULL) {
+                    // stop() wakes this wait; other wakes keep the deadline.
+                    port->park_spin(delay < AUDIOPUMP_RING_WAIT_US
+                        ? (uint32_t)delay : AUDIOPUMP_RING_WAIT_US);
+                } else {
+                    port->sleep_us(delay < AUDIOPUMP_RING_WAIT_US || ctx->service_mode
+                        ? delay : AUDIOPUMP_RING_WAIT_US);
+                }
+                at = audiopump_now_us();
             }
         }
 
@@ -2504,6 +2516,7 @@ static void audiopump_drop_held_block(void *sample_ptr) {
 
 void audiopump_c_stop(void) {
     audiopump_ctx.stop = true;
+    // The request word includes the fade mode; withdraw it as well.
     AUDIOPUMP_STORE_REL(&audiopump_ctx.park_req, 0);
     if (audiopump_ctx.service_mode) {
         audiodsp_pump_lock_acquire();

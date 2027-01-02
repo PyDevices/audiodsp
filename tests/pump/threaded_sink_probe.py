@@ -127,6 +127,8 @@ def check(case):
                 assert timeouts == 0
             else:
                 assert (written, calls, timeouts) == (3 * CHUNK_BYTES, 4, 1)
+                timeout = sink.delayed_timeout_ms()
+                assert timeout == limit, ("stalled chunk did not get its full timeout", timeout, limit)
             assert capture[:written] == PCM[:written], "sink output changed"
     finally:
         audiopump.stop()
