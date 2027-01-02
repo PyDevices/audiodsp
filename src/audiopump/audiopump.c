@@ -2159,6 +2159,9 @@ static void audiopump_teardown(bool release_guard) {
         if (port->thread_wake != NULL) {
             port->thread_wake();
         }
+        if (port->thread_unblock_sink != NULL) {
+            port->thread_unblock_sink();
+        }
         // The loop checks `stop` at the block boundary and again between the
         // pull and the sink write, so the longest it can be away is one pull.
         // The driver's sleep, not mp_hal_delay_ms: this runs inside a
@@ -2237,6 +2240,12 @@ void audiopump_arm_guard(void) {
             mp_obj_malloc_with_finaliser(audiopump_guard_obj_t,
                 &audiopump_guard_type));
     }
+}
+
+static uint32_t audiopump_generation;
+
+uint32_t audiopump_c_generation(void) {
+    return audiopump_generation;
 }
 
 bool audiopump_is_running(void) {
@@ -2420,6 +2429,7 @@ static int audiopump_launch(int core, int prio, int stack, bool psram) {
         // first render must find the loop begun.
         audiodsp_pump_lock_acquire();
         audiopump_ctx.service_mode = true;
+        ++audiopump_generation;
         audiopump_live = true;
         audiopump_run_begin(&audiopump_ctx);
         audiodsp_pump_lock_release();
@@ -2437,6 +2447,7 @@ static int audiopump_launch(int core, int prio, int stack, bool psram) {
         audiodsp_pump_set_active(false);
         mp_raise_OSError(MP_ENOMEM);
     }
+    ++audiopump_generation;
     audiopump_live = true;
     return where;
 }
@@ -2497,8 +2508,8 @@ int audiopump_c_spawn(mp_obj_t sample, mp_obj_t status, uint64_t blocks,
     return audiopump_launch(core, AUDIOPUMP_TASK_PRIO, 16384, false);
 }
 
-bool audiopump_c_join(uint32_t timeout_ms) {
-    if (!audiopump_live) {
+bool audiopump_c_join_generation(uint32_t generation, uint32_t timeout_ms) {
+    if (!audiopump_live || generation != audiopump_generation) {
         return true;
     }
     if (audiopump_ctx.service_mode) {
@@ -2522,6 +2533,11 @@ bool audiopump_c_join(uint32_t timeout_ms) {
             + (uint64_t)timeout_ms * 1000ULL;
         while (!audiopump_ctx.finished && audiopump_now_us() < deadline) {
             mp_hal_delay_ms(2);
+            // The wait can run callbacks or let another interpreter thread
+            // join this pump and spawn its replacement.
+            if (!audiopump_live || generation != audiopump_generation) {
+                return true;
+            }
         }
         if (!audiopump_ctx.finished) {
             return false;
@@ -2551,6 +2567,10 @@ bool audiopump_c_join(uint32_t timeout_ms) {
     MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_FADE] = MP_OBJ_NULL;
     MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_BLOCK] = MP_OBJ_NULL;
     return true;
+}
+
+bool audiopump_c_join(uint32_t timeout_ms) {
+    return audiopump_c_join_generation(audiopump_generation, timeout_ms);
 }
 
 static mp_obj_t audiopump_join(size_t n_args, const mp_obj_t *args) {
