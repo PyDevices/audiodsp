@@ -39,6 +39,7 @@
 
 #include "audiocore/__init__.h"
 #include "shared/audiodsp_port.h"
+#include "shared/audiodsp_pump_lock.h"
 #include "audiopump/audiopump.h"
 #include "audiopump/pcm_c_sink.h"
 
@@ -349,6 +350,33 @@ static bool pumpsink_pump_up;
 static pthread_mutex_t pumpsink_lock;
 static pthread_once_t pumpsink_lock_init_once = PTHREAD_ONCE_INIT;
 
+static _Thread_local bool pumpsink_on_pump;
+static _Thread_local unsigned pumpsink_lock_depth;
+static atomic_int pumpsink_pull_count;
+static atomic_uint pumpsink_pull_epoch = 1;
+static atomic_uint pumpsink_pull_held;
+static bool pumpsink_release_on_fade;
+
+// audiopump_held[7] is the pending fade's root.
+static mp_obj_t pumpsink_next_root(void) {
+    return mp_obj_new_bool(MP_STATE_VM(audiopump_held)[7] != MP_OBJ_NULL);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_next_root_obj, pumpsink_next_root);
+
+// Hold after the numbered unlock, before the first pull (-1), or release (0).
+static mp_obj_t pumpsink_hold_pull(size_t n_args, const mp_obj_t *args) {
+    atomic_store(&pumpsink_pull_count, mp_obj_get_int(args[0]));
+    pumpsink_release_on_fade = n_args == 2 && mp_obj_is_true(args[1]);
+    atomic_fetch_add(&pumpsink_pull_epoch, 1);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_hold_pull_obj, 1, 2, pumpsink_hold_pull);
+
+static mp_obj_t pumpsink_at_pull(void) {
+    return mp_obj_new_bool(atomic_load(&pumpsink_pull_held) == atomic_load(&pumpsink_pull_epoch));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_at_pull_obj, pumpsink_at_pull);
+
 static void pumpsink_lock_init(void) {
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
@@ -359,10 +387,33 @@ static void pumpsink_lock_init(void) {
 
 static void pumpsink_lock_take(void) {
     pthread_mutex_lock(&pumpsink_lock);
+    pumpsink_lock_depth++;
+}
+
+static void pumpsink_hold_at_pull(unsigned epoch) {
+    atomic_store(&pumpsink_pull_held, epoch);
+    const uint64_t deadline = pumpsink_now_us() + 2000000;
+    while (atomic_load(&pumpsink_pull_epoch) == epoch && pumpsink_now_us() < deadline) {
+        pumpsink_sleep_us(250);
+    }
+    atomic_store(&pumpsink_pull_held, 0);
 }
 
 static void pumpsink_lock_give(void) {
     pthread_mutex_unlock(&pumpsink_lock);
+    if (--pumpsink_lock_depth != 0) {
+        return;
+    }
+    const unsigned epoch = atomic_load(&pumpsink_pull_epoch);
+    if (pumpsink_on_pump) {
+        if (atomic_load(&pumpsink_pull_count) > 0
+            && atomic_fetch_sub(&pumpsink_pull_count, 1) == 1) {
+            pumpsink_hold_at_pull(epoch);
+        }
+    } else if (pumpsink_release_on_fade && atomic_load(&pumpsink_pull_held) == epoch
+               && MP_STATE_VM(audiopump_held)[7] != MP_OBJ_NULL) {
+        atomic_fetch_add(&pumpsink_pull_epoch, 1);
+    }
 }
 
 static uintptr_t pumpsink_self_id(void) {
@@ -372,6 +423,10 @@ static uintptr_t pumpsink_self_id(void) {
 
 static void *pumpsink_pump_main(void *unused) {
     (void)unused;
+    pumpsink_on_pump = true;
+    if (atomic_load(&pumpsink_pull_count) == -1) {
+        pumpsink_hold_at_pull(atomic_load(&pumpsink_pull_epoch));
+    }
     pumpsink_pump_boot.entry(pumpsink_pump_boot.arg);
     return NULL;
 }
@@ -521,6 +576,12 @@ static bool pumpsink_c_never;
 static bool pumpsink_c_closed;
 static size_t pumpsink_c_close_at;
 
+static mp_obj_t pumpsink_close_c_sink(void) {
+    pumpsink_c_closed = true;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_close_c_sink_obj, pumpsink_close_c_sink);
+
 static int pumpsink_c_write(void *ctx, const uint8_t *data, size_t len) {
     (void)ctx;
     pumpsink_writes++;
@@ -624,11 +685,12 @@ typedef struct {
     audiosample_base_t base;
     mp_obj_t source;
     bool ended;
+    unsigned error;
 } pumpsink_ending_obj_t;
 
 static mp_obj_t pumpsink_ending_make_new(const mp_obj_type_t *type,
     size_t n_args, size_t n_kw, const mp_obj_t *args) {
-    mp_arg_check_num(n_args, n_kw, 1, 1, false);
+    mp_arg_check_num(n_args, n_kw, 1, 2, false);
     (void)mp_proto_get_or_throw(MP_QSTR_protocol_audiosample, args[0]);
     const audiosample_base_t *source = MP_OBJ_TO_PTR(args[0]);
     pumpsink_ending_obj_t *self = mp_obj_malloc(pumpsink_ending_obj_t, type);
@@ -640,6 +702,7 @@ static mp_obj_t pumpsink_ending_make_new(const mp_obj_type_t *type,
     self->base.single_buffer = source->single_buffer;
     self->source = args[0];
     self->ended = false;
+    self->error = n_args == 2 ? mp_obj_get_int(args[1]) : 0;
     return MP_OBJ_FROM_PTR(self);
 }
 
@@ -657,7 +720,10 @@ static audioio_get_buffer_result_t pumpsink_ending_get(mp_obj_t self_in,
     if (self->ended) {
         *buffer = NULL;
         *buffer_length = 0;
-        return GET_BUFFER_DONE;
+        if (self->error == 5) {
+            audiodsp_pump_fault_set(AUDIODSP_PUMP_FAULT_IO);
+        }
+        return self->error == 1 ? GET_BUFFER_ERROR : GET_BUFFER_DONE;
     }
     audioio_get_buffer_result_t result = audiosample_get_buffer(self->source,
         single_channel_output, channel, buffer, buffer_length);
@@ -720,6 +786,9 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_at_boundary), MP_ROM_PTR(&pumpsink_at_boundary_obj) },
     { MP_ROM_QSTR(MP_QSTR_hold_park_wait), MP_ROM_PTR(&pumpsink_hold_park_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_park_wait_held), MP_ROM_PTR(&pumpsink_park_wait_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hold_pull), MP_ROM_PTR(&pumpsink_hold_pull_obj) },
+    { MP_ROM_QSTR(MP_QSTR_at_pull), MP_ROM_PTR(&pumpsink_at_pull_obj) },
+    { MP_ROM_QSTR(MP_QSTR_next_root), MP_ROM_PTR(&pumpsink_next_root_obj) },
     { MP_ROM_QSTR(MP_QSTR_hold_end), MP_ROM_PTR(&pumpsink_hold_end_obj) },
     { MP_ROM_QSTR(MP_QSTR_end_held), MP_ROM_PTR(&pumpsink_end_held_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
@@ -731,6 +800,7 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_worker), MP_ROM_PTR(&pumpsink_worker_obj) },
     { MP_ROM_QSTR(MP_QSTR_hooks), MP_ROM_PTR(&pumpsink_hooks_obj) },
     { MP_ROM_QSTR(MP_QSTR_c_sink), MP_ROM_PTR(&pumpsink_c_sink_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close_c_sink), MP_ROM_PTR(&pumpsink_close_c_sink_obj) },
     { MP_ROM_QSTR(MP_QSTR_space_cut), MP_ROM_PTR(&pumpsink_space_cut_obj) },
 };
 static MP_DEFINE_CONST_DICT(pumpsink_globals, pumpsink_globals_table);
