@@ -602,6 +602,9 @@ jobs:
           grep -q "FAILED: native Vorbis PCM differs" /tmp/vorbis-fault.txt
           "${check[@]}"
       - uses: ./audiodsp/.github/actions/native-toolchain
+        # Installing every cross compiler takes about two minutes; a stalled
+        # download fails here instead of using up the job's time.
+        timeout-minutes: 10
         with:
           arch: all
       - name: Every chip's modules build
