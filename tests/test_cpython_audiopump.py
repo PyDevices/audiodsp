@@ -156,8 +156,8 @@ class ServiceFillsTheRingAndStops(Base):
                 return audiopump.GET_BUFFER_DONE, last
 
         first, last = bytes(range(48)), bytes(range(48, 96))
-        for limit in (2, 3):
-            with self.subTest(limit=limit):
+        for limit, parked in ((2, False), (2, True), (3, False), (3, True)):
+            with self.subTest(limit=limit, parked=parked):
                 source = UnderstatedTail()
                 source._reset_buffer(False, 0)
                 block = status()
@@ -167,9 +167,16 @@ class ServiceFillsTheRingAndStops(Base):
                                      audiopump.SERVICE_FULL, "48 final bytes still pending")
                     self.assertEqual(words(block)[5], 0)
                     self.assertEqual(audiopump.service(), audiopump.SERVICE_FULL)
+                    if parked:
+                        self.assertTrue(audiopump.park())
                     out = bytearray(64)
                     self.assertEqual(audiopump.drain(out), len(first))
                     self.assertEqual(out[:len(first)], first)
+                    if parked:
+                        self.assertEqual(audiopump.service(), audiopump.SERVICE_PARKED)
+                        self.assertEqual(words(block)[5], 0)
+                        self.assertEqual(audiopump.drain(out), 0)
+                        audiopump.unpark()
                     self.assertEqual(audiopump.service(), audiopump.SERVICE_DONE)
                     self.assertEqual(words(block)[5], 3)
                     self.assertEqual(audiopump.drain(out), len(last))

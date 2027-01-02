@@ -208,7 +208,7 @@ ALLOC_BLOCKS = 60
 WORDS = "<8Q"
 BLOCKS_AT, BYTES_AT, DIGEST_AT, RESULT_AT, RUNNING_AT, ERROR_AT = range(6)
 FAULT_AT = 24
-SINK_TIMEOUTS_AT, SINK_BYTES_AT = 14, 15
+SINK_US_AT, SINK_TIMEOUTS_AT, SINK_BYTES_AT = 13, 14, 15
 RING_WAITS_AT = 32
 
 
@@ -2132,6 +2132,29 @@ def service_limit(fault):
              "service %d then %d, %d of %d bytes in %d writes, %d pulls"
              % (first, done, taken, len(want), writes, pulls))
 
+    capture = bytearray(len(want))
+    block = status()
+    sink.arm(capture, step)
+    sink.delay_write(2, 20)
+    audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=True, timeout_ms=4)
+    try:
+        first = audiopump.service(1) & 3
+        start = status_word(block, SINK_US_AT)
+        still_full = audiopump.service(1) & 3
+        retry_us = status_word(block, SINK_US_AT) - start
+        timeouts = status_word(block, SINK_TIMEOUTS_AT)
+        partial = status_word(block, SINK_BYTES_AT)
+        done = audiopump.service(1) & 3
+        taken, writes = sink.taken()
+    finally:
+        audiopump.shutdown()
+    ok = say("service_limit: port sink retry",
+             first == 1 and still_full == 1 and done == 3 and retry_us >= 4000
+             and timeouts == 1 and partial == step and taken == len(want)
+             and writes == 3 and capture == want,
+             "service %d then %d then %d, retry %d us, timeouts %d, %d of %d bytes in %d writes"
+             % (first, still_full, done, retry_us, timeouts, taken, len(want), writes)) and ok
+
     capture = bytearray(step)
     block = status()
     sink.arm(capture, step)
@@ -2175,9 +2198,20 @@ def fade_retarget_limit(_fault):
         _pumpsink.arm(capture, step)
         audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=False)
         try:
+            replacement = _flat(-6000)
             if not before:
                 first = audiopump.service(1) & 3
-            outcome = _fade_outcome(_flat(-6000))
+            # A rejected fade needs no scratch, even with the heap locked.
+            if not before and micropython is not None and hasattr(micropython, "heap_lock"):
+                micropython.heap_lock()
+                try:
+                    outcome = _fade_outcome(replacement)
+                except MemoryError as err:
+                    outcome = err
+                finally:
+                    micropython.heap_unlock()
+            else:
+                outcome = _fade_outcome(replacement)
             rooted = _pumpsink.next_root()
             if before:
                 first = audiopump.service(1) & 3

@@ -411,6 +411,21 @@ def _run_blocks(ctx, budget):
         if spent >= budget:
             why = SERVICE_MORE
             break
+        if ctx.park_req and ctx.service_mode:
+            if not ctx.parked:
+                ctx.parks += 1
+                ctx.parked = True
+                ctx.put(_PARKED, 1)
+                ctx.put(_PARKS, ctx.parks)
+                ctx.park_enter_us = _now_us()
+            why = SERVICE_PARKED
+            break
+        if ctx.service_mode and ctx.parked:
+            ctx.parked = False
+            ctx.put(_PARKED, 0)
+            ctx.park_us += _now_us() - ctx.park_enter_us
+            ctx.put(_PARK_US, ctx.park_us)
+
         # A block that did not fit last time goes first, including after
         # the pull limit. Only a tail that misstated its block size needs it.
         if ctx.pending is not None:
@@ -429,21 +444,6 @@ def _run_blocks(ctx, budget):
             if need <= ctx.ring_len and _room(ctx) < need:
                 why = SERVICE_FULL
                 break
-        if ctx.park_req and ctx.service_mode:
-            if not ctx.parked:
-                ctx.parks += 1
-                ctx.parked = True
-                ctx.put(_PARKED, 1)
-                ctx.put(_PARKS, ctx.parks)
-                ctx.park_enter_us = _now_us()
-            why = SERVICE_PARKED
-            break
-        if ctx.service_mode and ctx.parked:
-            ctx.parked = False
-            ctx.put(_PARKED, 0)
-            ctx.park_us += _now_us() - ctx.park_enter_us
-            ctx.put(_PARK_US, ctx.park_us)
-
         t0 = _now_us()
         if ctx.retarget_req:
             ctx.retarget_req = False
