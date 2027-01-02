@@ -1201,6 +1201,10 @@ static bool audiopump_swap_locked(audiopump_ctx_t *ctx) {
         return false;
     }
     audiopump_adopt(ctx, ctx->swap_sample, ctx->swap_protocol, ctx->swap_loop);
+    // A plain retarget queued during the outgoing write belonged to a tail
+    // this newer fade just replaced. Its loop flag must go with that tail.
+    AUDIOPUMP_STORE_REL(&ctx->retarget_req, false);
+    ctx->retarget_loop = -1;
     ctx->swap_req = false;
     ctx->fade_in = true;
     ctx->fades++;
