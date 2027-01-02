@@ -299,6 +299,8 @@ static size_t vorbis_cb_read(void *ptr, size_t size, size_t nmemb, void *ds) {
         errno = got == AUDIODSP_VORBIS_EAGAIN ? EAGAIN : EIO;
         return 0;
     }
+    // Only the read result can signal EOF, a retry, or a failure.
+    errno = 0;
     return (size_t)got / (size ? size : 1);
 }
 

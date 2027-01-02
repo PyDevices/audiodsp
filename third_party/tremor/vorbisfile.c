@@ -102,7 +102,7 @@ static void _seek_helper(OggVorbis_File *vf,ogg_int64_t offset){
               0) read no additional data; use cached only
 	      n) search for a new page beginning for n bytes
 
-   return:   <0) did not find a page (OV_FALSE, OV_EOF, OV_EREAD, OV_ENOMEM)
+   return:   <0) did not find a page (OV_FALSE, OV_EOF, OV_EREAD, OV_ENOMEM, OV_EAGAIN)
               n) found a page at absolute offset n 
 
               produces a refcounted page */
@@ -146,7 +146,7 @@ static ogg_int64_t _get_next_page(OggVorbis_File *vf,ogg_page *og,
    position. Much dirtier than the above as Ogg doesn't have any
    backward search linkage.  no 'readp' as it will certainly have to
    read. */
-/* returns offset or OV_EREAD, OV_EFAULT, OV_ENOMEM and produces a
+/* returns offset or OV_EREAD, OV_EFAULT, OV_ENOMEM, OV_EAGAIN and produces a
    refcounted page */
 
 static ogg_int64_t _get_prev_page(OggVorbis_File *vf,ogg_page *og){
@@ -162,19 +162,21 @@ static ogg_int64_t _get_prev_page(OggVorbis_File *vf,ogg_page *og){
     _seek_helper(vf,begin);
     while(vf->offset<end){
       ret=_get_next_page(vf,og,end-vf->offset);
-      if(ret==OV_EREAD || ret==OV_ENOMEM)return ret;
+      if(ret==OV_EREAD || ret==OV_ENOMEM || ret==OV_EAGAIN)return ret;
       if(ret<0){
 	break;
       }else{
 	offset=ret;
       }
     }
+    /* The whole file was scanned without finding a page. */
+    if(begin==0 && offset==-1)return OV_EREAD;
   }
 
   /* we have the offset.  Actually snork and hold the page now */
   _seek_helper(vf,offset);
   ret=_get_next_page(vf,og,CHUNKSIZE);
-  if(ret==OV_ENOMEM)return OV_ENOMEM;
+  if(ret==OV_ENOMEM || ret==OV_EAGAIN)return ret;
   if(ret<0)
     /* this shouldn't be possible */
     return OV_EFAULT;
@@ -273,7 +275,9 @@ static int _fetch_headers(OggVorbis_File *vf,
   int read_page=0;
 
   if(vf->pending_headers){
+#ifndef AUDIODSP_TREMOR_FAULT_DROP_HEADERS
     i=vf->pending_headers-1;
+#endif
     vf->pending_headers=0;
     read_page=1;
     if(!og_ptr)og_ptr=&og;

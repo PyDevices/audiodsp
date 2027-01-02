@@ -48,6 +48,8 @@ there is nothing to test and the probe says so.
     Shutdown from the constructor's first read also raises and starts no worker.
 ``framing_oom`` Allocation failures reach both decoders and release their
     memory. Run this case explicitly with a ``SINKSTUB_FRAMING_TEST=1`` build.
+``vorbis_socket`` A nonblocking Unix socket runs out of input and the
+    standalone decoder returns done after delivering all available PCM.
 ``reference`` The reference example writes PCM to a pre-opened test sink.
 ``surface``   ``Decode`` is there, raises ``OSError`` when the driver's worker
     hooks are empty after all, takes ``codec="vorbis"`` only, refuses a file
@@ -56,6 +58,9 @@ there is nothing to test and the probe says so.
 
 import gc
 import io
+import os
+import socket
+import struct
 import sys
 import time
 
@@ -110,6 +115,42 @@ def reference(source=None):
         real = decoder.samples_decoded * 4
         decoder.deinit()
     return bytes(out[:real])
+
+
+def vorbis_socket(_fault):
+    # An abstract Unix socket has no fixed port and leaves no filesystem entry.
+    addr = struct.pack("@H", socket.AF_UNIX) + b"\0audiodsp-" + os.urandom(8)
+    listener = socket.socket(socket.AF_UNIX)
+    sender = socket.socket(socket.AF_UNIX)
+    try:
+        listener.bind(addr)
+        listener.listen(1)
+        sender.connect(addr)
+        with open(FILE, "rb") as f:
+            sender.sendall(f.read())
+        receiver, _ = listener.accept()
+        try:
+            receiver.setblocking(False)
+            d = audiovorbis.VorbisDecoder(receiver)
+            try:
+                pcm = bytearray()
+                while True:
+                    status, buf = audiocore.get_buffer(d)
+                    if buf is not None:
+                        pcm.extend(buf)
+                    if status != 1:
+                        break
+                following, _ = audiocore.get_buffer(d)
+            finally:
+                d.deinit()
+        finally:
+            receiver.close()
+    finally:
+        sender.close()
+        listener.close()
+    want = reference()
+    return say("vorbis_socket", status == 0 and following == 0 and pcm == want,
+               "status %d then %d, %d of %d PCM bytes" % (status, following, len(pcm), len(want)))
 
 
 def identity(fault):
@@ -843,6 +884,8 @@ CASES = (("surface", surface), ("identity", identity), ("loop", loop),
          ("keepbuf", keepbuf), ("ctorfail", ctorfail),
          ("starved", starved), ("gap", gap), ("shutdown", shutdown), ("unload", unload),
          ("reference", reference_example))
+if sys.platform == "linux":
+    CASES += (("vorbis_socket", vorbis_socket),)
 
 
 def main():

@@ -14,6 +14,7 @@
 // restart, and two more for shutdown).
 
 #define _GNU_SOURCE
+#include <errno.h>
 #include <inttypes.h>
 #include <stddef.h>
 #include <pthread.h>
@@ -246,6 +247,58 @@ static void check(bool ok, const char *what) {
     printf("%s %s\n", ok ? "ok  " : "FAIL", what);
     if (!ok) {
         failures++;
+    }
+}
+
+typedef struct {
+    mem_t file;
+    bool scanning;
+    bool explicit_retry;
+    unsigned stalled_reads;
+} stalled_seek_t;
+
+static long stalled_seek_read(void *ctx, void *buf, size_t len) {
+    stalled_seek_t *s = ctx;
+    if (!s->scanning) {
+        return mem_read(&s->file, buf, len);
+    }
+    errno = EAGAIN;
+    // Bound the test independently of the decoder's backwards search.
+    if (++s->stalled_reads > 32) {
+        return -1;
+    }
+    return s->explicit_retry ? AUDIODSP_VORBIS_EAGAIN : 0;
+}
+
+static int stalled_seek(void *ctx, int64_t offset, int whence) {
+    stalled_seek_t *s = ctx;
+    if (whence == SEEK_END) {
+        s->scanning = true;
+    }
+    return mem_seek(&s->file, offset, whence);
+}
+
+static long stalled_seek_tell(void *ctx) {
+    return mem_tell(&((stalled_seek_t *)ctx)->file);
+}
+
+static void case_seekgap(void) {
+    const audiodsp_vorbis_io_t io = { stalled_seek_read, stalled_seek, stalled_seek_tell };
+    for (int retry = 0; retry < 2; retry++) {
+        stalled_seek_t s = { .file = { data, data_len, 0 }, .explicit_retry = retry != 0 };
+        int err;
+        audiodsp_vorbis_t *v = audiodsp_vorbis_open(&io, &s, &err);
+        printf("     %s EAGAIN: %u reads, error %d\n",
+            retry ? "explicit" : "incidental", s.stalled_reads, err);
+        if (retry) {
+            check(v == NULL && err == AUDIODSP_VORBIS_EAGAIN && s.stalled_reads == 1,
+                "a seek probe returns an explicit retry on its first read");
+        } else {
+            check(v == NULL && err == AUDIODSP_VORBIS_EREAD
+                && s.stalled_reads > 0 && s.stalled_reads <= 32,
+                "a seek probe with no readable pages ends with a read error");
+        }
+        audiodsp_vorbis_close(v);
     }
 }
 
@@ -680,27 +733,40 @@ static void case_chaingap(void) {
     uint32_t ch, rate;
     uint8_t *next = malloc(data_len);
     memcpy(next, data, data_len);
-    if (!relabel_link(next, data_len)) {
+    const size_t cut = 128;
+    if (data_len <= cut || !relabel_link(next, data_len)) {
         check(false, "the chained fixture is valid Ogg");
         exit(1);
     }
+    size_t len;
+    uint8_t *want = direct(1, &len, &ch, &rate);
     got_len = 0;
     push(s, NULL, data, data_len);
     // Enough to start parsing the next link, short of its setup header.
-    push(s, NULL, next, 128);
+    push(s, NULL, next, cut);
     check(start(s, k, &ch, &rate) == 0, "the chained decoder opens");
-    struct timespec t = { 0, 100000000 };
-    nanosleep(&t, NULL);
     audiopump_decode_stats_t st;
-    audiopump_decode_stats(s, &st);
-    check(st.state == AUDIOPUMP_DECODE_RUN && st.input_starved == 1,
+    // Drain the sink so backpressure cannot keep the decoder in the first link.
+    for (int i = 0; i < 10000; i++) {
+        sink_drain(k);
+        audiopump_decode_stats(s, &st);
+        if (st.input_starved != 0 || st.state != AUDIOPUMP_DECODE_RUN) {
+            break;
+        }
+        struct timespec t = { 0, 200000 };
+        nanosleep(&t, NULL);
+    }
+    printf("     at gap: %" PRIu64 " decoded, %u input bytes, %u stalls, error %d\n",
+        st.decoded_bytes, st.input_level, st.input_starved, st.error);
+    check(st.state == AUDIOPUMP_DECODE_RUN && st.input_starved == 1
+        && st.input_level == 0 && st.decoded_bytes == len && st.error == 0,
         "the decoder waits inside the next link's headers");
-    push(s, k, next + 128, data_len - 128);
+    push(s, k, next + cut, data_len - cut);
     audiopump_decode_input_end(s);
     check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "both links play out");
     audiopump_decode_stats(s, &st);
-    size_t len;
-    uint8_t *want = direct(1, &len, &ch, &rate);
+    printf("     after refill: %" PRIu64 " decoded of %zu, error %d\n",
+        st.decoded_bytes, 2 * len, st.error);
     check(st.error == 0 && st.decoded_bytes == 2 * len && got_len >= 2 * len
         && memcmp(got, want, len) == 0 && memcmp(got + len, want, len) == 0,
         "both links match the uninterrupted PCM");
@@ -895,6 +961,8 @@ int main(int argc, char **argv) {
         case_lateend(true);
     } else if (strcmp(c, "chaingap") == 0) {
         case_chaingap();
+    } else if (strcmp(c, "seekgap") == 0) {
+        case_seekgap();
     } else if (strcmp(c, "busy") == 0) {
         case_busy();
     } else if (strcmp(c, "stopfree") == 0) {

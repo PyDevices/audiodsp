@@ -22,7 +22,7 @@ build() {
 }
 out=test; build || exit 1
 status=0
-for case in crc chain loop race restart eofrestart midrestart endlater midpage chaingap stopfree starve slots stop alloc; do
+for case in crc chain loop race restart eofrestart midrestart endlater lateend midpage chaingap seekgap stopfree starve slots stop alloc; do
     if ! timeout 60 "$work/test" "$case" "$fixture"; then
         echo "FAILED: $case" >&2; status=1
     fi
@@ -39,6 +39,8 @@ planted chain "$fixture" --fault flip
 planted starve "$fixture" --fault nofeed
 planted loop "$fixture" --fault stuck
 planted slots "$fixture" --fault skip
+out=dropheaders; build -DAUDIODSP_TREMOR_FAULT_DROP_HEADERS || exit 1
+planted chaingap "$fixture"
 out=deaf; build -DAUDIOPUMP_DECODE_FAULT=2 || exit 1
 planted stop "$fixture"
 # The deaf worker again: shutdown must still leave every slot free.
@@ -83,7 +85,7 @@ if echo 'int main(void){return 0;}' | $CC -fsanitize=thread -x c - -o "$work/tsa
         && $NORAND "$work/tsan_probe" 2>/dev/null; then
     export TSAN_OPTIONS="exitcode=66 halt_on_error=0"
     out=tsan; build -fsanitize=thread || exit 1
-    for case in crc loop race restart stop; do
+    for case in crc loop race restart stop chaingap; do
         if ! timeout 120 $NORAND "$work/tsan" "$case" "$fixture" >/dev/null 2>"$work/tsan.log"; then
             echo "FAILED under ThreadSanitizer: $case" >&2; head -20 "$work/tsan.log" >&2; status=1
         fi
@@ -105,7 +107,7 @@ if echo 'int main(void){return 0;}' | $CC -fsanitize=address -x c - -o "$work/as
         && "$work/asan_probe" 2>/dev/null; then
     export ASAN_OPTIONS="detect_leaks=0"
     out=asan; build -fsanitize=address -fno-omit-frame-pointer || exit 1
-    for case in restart eofrestart midrestart stopfree crc; do
+    for case in restart eofrestart midrestart stopfree crc chaingap seekgap; do
         if ! timeout 120 "$work/asan" "$case" "$fixture" >/dev/null 2>"$work/asan.log"; then
             echo "FAILED under AddressSanitizer: $case" >&2; head -20 "$work/asan.log" >&2; status=1
         fi
