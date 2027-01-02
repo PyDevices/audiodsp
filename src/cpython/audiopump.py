@@ -502,6 +502,10 @@ def _run_blocks(ctx, budget):
             ctx.swap_sample = None
             if ctx.swap_loop >= 0:
                 ctx.loop = ctx.swap_loop != 0
+            # A plain retarget queued during the outgoing pull belonged to
+            # the tail this fade just replaced, and so did its loop flag.
+            ctx.retarget_req = False
+            ctx.retarget_loop = -1
             ctx.max_block = _max_block(ctx.sample)
             ctx.swap_req = False
             ctx.swap_done = True

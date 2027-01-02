@@ -295,6 +295,36 @@ class ParkStopAndRetarget(Base):
             (8000 * ((32768 * (255 - k)) // 256)) >> 15 for k in range(256)
         ]))
 
+    def test_a_fade_drops_a_plain_retarget_queued_before_it(self):
+        # While a fade is already on its way, the outgoing tail queues a
+        # plain looping retarget and then a one-shot fade. The second fade
+        # replaces both, so the plain request's loop flag must not outlive it.
+        def flat(level, frames=256):
+            return audiocore.RawSample(array("h", [level] * frames * 2),
+                                       sample_rate=RATE, channel_count=2)
+
+        last = flat(-6000)
+
+        class Queues(audiocore.RawSample):
+            calls = 0
+
+            def _get_buffer(self, *args):
+                Queues.calls += 1
+                if Queues.calls == 3:
+                    audiopump.retarget(flat(2000), loop=True)
+                    audiopump.retarget(last, loop=False, fade=True)
+                return super()._get_buffer(*args)
+
+        old = Queues(array("h", [8000] * 512), sample_rate=RATE,
+                     channel_count=2)
+        block = status()
+        audiopump.spawn(old, 1000, block, ring=bytearray(65536), loop=True)
+        audiopump.service(2)
+        self.assertFalse(audiopump.retarget(flat(4000), fade=True))
+        audiopump.service(10)
+        self.assertFalse(audiopump.running())
+        self.assertEqual(words(block)[5], 3)          # the one-shot ended
+
     def test_a_released_tail_is_a_fault_not_an_exception(self):
         mixer, _source = graph()
         block = status()

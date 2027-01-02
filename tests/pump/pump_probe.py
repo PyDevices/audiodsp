@@ -2239,9 +2239,10 @@ def _pumpsink_bytes():
 
 
 def _wait_thread(predicate):
-    start = _ticks_us()
+    import time
+    start = time.ticks_ms()
     while not predicate():
-        if _ticks_us() - start >= 1000000:
+        if time.ticks_diff(time.ticks_ms(), start) >= 1000:
             raise RuntimeError("pump did not reach the probe's boundary")
 
 
@@ -2397,6 +2398,110 @@ def threaded_fade_release(_fault):
     return ok
 
 
+def threaded_retarget_loop(_fault):
+    """A newer fade replaces both the plain retarget's sample and loop flag."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_retarget_loop", True, "skipped: this build has no _pumpsink test driver")
+    sink.enable_thread()
+    ok = True
+    step = BLOCK_FRAMES * CHANNELS * 2
+    for looping in (True, False):
+        block = status()
+        ring = bytearray(step * 4)
+        sink.hold_pull(-1)
+        try:
+            audiopump.spawn(_flat(8000), 4, block, ring=ring, loop=looping)
+            _wait_thread(sink.at_pull)
+            # The first fade makes the pump take the swap path after its
+            # next pull. Replace that request while the old block is out.
+            assert audiopump.retarget(_flat(4000), fade=True, timeout_us=0) is False
+            sink.hold_pull(1)
+            _wait_thread(sink.at_pull)
+            audiopump.retarget(_flat(2000), loop=True)
+            assert audiopump.retarget(_flat(-6000), loop=False, fade=True, timeout_us=0) is False
+            sink.hold_pull(0)
+            _wait_thread(lambda: not read(block)[RUNNING_AT])
+            heard = bytearray(len(ring))
+            taken = audiopump.drain(heard)
+            words = read(block)
+        finally:
+            sink.hold_pull(0)
+            audiopump.shutdown()
+        ramps = _ramp(8000, BLOCK_FRAMES, False) + _ramp(-6000, BLOCK_FRAMES, True)
+        want = bytes(array("h", [frame for frame in ramps for _ in range(CHANNELS)]))
+        ok = say("threaded_retarget_loop", heard[:taken] == want and words[ERROR_AT] == 3,
+                 "old loop=%s, pulled %d blocks, captured %d of %d bytes, error %d"
+                 % (looping, words[BLOCKS_AT], taken, len(want), words[ERROR_AT])) and ok
+    return ok
+
+
+def threaded_retarget_eof(fault):
+    """Retarget just before a one-shot decides whether to end."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_retarget_eof", True, "skipped: this build has no _pumpsink test driver")
+    sink.enable_thread()
+    ok = True
+    step = BLOCK_FRAMES * CHANNELS * 2
+    for empty, fade in ((False, True), (True, False), (True, True)):
+        old = _flat(8000)
+        block = status()
+        ring = bytearray(step * 4)
+        sink.hold_pull(2 if empty else 1)
+        sink.hold_end(True)
+        try:
+            audiopump.spawn(sink.Ending(old) if empty else old, 2 if empty else 4,
+                            block, ring=ring, loop=False)
+            _wait_thread(sink.at_pull)
+            if fault == "late-end":
+                sink.hold_pull(0)
+                _wait_thread(sink.end_held)
+            refused = False
+            try:
+                audiopump.retarget(_flat(-6000), loop=False, fade=fade, timeout_us=0)
+            except RuntimeError:
+                refused = True
+            sink.hold_pull(0)
+            _wait_thread(sink.end_held)
+            # Once the end has been decided, a new fade must raise even
+            # though the thread is still inside its final status update.
+            late = _fade_outcome(_flat(4000))
+            got = bytearray(len(ring))
+            taken = audiopump.drain(got)
+            error = read(block)[ERROR_AT]
+        finally:
+            sink.hold_pull(0)
+            sink.hold_end(False)
+            audiopump.shutdown()
+        incoming = _ramp(-6000, BLOCK_FRAMES, True) if fade else [-6000] * BLOCK_FRAMES
+        frames = [8000] * BLOCK_FRAMES + incoming
+        want = bytes(array("h", [frame for frame in frames for _ in range(CHANNELS)]))
+        ok = say("threaded_retarget_eof",
+                 not refused and got[:taken] == want and isinstance(late, RuntimeError) and error == 3,
+                 "empty=%s, fade=%s, early refused=%s, late=%r, %d of %d bytes, error %d"
+                 % (empty, fade, refused, late, taken, len(want), error)) and ok
+
+    # The same late fade at a bare empty end has no earlier swap to settle.
+    block = status()
+    ring = bytearray(step * 2)
+    sink.hold_end(True)
+    try:
+        audiopump.spawn(sink.Ending(_flat(8000)), 4, block, ring=ring, loop=False)
+        _wait_thread(sink.end_held)
+        late = _fade_outcome(_flat(-6000))
+        got = bytearray(len(ring))
+        taken = audiopump.drain(got)
+        error = read(block)[ERROR_AT]
+    finally:
+        sink.hold_end(False)
+        audiopump.shutdown()
+    return say("threaded_retarget_eof", isinstance(late, RuntimeError) and taken == step and error == 3,
+               "late fade after an empty end %r, %d bytes, error %d" % (late, taken, error)) and ok
+
+
 CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
@@ -2410,7 +2515,9 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("csink", csink), ("hotmem", hotmem),
          ("park", park), ("threaded_fade_root", threaded_fade_root),
          ("threaded_hard_end", threaded_hard_end), ("threaded_fade_limit", threaded_fade_limit),
-         ("threaded_fade_release", threaded_fade_release))
+         ("threaded_fade_release", threaded_fade_release),
+         ("threaded_retarget_loop", threaded_retarget_loop),
+         ("threaded_retarget_eof", threaded_retarget_eof))
 
 
 def main():
