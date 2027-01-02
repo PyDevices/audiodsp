@@ -10,12 +10,14 @@ Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``swap``, ``writes``, ``reads``, ``tear``, ``fade``, ``graph``, ``table``,
 ``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``,
 ``retarget_room``, ``fade_retarget_null``, ``fade_retarget_limit``, ``hotmem``,
+``zero_write``, ``converted_retarget``, ``ring_capacity``,
 ``park``, ``park_control`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
 ``refused`` (table), ``drop`` (tail), ``locked`` (reads), ``leak`` (hotmem),
-``kept`` (park), ``no_upgrade`` (park_control).
+``kept`` (park), ``no_upgrade`` (park_control), ``noretry`` (zero_write),
+``fits`` (ring_capacity).
 Each one must make this exit non-zero; a probe whose failing mode is never
 run is not a gate.
 
@@ -1898,6 +1900,98 @@ def fade_retarget_eof(_fault):
     return ok
 
 
+def zero_write(fault):
+    """Retry a refused sink write without adding the block to any output twice."""
+    try:
+        import _pumpsink
+    except ImportError:
+        return say("zero_write", True, "skipped: needs the service-mode test sink")
+    size = 64 * CHANNELS * 2
+    ring = bytearray(2 * size)
+    capture = bytearray(2 * size)
+    tap = audiopump.Tap(frames=128, channel_count=CHANNELS)
+    audiopump.tap(tap)
+    try:
+        _pumpsink.arm(capture, size)
+        sink = _pumpsink.c_sink(RATE, CHANNELS, 2)
+        audiopump.spawn(_flat(8000, 64), 8, status(), ring=ring, sink=sink)
+        audiopump.service(1)
+        assert _pumpsink.taken() == (0, 1), "first write was not refused"
+        if fault != "noretry":
+            assert _tail_service(None, lambda why: why == 3, limit=4)
+        out = bytearray(2 * size)
+        drained = audiopump.drain(out)
+        want = struct.pack("<h", 8000) * (64 * CHANNELS)
+        ring_ok = drained == size and out[:drained] == want
+        tapped = tap.readinto(out)
+        tap_ok = tapped == size and out[:tapped] == want
+        frames = audiopump.now()
+        written, _ = _pumpsink.taken()
+        good = ring_ok and tap_ok and frames == 64 and written == size and capture[:size] == want
+        return say("zero_write", good, "ring %d bytes, tap %d bytes, clock %d frames, sink %d bytes"
+                   % (drained, tapped, frames, written))
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+        audiopump.tap(None)
+
+
+def converted_retarget(_fault):
+    """Reserve output bytes for a converted tail after a plain retarget."""
+    try:
+        import _pumpsink
+    except ImportError:
+        return say("converted_retarget", True, "skipped: needs the converting C driver")
+    old = audiocore.RawSample(bytearray(64), sample_rate=RATE)
+    new = audiocore.RawSample(bytearray(128), sample_rate=RATE)
+    _pumpsink.spawn_u8_mono(old, status(), bytearray(512))
+    try:
+        initial = _pumpsink.max_block()
+        audiopump.retarget(new)
+        audiopump.service(1)
+        new_size = _pumpsink.max_block()
+        return say("converted_retarget", initial == 256 and new_size == 512,
+                   "reserved %d and %d output bytes" % (initial, new_size))
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+
+def ring_capacity(fault):
+    """Reject a tail that cannot fit in the entire service ring."""
+    if audiopump.threaded():
+        return say("ring_capacity", True, "skipped: needs service mode")
+    small = 64
+    size = small * CHANNELS * 2
+    ring = bytearray(size)
+    big = _flat(-6000, small + (0 if fault == "fits" else 1))
+    good = True
+    for kind in ("spawn", "retarget", "fade retarget"):
+        try:
+            if kind != "spawn":
+                audiopump.spawn(_flat(8000, small), 8, status(), ring=ring, loop=True)
+            try:
+                if kind == "spawn":
+                    audiopump.spawn(big, 8, status(), ring=ring)
+                else:
+                    audiopump.retarget(big, fade=kind == "fade retarget")
+            except ValueError as exc:
+                refused = "block too large for service ring" in str(exc)
+            else:
+                refused = False
+            still_plays = True
+            if kind != "spawn" and refused:
+                out = bytearray(size)
+                audiopump.service(1)
+                still_plays = audiopump.drain(out) == size and _frames(out) == [8000] * small
+            good = say("ring_capacity", refused and still_plays,
+                       "%s refused: %s, current tail intact: %s" % (kind, refused, still_plays)) and good
+        finally:
+            audiopump.stop()
+            audiopump.shutdown()
+    return good
+
+
 def retarget_room(_fault):
     """Retarget onto larger blocks when the ring has room for a smaller one."""
     if audiopump.threaded():
@@ -2154,7 +2248,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("graph", graph), ("table", table), ("tail", tail),
          ("switch", switch), ("retarget_eof", retarget_eof),
          ("fade_retarget_eof", fade_retarget_eof),
-         ("retarget_room", retarget_room),
+         ("retarget_room", retarget_room), ("zero_write", zero_write),
+         ("converted_retarget", converted_retarget), ("ring_capacity", ring_capacity),
          ("fade_retarget_null", fade_retarget_null),
          ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
          ("park", park), ("park_control", park_control))

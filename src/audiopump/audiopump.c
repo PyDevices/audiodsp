@@ -991,10 +991,12 @@ static void AUDIODSP_HOT audiopump_emit_faded(audiopump_ctx_t *ctx,
 // same order, but a sink that takes less than a piece ends it there, with
 // what's left kept in ctx->tail for audiopump_tail_resume(). Starts `done`
 // bytes into the block with `sunk` of that piece already written, which the
-// ring, the tap and the clock have had. True when the whole block is out.
+// ring, the tap and the clock have had even if the sink took zero bytes.
+// True when the whole block is out.
 static bool AUDIODSP_HOT audiopump_emit_kept(audiopump_ctx_t *ctx,
     const audiodsp_port_ops_t *port, const uint8_t *buffer, uint32_t length,
-    bool up, bool down, uint32_t done, uint32_t sunk, audiopump_out_t *out) {
+    bool up, bool down, uint32_t done, uint32_t sunk, bool published,
+    audiopump_out_t *out) {
     uint32_t channels = 2;
     bool s16 = true;
     if (ctx->conv == NULL) {
@@ -1021,7 +1023,7 @@ static bool AUDIODSP_HOT audiopump_emit_kept(audiopump_ctx_t *ctx,
                 done / frame, total, up, down);
             piece = ctx->fade;
         }
-        if (sunk == 0) {
+        if (!published) {
             // The clock moves once, with the last piece, by the whole block.
             audiopump_emit_front(ctx, port, piece, n, out,
                 done + n >= length ? length : 0);
@@ -1040,6 +1042,7 @@ static bool AUDIODSP_HOT audiopump_emit_kept(audiopump_ctx_t *ctx,
         }
         done += n;
         sunk = 0;
+        published = false;
     }
     ctx->tail.pending = false;
     return true;
@@ -1159,6 +1162,28 @@ static void AUDIODSP_HOT audiopump_release_held(audiopump_ctx_t *ctx,
     ctx->held_faded = false;
 }
 
+// Reserve space in the output format, bounded by what conversion can emit.
+static uint32_t audiopump_output_block(const audiopump_ctx_t *ctx,
+    const audiosample_base_t *sample) {
+    const uint32_t bytes = (uint32_t)sample->max_buffer_length;
+    if (ctx->conv == NULL) {
+        return bytes;
+    }
+    const uint32_t in_frame = (uint32_t)ctx->conv_channels * (ctx->conv_bits / 8u);
+    const uint32_t frames = bytes / in_frame;
+    const uint32_t capacity = ctx->conv_len / 4u;
+    return (frames < capacity ? frames : capacity) * 4u;
+}
+
+static bool audiopump_block_exceeds_ring(const audiopump_ctx_t *ctx,
+    const audiosample_base_t *sample) {
+    return ctx->ring != NULL && audiopump_output_block(ctx, sample) > ctx->ring_len;
+}
+
+static MP_NORETURN void audiopump_raise_ring_capacity(void) {
+    mp_raise_ValueError(MP_ERROR_TEXT("block too large for service ring"));
+}
+
 // The tail a retarget or a fading swap adopts. Inside the lock.
 static void audiopump_adopt(audiopump_ctx_t *ctx, mp_obj_t sample,
     const audiosample_p_t *protocol, int loop) {
@@ -1168,8 +1193,7 @@ static void audiopump_adopt(audiopump_ctx_t *ctx, mp_obj_t sample,
         ctx->loop = loop != 0;
     }
     ctx->sample_type = (const void *)((mp_obj_base_t *)MP_OBJ_TO_PTR(sample))->type;
-    ctx->max_block_bytes = (uint32_t)
-        ((audiosample_base_t *)MP_OBJ_TO_PTR(sample))->max_buffer_length;
+    ctx->max_block_bytes = audiopump_output_block(ctx, MP_OBJ_TO_PTR(sample));
 }
 
 // Adopt a pending fading swap. Call with the pump lock held.
@@ -1229,7 +1253,7 @@ static void audiopump_tail_drop(audiopump_ctx_t *ctx, bool keep_after) {
 static bool AUDIODSP_HOT audiopump_tail_resume(audiopump_ctx_t *ctx,
     const audiodsp_port_ops_t *port, audiopump_out_t *out) {
     return audiopump_emit_kept(ctx, port, ctx->tail.buffer, ctx->tail.length,
-        ctx->tail.up, ctx->tail.down, ctx->tail.done, ctx->tail.sunk, out);
+        ctx->tail.up, ctx->tail.down, ctx->tail.done, ctx->tail.sunk, true, out);
 }
 
 static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
@@ -1528,9 +1552,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // -- which on the service port was a stall and is now a drop the
             // wait was supposed to have prevented. One word, read out of the
             // base struct with no runtime call, inside the lock the swap used.
-            ctx->max_block_bytes = (uint32_t)
-                ((audiosample_base_t *)MP_OBJ_TO_PTR(ctx->sample))
-                ->max_buffer_length;
+            ctx->max_block_bytes = audiopump_output_block(ctx, MP_OBJ_TO_PTR(ctx->sample));
             // Service mode checked the ring's room against the old tail's
             // block. Check it again for the new tail's, and pull once the
             // ring has drained rather than drop the block.
@@ -1658,7 +1680,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // A driver with no thread takes what fits and returns; the rest
             // is kept, not dropped, and goes out on the next service().
             kept = !audiopump_emit_kept(ctx, port, buffer, length,
-                ctx->fade_in, swapping, 0, 0, &out);
+                ctx->fade_in, swapping, 0, 0, false, &out);
             ctx->fade_in = false;
         } else {
             audiopump_emit_faded(ctx, port, buffer, length, ctx->fade_in,
@@ -1845,7 +1867,8 @@ static void audiopump_run(audiopump_ctx_t *ctx) {
 static void audiopump_drop_held_block(void *sample_ptr);
 
 static void audiopump_prepare(mp_obj_t sample, mp_obj_t blocks_in,
-    mp_obj_t status_in, mp_obj_t ring_in, audiopump_ctx_t *ctx) {
+    mp_obj_t status_in, mp_obj_t ring_in, audiopump_ctx_t *ctx,
+    bool service_spawn) {
     audiodsp_pump_set_drop_held(audiopump_drop_held_block);
     mp_buffer_info_t info;
     mp_get_buffer_raise(status_in, &info, MP_BUFFER_WRITE);
@@ -1881,6 +1904,9 @@ static void audiopump_prepare(mp_obj_t sample, mp_obj_t blocks_in,
     // actually got, every block, so a graph whose tail produces something
     // other than its declared maximum corrects itself on the first pull.
     audiosample_base_t *base = MP_OBJ_TO_PTR(sample);
+    if (service_spawn && audiopump_block_exceeds_ring(ctx, base)) {
+        audiopump_raise_ring_capacity();
+    }
     // What one pull can hand back. The service loop needs it to know whether
     // the ring has room for another block BEFORE it pulls one, because after
     // the pull there is nowhere to put what it got.
@@ -2002,7 +2028,7 @@ static mp_obj_t audiopump_pull(size_t n_args, const mp_obj_t *args) {
     // whether the loop is on this thread or the pump's.
     audiopump_ctx_t *ctx = &audiopump_ctx;
     audiopump_prepare(args[0], args[1], args[2],
-        n_args > 4 ? args[4] : MP_OBJ_NULL, ctx);
+        n_args > 4 ? args[4] : MP_OBJ_NULL, ctx, false);
     if (n_args > 3) {
         audiopump_open_sink(args[3]);
     }
@@ -2311,7 +2337,8 @@ static mp_obj_t audiopump_spawn(size_t n_args, const mp_obj_t *pos_args,
     audiopump_refuse_unpumpable(args[ARG_sample].u_obj);
     audiopump_arm_guard();
     audiopump_prepare(args[ARG_sample].u_obj, args[ARG_blocks].u_obj,
-        args[ARG_status].u_obj, args[ARG_ring].u_obj, &audiopump_ctx);
+        args[ARG_status].u_obj, args[ARG_ring].u_obj, &audiopump_ctx,
+        audiodsp_port()->thread_start == NULL);
     audiopump_ctx.sink_timeout_ms = (uint32_t)args[ARG_timeout_ms].u_int;
     // From here on audiodsp knows a pump exists, so the file-backed sources
     // refuse to be pulled and the funnel reports rather than raises. Set
@@ -2398,7 +2425,7 @@ int audiopump_c_spawn(mp_obj_t sample, mp_obj_t status, uint64_t blocks,
         blocks = 0x3FFFFFFFULL;
     }
     audiopump_prepare(sample, mp_obj_new_int((mp_int_t)blocks), status,
-        MP_OBJ_NULL, &audiopump_ctx);
+        MP_OBJ_NULL, &audiopump_ctx, false);
     audiopump_ctx.sink_timeout_ms = timeout_ms;
     // The conversion, if the caller asked for one. AFTER prepare(), which
     // memsets the context, and before the thread exists -- sizing the
@@ -2425,7 +2452,7 @@ int audiopump_c_spawn(mp_obj_t sample, mp_obj_t status, uint64_t blocks,
         // audiopump.now() names output frames. Same for the service loop's
         // idea of how much room one block needs.
         audiopump_ctx.frame_bytes = 4;
-        audiopump_ctx.max_block_bytes = frames * 4;
+        audiopump_ctx.max_block_bytes = audiopump_output_block(&audiopump_ctx, MP_OBJ_TO_PTR(sample));
         MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_CONVERT] = convert->scratch;
     }
     audiodsp_pump_lock_stats_reset();
@@ -2558,6 +2585,13 @@ bool audiopump_c_parked(void) {
     return audiopump_ctx.parked
         && !(audiopump_ctx.service_mode && audiopump_ctx.tail.pending);
 }
+
+#ifdef AUDIOPUMP_TEST
+uint32_t audiopump_test_max_block(void);
+uint32_t audiopump_test_max_block(void) {
+    return audiopump_ctx.max_block_bytes;
+}
+#endif
 
 bool audiopump_c_service_mode(void) {
     return audiopump_ctx.service_mode;
@@ -2859,6 +2893,11 @@ void audiopump_c_retarget(mp_obj_t sample, int loop) {
         audiodsp_pump_lock_release();
         audiopump_raise_over();
     }
+    if (audiopump_ctx.service_mode
+        && audiopump_block_exceeds_ring(&audiopump_ctx, MP_OBJ_TO_PTR(sample))) {
+        audiodsp_pump_lock_release();
+        audiopump_raise_ring_capacity();
+    }
     MP_STATE_VM(audiopump_held)[0] = sample;
     // A plain retarget overrides a fading one still waiting for its block:
     // the latest call is the tail that plays.
@@ -2904,13 +2943,17 @@ static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
         MP_QSTR_protocol_audiosample, sample);
     audiosample_check_for_deinit(MP_OBJ_TO_PTR(sample));
     audiopump_fade_scratch(sample);
-    MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = sample;
     audiodsp_pump_lock_acquire();
     if (audiopump_pump_over()) {
         audiodsp_pump_lock_release();
-        MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = MP_OBJ_NULL;
         audiopump_raise_over();
     }
+    if (audiopump_ctx.service_mode
+        && audiopump_block_exceeds_ring(&audiopump_ctx, MP_OBJ_TO_PTR(sample))) {
+        audiodsp_pump_lock_release();
+        audiopump_raise_ring_capacity();
+    }
+    MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = sample;
     audiopump_ctx.swap_sample = sample;
     audiopump_ctx.swap_protocol = protocol;
     audiopump_ctx.swap_loop = loop;
