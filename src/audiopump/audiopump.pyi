@@ -236,7 +236,11 @@ def shutdown() -> None:
     call twice, and a soft reset does it for you."""
 
 def running() -> bool:
-    """Whether a pump is running."""
+    """Whether a pump is running.
+
+    This returns False once the pump decides to end, possibly just before
+    the thread can be joined with `join`.
+    """
 
 def park(timeout_us: int = 100000, *, fade: bool = False) -> bool:
     """Hold the pump at a block boundary so the graph can be rewired.
@@ -288,6 +292,8 @@ def retarget(
     Raises:
         ValueError: The graph contains a file-backed source, or the sample
             was deinitialised.
+        RuntimeError: The pump has stopped, or a one-shot tail has played
+            out, so nothing would play the new tail. Spawn it again.
     """
 
 def reset(sample: _AudioSample, /) -> None:

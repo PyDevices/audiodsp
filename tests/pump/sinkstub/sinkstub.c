@@ -20,6 +20,9 @@
 //
 // By default the probe drives the pump with audiopump.service(). The
 // threaded probe opts into a blocking sink clocked at 24 kHz, mono, 16-bit.
+// hold_end(True) then keeps the pump thread on its way out, after its loop
+// has ended and before it reports finished, so a probe can call retarget()
+// in that window.
 //
 // It also fills the hot-memory pair, with the C library's calloc and free and
 // a count of each, so the MP3 decoder's buffers come through here on this
@@ -141,6 +144,8 @@ static bool pumpsink_threaded;
 static atomic_bool pumpsink_woken;
 static atomic_bool pumpsink_hold_wait;
 static atomic_bool pumpsink_wait_held;
+static atomic_bool pumpsink_hold_end;
+static atomic_bool pumpsink_end_held;
 static unsigned pumpsink_delayed_write;
 static uint64_t pumpsink_delay_us;
 
@@ -160,6 +165,19 @@ static void pumpsink_park_spin(uint32_t max_us) {
     while (!atomic_exchange(&pumpsink_woken, false) && pumpsink_now_us() < deadline) {
         pumpsink_sleep_us(250);
     }
+}
+
+// The pump calls this once, on its way out, just before it says finished.
+static uint32_t pumpsink_stack_free(void) {
+    if (atomic_load(&pumpsink_hold_end)) {
+        atomic_store(&pumpsink_end_held, true);
+        const uint64_t deadline = pumpsink_now_us() + 2000000;
+        while (atomic_load(&pumpsink_hold_end) && pumpsink_now_us() < deadline) {
+            pumpsink_sleep_us(250);
+        }
+        atomic_store(&pumpsink_end_held, false);
+    }
+    return 0;
 }
 
 static bool pumpsink_sink_open(const char *path) {
@@ -390,6 +408,7 @@ static mp_obj_t pumpsink_enable_thread(void) {
     pumpsink_ops.thread_wake = pumpsink_pump_wake;
     pumpsink_ops.thread_release = pumpsink_pump_release;
     pumpsink_ops.park_spin = pumpsink_park_spin;
+    pumpsink_ops.stack_free = pumpsink_stack_free;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_enable_thread_obj, pumpsink_enable_thread);
@@ -415,6 +434,17 @@ static mp_obj_t pumpsink_park_wait_held(void) {
     return mp_obj_new_bool(atomic_load(&pumpsink_wait_held));
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_park_wait_held_obj, pumpsink_park_wait_held);
+
+static mp_obj_t pumpsink_hold_end_fn(mp_obj_t hold) {
+    atomic_store(&pumpsink_hold_end, mp_obj_is_true(hold));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_hold_end_obj, pumpsink_hold_end_fn);
+
+static mp_obj_t pumpsink_end_held_fn(void) {
+    return mp_obj_new_bool(atomic_load(&pumpsink_end_held));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_end_held_obj, pumpsink_end_held_fn);
 
 const audiodsp_port_ops_t *audiodsp_port_driver(void) {
     return &pumpsink_ops;
@@ -662,6 +692,8 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_at_boundary), MP_ROM_PTR(&pumpsink_at_boundary_obj) },
     { MP_ROM_QSTR(MP_QSTR_hold_park_wait), MP_ROM_PTR(&pumpsink_hold_park_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_park_wait_held), MP_ROM_PTR(&pumpsink_park_wait_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hold_end), MP_ROM_PTR(&pumpsink_hold_end_obj) },
+    { MP_ROM_QSTR(MP_QSTR_end_held), MP_ROM_PTR(&pumpsink_end_held_obj) },
     { MP_ROM_QSTR(MP_QSTR_hot), MP_ROM_PTR(&pumpsink_hot_obj) },
     #ifdef AUDIODSP_VORBIS_FRAMING_TEST
     { MP_ROM_QSTR(MP_QSTR_framing_fail), MP_ROM_PTR(&pumpsink_framing_fail_obj) },
