@@ -192,6 +192,30 @@ all NULLs, which means one thread and no hardware, and that is exactly how
 the WebAssembly build runs. Writing a driver for a platform that has none yet
 is [the pump-port guide](../how-it-works/pump-ports.md).
 
+## Joining from a C driver
+
+These functions are declared in
+[`audiopump/audiopump.h`](https://github.com/PyDevices/audiodsp/blob/main/src/audiopump/audiopump.h)
+and run on the MicroPython interpreter thread.
+
+- `uint32_t audiopump_c_generation(void)` returns the generation of the most
+  recent successful spawn, including in service mode. Save it after
+  spawning. Joining or shutting down leaves the generation as it was.
+- `bool audiopump_c_spawned(void)` reports whether the global slot is occupied.
+  A finished pump occupies it until joined or shut down.
+- `bool audiopump_c_join_generation(uint32_t generation, uint32_t timeout_ms)`
+  joins the specified spawn. It returns true if that spawn was joined, was
+  already released or was replaced. It returns false if the same spawn still
+  needs a join when the wait expires. Zero polls without waiting. In service
+  mode, advance the pump with `audiopump_c_service()` before polling it again.
+  A threaded wait can run pending callbacks, allow other interpreter threads
+  to run and propagate a pending exception. The join leaves a replacement
+  alone. Use `audiopump_c_spawned()` to check whether another spawn can start.
+
+Drivers with a blocking sink may provide
+[`thread_unblock_sink`](../how-it-works/pump-ports.md#interrupting-a-sink-write)
+to let the pump exit during teardown.
+
 ## Names and signatures
 
 Generated from [`audiopump.pyi`](https://github.com/PyDevices/audiodsp/blob/main/src/audiopump/audiopump.pyi); the file reads on its own.

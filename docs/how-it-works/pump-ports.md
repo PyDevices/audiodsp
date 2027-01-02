@@ -109,7 +109,7 @@ anyway, as a desktop's does.
 
 Optional, and all three or none. They start one more thread, beside the pump's, that decodes compressed audio into a ring so the interpreter thread only moves compressed bytes. `worker_start(entry, arg, cfg, &where)` runs `entry(arg)` on a task of its own, a negative `core` or `prio` in `cfg` meaning the driver's pick, and stores where it ran in `where`. `worker_wake()` cuts the worker's idle wait short; the worker also wakes on its own through `sleep_us`, so a driver that can do no better may leave it empty. `worker_release()` joins or deletes the thread once `entry` has returned.
 
-The three sit at the end of `audiodsp_port_ops_t`. A native module built earlier reads the table by member offsets, so the table only ever grows at its end.
+A native module built earlier reads `audiodsp_port_ops_t` by member offsets. New hooks go at the end of the table, after the existing members.
 
 The worker's words each have one writer, so none is ever compare-and-swapped, and a driver's atomics need not work on external RAM, where a stream can live. Keep it that way in a driver: no compare-and-swap on a word that another thread writes with a plain store, and none on external RAM, where the instruction is missing on some chips and a lock-based swap beside a lockless store loses the store.
 
@@ -128,6 +128,16 @@ sink is open and a block may be written to it.
 out and in. They are the only way an underrun gets measured at all — bytes the
 DMA sent that the pump never wrote *are* the silence a listener heard — and
 they read zero on a port with no DMA to ask.
+
+### Interrupting a sink write
+
+`void (*thread_unblock_sink)(void)` is the optional last member of
+`audiodsp_port_ops_t`. During teardown of a spawned threaded pump, the
+engine requests stop, wakes the thread and calls the hook before waiting
+for thread exit. Use it to let a blocked sink write return and keep the
+resources the pump still needs alive until the thread is released. The
+hook can run during a garbage collection finaliser and must not raise.
+Leave it NULL if the sink can return without a driver wake-up.
 
 ### Letting go — `teardown`
 

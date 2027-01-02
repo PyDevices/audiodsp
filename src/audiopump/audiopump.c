@@ -2248,6 +2248,10 @@ uint32_t audiopump_c_generation(void) {
     return audiopump_generation;
 }
 
+bool audiopump_c_spawned(void) {
+    return audiopump_live;
+}
+
 bool audiopump_is_running(void) {
     return audiopump_live && !audiopump_ctx.finished && !AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.ended);
 }
