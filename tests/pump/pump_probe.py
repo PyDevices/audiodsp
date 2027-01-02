@@ -2156,7 +2156,7 @@ def threaded_hard_end(_fault):
 
 
 def threaded_fade_limit(_fault):
-    """A fade queued before the final pull cannot play its replacement."""
+    """A fade queued before the final pull fades out and refuses its replacement."""
     try:
         import _pumpsink as sink
     except ImportError:
@@ -2176,7 +2176,8 @@ def threaded_fade_limit(_fault):
             got = bytearray(len(ring))
             taken = audiopump.drain(got)
             error = read(block)[ERROR_AT]
-            expected = bytes(array("h", [8000] * (BLOCK_FRAMES * CHANNELS)))
+            ramp = _ramp(8000, BLOCK_FRAMES, False)
+            expected = bytes(array("h", [frame for frame in ramp for _ in range(CHANNELS)]))
             ok = say("threaded_fade_limit",
                      isinstance(fade, RuntimeError) and not rooted and got[:taken] == expected
                      and error == (0 if loop else 3),

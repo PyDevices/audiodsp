@@ -1511,9 +1511,12 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         audiodsp_pump_lock_acquire_pump();
         AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_PULL);
         // A fading swap is pending: this block is the current tail's last,
-        // and it goes out faded before the swap below.
+        // and it goes out faded before the swap below. On the run's final
+        // pull there is nothing to swap to, so the block still fades out
+        // and the pump ends after it.
         const bool last_pull = blocks + 1 == ctx->blocks;
-        const bool swapping = ctx->swap_req && !last_pull;
+        const bool fading_out = ctx->swap_req;
+        const bool swapping = fading_out && !last_pull;
         // Re-read the tail INSIDE the lock. A retarget that swapped it is
         // holding this lock while it does, so either we see the whole swap or
         // none of it -- the registry entry the handoff page designs, which is
@@ -1674,11 +1677,11 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // A driver with no thread takes what fits and returns; the rest
             // is kept, not dropped, and goes out on the next service().
             kept = !audiopump_emit_kept(ctx, port, buffer, length,
-                ctx->fade_in, swapping, 0, 0, &out);
+                ctx->fade_in, fading_out, 0, 0, &out);
             ctx->fade_in = false;
         } else {
             audiopump_emit_faded(ctx, port, buffer, length, ctx->fade_in,
-                swapping, &out);
+                fading_out, &out);
             ctx->fade_in = false;
         }
         if (root_block) {
