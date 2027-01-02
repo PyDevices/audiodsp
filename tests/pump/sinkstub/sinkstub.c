@@ -207,9 +207,10 @@ static uint32_t pumpsink_sink_write(const uint8_t *buffer, uint32_t length,
         // The control call's wake releases it, with a bound for cleanup.
         pumpsink_park_spin(1000000);
     }
-    if (pumpsink_threaded) {
-        uint64_t us = (uint64_t)length * 1000000 / 48000;
-        if (call == pumpsink_delayed_write) {
+    const bool delayed = call == pumpsink_delayed_write;
+    if (pumpsink_threaded || delayed) {
+        uint64_t us = pumpsink_threaded ? (uint64_t)length * 1000000 / 48000 : 0;
+        if (delayed) {
             pumpsink_delayed_timeout = timeout_ms;
             us += pumpsink_delay_us;
         }
@@ -557,7 +558,7 @@ static mp_obj_t pumpsink_arm(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_arm_obj, 2, 4, pumpsink_arm);
 
-// delay_write(call, ms): stall one numbered threaded write after arm().
+// delay_write(call, ms): stall one numbered write after arm().
 static mp_obj_t pumpsink_delay_write(mp_obj_t call, mp_obj_t ms) {
     pumpsink_delayed_write = mp_obj_get_int(call);
     pumpsink_delay_us = (uint64_t)mp_obj_get_int(ms) * 1000u;

@@ -11,11 +11,12 @@ Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``tail``, ``switch``, ``retarget_eof``, ``fade_retarget_eof``,
 ``retarget_room``, ``fade_retarget_null``, ``fade_retarget_limit``, ``hotmem``,
 ``zero_write``, ``converted_retarget``, ``ring_capacity``,
+``service_limit``, ``threaded_fade_release``,
 ``park``, ``park_control``, ``held_final`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
-``refused`` (table), ``drop`` (tail), ``locked`` (reads), ``leak`` (hotmem),
+``refused`` (table), ``drop`` (tail, service_limit), ``locked`` (reads), ``leak`` (hotmem),
 ``kept`` (park), ``resume_park``, ``resume_converted``, ``drop_last`` (park_control),
 ``noretry`` (zero_write), ``fits`` (ring_capacity), ``open_last`` (held_final).
 Each one must make this exit non-zero; a probe whose failing mode is never
@@ -207,6 +208,7 @@ ALLOC_BLOCKS = 60
 WORDS = "<8Q"
 BLOCKS_AT, BYTES_AT, DIGEST_AT, RESULT_AT, RUNNING_AT, ERROR_AT = range(6)
 FAULT_AT = 24
+SINK_US_AT, SINK_TIMEOUTS_AT, SINK_BYTES_AT = 13, 14, 15
 RING_WAITS_AT = 32
 
 
@@ -220,6 +222,10 @@ def read(block):
 
 def fault_word(block):
     return struct.unpack_from("<Q", block, FAULT_AT * 8)[0]
+
+
+def status_word(block, index):
+    return struct.unpack_from("<Q", block, index * 8)[0]
 
 
 def tone(frames=BLOCK_FRAMES * 40, step=97):
@@ -2097,6 +2103,82 @@ def fade_retarget_null(fault):
     return ok
 
 
+def service_limit(fault):
+    """Finish a looping tail's last short write and keep reporting its sink."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("service_limit", True, "skipped: no _pumpsink test driver")
+    if audiopump.threaded():
+        return say("service_limit", True, "skipped: the pump has a thread here")
+
+    want = bytes(array("h", [8000] * (BLOCK_FRAMES * CHANNELS)))
+    step = len(want) // 2
+    capture = bytearray(len(want))
+    block = status()
+    sink.arm(capture, step, fault == "drop")
+    audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=True)
+    try:
+        first = audiopump.service(1) & 3
+        done = audiopump.service(1) & 3
+        taken, writes = sink.taken()
+        pulls = read(block)[BLOCKS_AT]
+        reported = status_word(block, SINK_BYTES_AT)
+    finally:
+        audiopump.shutdown()
+    ok = say("service_limit: looping remainder",
+             first == 1 and done == 3 and taken == len(want) and capture == want
+             and pulls == 1 and reported == taken,
+             "service %d then %d, %d of %d bytes in %d writes, %d pulls"
+             % (first, done, taken, len(want), writes, pulls))
+
+    capture = bytearray(len(want))
+    block = status()
+    sink.arm(capture, step)
+    sink.delay_write(2, 20)
+    audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=True, timeout_ms=4)
+    try:
+        first = audiopump.service(1) & 3
+        start = status_word(block, SINK_US_AT)
+        still_full = audiopump.service(1) & 3
+        retry_us = status_word(block, SINK_US_AT) - start
+        timeouts = status_word(block, SINK_TIMEOUTS_AT)
+        partial = status_word(block, SINK_BYTES_AT)
+        done = audiopump.service(1) & 3
+        taken, writes = sink.taken()
+    finally:
+        audiopump.shutdown()
+    ok = say("service_limit: port sink retry",
+             first == 1 and still_full == 1 and done == 3 and retry_us >= 4000
+             and timeouts == 1 and partial == step and taken == len(want)
+             and writes == 3 and capture == want,
+             "service %d then %d then %d, retry %d us, timeouts %d, %d of %d bytes in %d writes"
+             % (first, still_full, done, retry_us, timeouts, taken, len(want), writes)) and ok
+
+    capture = bytearray(step)
+    block = status()
+    sink.arm(capture, step)
+    audiopump.spawn(_flat(8000), 1, block, sink=sink.c_sink(RATE, CHANNELS),
+                    loop=True, timeout_ms=1)
+    try:
+        first = audiopump.service(1) & 3
+        _sleep_us(3000)
+        still_full = audiopump.service(1) & 3
+        timeouts = status_word(block, SINK_TIMEOUTS_AT)
+        sink.close_c_sink()
+        done = audiopump.service(1) & 3
+        taken, writes = sink.taken()
+        error = read(block)[ERROR_AT]
+    finally:
+        audiopump.shutdown()
+    ok = say("service_limit: sink still full",
+             first == 1 and still_full == 1 and timeouts == 1,
+             "service %d then %d, sink timeouts %d" % (first, still_full, timeouts)) and ok
+    return say("service_limit: sink closes", done == 3 and error == 6 and taken == step,
+               "service %d, error %d, %d bytes in %d writes"
+               % (done, error, taken, writes)) and ok
+
+
 def fade_retarget_limit(_fault):
     """Finish a partial one-shot block when the pull limit is already spent."""
     try:
@@ -2106,31 +2188,49 @@ def fade_retarget_limit(_fault):
     if audiopump.threaded():
         return say("fade_retarget_limit", True, "skipped: the pump has a thread here")
 
-    want = bytes(array("h", [8000] * (BLOCK_FRAMES * CHANNELS)))
-    capture = bytearray(len(want) * 2)
-    step = len(want) // 2
-    block = status()
-    _pumpsink.arm(capture, step)
-    audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=False)
-    try:
-        first = audiopump.service(1) & 3
-        partial = _pumpsink.taken()[0]
-        replacement = _flat(-6000)
-        queued = audiopump.retarget(replacement, loop=False, fade=True)
-        done = _tail_service(block, lambda why: why == 3, limit=4)
+    ok = True
+    for before in (False, True):
+        ramp = _ramp(8000, BLOCK_FRAMES, False) if before else [8000] * BLOCK_FRAMES
+        want = bytes(array("h", [frame for frame in ramp for _ in range(CHANNELS)]))
+        capture = bytearray(len(want) * 2)
+        step = len(want) // 2
+        block = status()
+        _pumpsink.arm(capture, step)
+        audiopump.spawn(_flat(8000), 1, block, sink="stub", loop=False)
         try:
-            outcome = audiopump.retarget(replacement, loop=False, fade=True)
-        except RuntimeError as err:
-            outcome = err
-        taken, writes = _pumpsink.taken()
-        error = read(block)[ERROR_AT]
-    finally:
-        audiopump.shutdown()
-    good = (first == 1 and partial == step and queued is False and done
-            and isinstance(outcome, RuntimeError) and error == 3 and capture[:taken] == want)
-    return say("fade_retarget_limit", good,
-               "%d of %d one-shot bytes in %d writes, error %d, next retarget %r"
-               % (taken, len(want), writes, error, outcome))
+            replacement = _flat(-6000)
+            if not before:
+                first = audiopump.service(1) & 3
+            # A rejected fade needs no scratch, even with the heap locked.
+            if not before and micropython is not None and hasattr(micropython, "heap_lock"):
+                micropython.heap_lock()
+                try:
+                    outcome = _fade_outcome(replacement)
+                except MemoryError as err:
+                    outcome = err
+                finally:
+                    micropython.heap_unlock()
+            else:
+                outcome = _fade_outcome(replacement)
+            rooted = _pumpsink.next_root()
+            if before:
+                first = audiopump.service(1) & 3
+            done = _tail_service(block, lambda why: why == 3, limit=4)
+            ended_root = _pumpsink.next_root()
+            taken, writes = _pumpsink.taken()
+            error = read(block)[ERROR_AT]
+        finally:
+            audiopump.shutdown()
+        if before:
+            accepted = outcome is False and rooted
+        else:
+            accepted = isinstance(outcome, RuntimeError) and not rooted
+        ok = say("fade_retarget_limit", first == 1 and done and accepted and not ended_root
+                 and error == 3 and capture[:taken] == want,
+                 "before final pull=%s, retarget %r, root at return=%s, at end=%s, "
+                 "%d of %d bytes in %d writes, error %d"
+                 % (before, outcome, rooted, ended_root, taken, len(want), writes, error)) and ok
+    return ok
 
 
 # --- park --------------------------------------------------------------------
@@ -2541,6 +2641,54 @@ def threaded_fade_limit(_fault):
     return ok
 
 
+def threaded_fade_release(_fault):
+    """Release a queued replacement when the early caller cannot wait."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_fade_release", True, "skipped: no _pumpsink test driver")
+    sink.enable_thread()
+    ok = True
+    for early in ("timeout", "park", "ring"):
+        block = status()
+        ring = bytearray(BLOCK_FRAMES * CHANNELS * 2)
+        sink.hold_end(True)
+        if early == "timeout":
+            sink.hold_pull(-1)
+        try:
+            audiopump.spawn(_flat(8000), 1 if early == "timeout" else 2, block,
+                            ring=ring, loop=True)
+            if early == "timeout":
+                _wait_thread(sink.at_pull)
+            else:
+                _wait_thread(lambda: status_word(block, RING_WAITS_AT) > 0)
+                if early == "park":
+                    assert audiopump.park()
+            outcome = audiopump.retarget(_flat(-6000), fade=True,
+                                        timeout_us=0 if early == "timeout" else 1000000)
+            rooted = sink.next_root()
+            sink.hold_pull(0)
+            if early == "park":
+                audiopump.unpark()
+            got = bytearray(len(ring))
+            if early != "timeout":
+                assert audiopump.drain(got) == len(ring)
+            _wait_thread(sink.end_held)
+            ended_root = sink.next_root()
+            taken = audiopump.drain(got)
+            ramp = _ramp(8000, BLOCK_FRAMES, False)
+            expected = bytes(array("h", [frame for frame in ramp for _ in range(CHANNELS)]))
+            ok = say("threaded_fade_release", outcome is False and rooted and not ended_root
+                     and got[:taken] == expected,
+                     "%s, retarget %r, root at return=%s, at end=%s, %d of %d bytes"
+                     % (early, outcome, rooted, ended_root, taken, len(expected))) and ok
+        finally:
+            sink.hold_pull(0)
+            sink.hold_end(False)
+            audiopump.shutdown()
+    return ok
+
+
 def threaded_retarget_loop(_fault):
     """A newer fade replaces both the plain retarget's sample and loop flag."""
     try:
@@ -2654,10 +2802,12 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("retarget_room", retarget_room), ("zero_write", zero_write),
          ("converted_retarget", converted_retarget), ("ring_capacity", ring_capacity),
          ("fade_retarget_null", fade_retarget_null),
-         ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
+         ("fade_retarget_limit", fade_retarget_limit), ("service_limit", service_limit),
+         ("csink", csink), ("hotmem", hotmem),
          ("park", park), ("park_control", park_control), ("held_final", held_final),
          ("threaded_fade_root", threaded_fade_root),
          ("threaded_hard_end", threaded_hard_end), ("threaded_fade_limit", threaded_fade_limit),
+         ("threaded_fade_release", threaded_fade_release),
          ("threaded_retarget_loop", threaded_retarget_loop),
          ("threaded_retarget_eof", threaded_retarget_eof))
 

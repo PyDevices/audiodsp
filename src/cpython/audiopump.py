@@ -318,6 +318,8 @@ def _run_begin(ctx):
 
 
 def _run_end(ctx):
+    ctx.swap_req = False
+    ctx.swap_sample = None
     ctx.put(_WALL_US, _now_us() - ctx.wall_start)
     ctx.put(_DIGEST, ctx.digest)
     ctx.put(_LAST_RESULT, ctx.result)
@@ -401,24 +403,55 @@ def _pull_one(ctx):
     return result, data
 
 
+def _swap_now(ctx):
+    ctx.sample = ctx.swap_sample
+    ctx.swap_sample = None
+    if ctx.swap_loop >= 0:
+        ctx.loop = ctx.swap_loop != 0
+    # A plain retarget queued during the outgoing pull belonged to
+    # the tail this fade just replaced, and so did its loop flag.
+    ctx.retarget_req = False
+    ctx.retarget_loop = -1
+    ctx.max_block = _max_block(ctx.sample)
+    ctx.swap_req = False
+    ctx.swap_done = True
+    ctx.fade_in = True
+    ctx.fades += 1
+
+
 def _run_blocks(ctx, budget):
     global _fault
     why = SERVICE_DONE
     spent = 0
-    while ctx.done < ctx.blocks and not ctx.stop:
+    while (ctx.done < ctx.blocks or ctx.pending is not None) and not ctx.stop:
         if spent >= budget:
             why = SERVICE_MORE
             break
-        if ctx.service_mode and ctx.ring is not None:
-            # A block that did not fit last time goes first. It is held rather
-            # than dropped, which only a tail that misstated its block size
-            # ever needs.
-            if ctx.pending is not None:
-                if _room(ctx) < len(ctx.pending):
-                    why = SERVICE_FULL
+        if ctx.service_mode and ctx.parked and not ctx.park_req:
+            ctx.parked = False
+            ctx.put(_PARKED, 0)
+            ctx.park_us += _now_us() - ctx.park_enter_us
+            ctx.put(_PARK_US, ctx.park_us)
+
+        # A block that did not fit last time goes first once unparked,
+        # including after the pull limit. A fade queued at EOF can adopt
+        # its replacement once those bytes are out.
+        if ctx.pending is not None and not ctx.park_req:
+            if _room(ctx) < len(ctx.pending):
+                why = SERVICE_FULL
+                break
+            _ring_write(ctx, ctx.pending)
+            ctx.pending = None
+            if ctx.result == GET_BUFFER_DONE and not ctx.loop:
+                if ctx.done == ctx.blocks or not ctx.swap_req:
+                    ctx.error = 3
                     break
-                _ring_write(ctx, ctx.pending)
-                ctx.pending = None
+                _swap_now(ctx)
+                ctx.result = GET_BUFFER_MORE_DATA
+            if ctx.done == ctx.blocks:
+                break
+
+        if ctx.service_mode and ctx.ring is not None and ctx.done < ctx.blocks:
             need = ctx.max_block or 1
             if need <= ctx.ring_len and _room(ctx) < need:
                 why = SERVICE_FULL
@@ -432,11 +465,6 @@ def _run_blocks(ctx, budget):
                 ctx.park_enter_us = _now_us()
             why = SERVICE_PARKED
             break
-        if ctx.service_mode and ctx.parked:
-            ctx.parked = False
-            ctx.put(_PARKED, 0)
-            ctx.park_us += _now_us() - ctx.park_enter_us
-            ctx.put(_PARK_US, ctx.park_us)
 
         t0 = _now_us()
         if ctx.retarget_req:
@@ -452,7 +480,8 @@ def _run_blocks(ctx, budget):
             if edt > ctx.event_us_max:
                 ctx.event_us_max = edt
                 ctx.put(_EVENT_US_MAX, edt)
-        swapping = ctx.swap_req
+        fading_out = ctx.swap_req
+        swapping = fading_out and ctx.done + 1 < ctx.blocks
         got = _pull_one(ctx)
         dt = _now_us() - t0
         ctx.pull_us += dt
@@ -467,8 +496,8 @@ def _run_blocks(ctx, budget):
         length = len(data)
         ctx.digest = _fnv(data, ctx.digest)
         # The digest is the graph's audio; the fade is only what goes out.
-        if (ctx.fade_in or swapping) and length:
-            data = _ramped(ctx.sample, data, ctx.fade_in, swapping)
+        if (ctx.fade_in or fading_out) and length:
+            data = _ramped(ctx.sample, data, ctx.fade_in, fading_out)
         ctx.fade_in = False
 
         if ctx.ring is not None and length:
@@ -491,19 +520,7 @@ def _run_blocks(ctx, budget):
             ctx.put(_FRAMES, ctx.frames)
 
         if swapping and ctx.swap_req:
-            ctx.sample = ctx.swap_sample
-            ctx.swap_sample = None
-            if ctx.swap_loop >= 0:
-                ctx.loop = ctx.swap_loop != 0
-            # A plain retarget queued during the outgoing pull belonged to
-            # the tail this fade just replaced, and so did its loop flag.
-            ctx.retarget_req = False
-            ctx.retarget_loop = -1
-            ctx.max_block = _max_block(ctx.sample)
-            ctx.swap_req = False
-            ctx.swap_done = True
-            ctx.fade_in = True
-            ctx.fades += 1
+            _swap_now(ctx)
             # The result belongs to the block that just faded out.
             result = GET_BUFFER_MORE_DATA
             ctx.result = result
@@ -516,6 +533,9 @@ def _run_blocks(ctx, budget):
         ctx.put(_MAX_PULL_US, ctx.max_pull_us)
         if result == GET_BUFFER_DONE:
             if not ctx.loop:
+                if ctx.pending is not None:
+                    why = SERVICE_FULL
+                    break
                 ctx.error = 3
                 break
             # The block that came with the DONE has been played; only now is
@@ -671,14 +691,15 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
     silence and the new tail's first block fades in. The swap happens inside
     the next `service()`, so this returns False: there is no thread to wait
     for. Without `fade` it returns None, as it always has. Raises
-    RuntimeError once a spawned pump has stopped, because nothing would play
-    the new tail.
+    RuntimeError once a spawned pump has stopped or used its last pull.
     """
     del timeout_us
     _refuse_unpumpable(sample)
     _check(sample)
     ctx = _ctx
-    if _live and ctx.finished:
+    # A zero-block spawn has not pulled anything.
+    pulls_exhausted = 0 < ctx.done == ctx.blocks
+    if _live and (ctx.finished or pulls_exhausted):
         raise RuntimeError("the pump has stopped; spawn it again")
     if _live and ctx.ring is not None and _max_block(sample) > ctx.ring_len:
         raise ValueError("block too large for service ring")
@@ -690,6 +711,8 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
         return False
     ctx.swap_req = False
     ctx.swap_sample = None
+    # A plain retarget discards unwritten audio from the old tail.
+    ctx.pending = None
     ctx.sample = sample
     ctx.retarget_loop = -1 if loop is None else (1 if loop else 0)
     ctx.retarget_req = True

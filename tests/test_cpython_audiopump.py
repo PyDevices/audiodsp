@@ -54,6 +54,26 @@ def fnv(data):
     return value
 
 
+class TwoBlockTail:
+    channel_count = 2
+    bits_per_sample = 16
+
+    def __init__(self, first, last, max_block):
+        self.first = first
+        self.last = last
+        self.max_buffer_length = max_block
+        self.pulls = 0
+
+    def _reset_buffer(self, single_channel, channel):
+        self.pulls = 0
+
+    def _get_buffer(self, single_channel, channel):
+        self.pulls += 1
+        if self.pulls == 1:
+            return audiopump.GET_BUFFER_MORE_DATA, self.first
+        return audiopump.GET_BUFFER_DONE, self.last
+
+
 class Base(unittest.TestCase):
     def tearDown(self):
         audiopump.shutdown()
@@ -140,8 +160,93 @@ class ServiceFillsTheRingAndStops(Base):
         self.assertTrue(audiopump.join())
         self.assertFalse(audiopump.running())
 
+    def test_pending_one_shot_is_drained_before_eof(self):
+        first, last = bytes(range(48)), bytes(range(48, 96))
+        for limit, parked in ((2, False), (2, True), (3, False), (3, True)):
+            with self.subTest(limit=limit, parked=parked):
+                source = TwoBlockTail(first, last, 16)
+                block = status()
+                audiopump.spawn(source, limit, block, ring=bytearray(64))
+                try:
+                    self.assertEqual(audiopump.service() & audiopump.SERVICE_MASK,
+                                     audiopump.SERVICE_FULL, "48 final bytes still pending")
+                    self.assertEqual(words(block)[5], 0)
+                    self.assertEqual(audiopump.service(), audiopump.SERVICE_FULL)
+                    if limit == 2:
+                        for fade in (False, True):
+                            with self.assertRaises(RuntimeError):
+                                audiopump.retarget(source, fade=fade)
+                    if parked:
+                        self.assertTrue(audiopump.park())
+                    out = bytearray(64)
+                    self.assertEqual(audiopump.drain(out), len(first))
+                    self.assertEqual(out[:len(first)], first)
+                    if parked:
+                        self.assertEqual(audiopump.service(), audiopump.SERVICE_PARKED)
+                        self.assertEqual(words(block)[5], 0)
+                        self.assertEqual(audiopump.drain(out), 0)
+                        audiopump.unpark()
+                    self.assertEqual(audiopump.service(), audiopump.SERVICE_DONE)
+                    self.assertEqual(words(block)[5], 3)
+                    self.assertEqual(audiopump.drain(out), len(last))
+                    self.assertEqual(out[:len(last)], last)
+                    self.assertEqual(source.pulls, 2)
+                finally:
+                    audiopump.shutdown()
+
+
+    def test_retarget_while_one_shot_eof_is_pending(self):
+        first, last = bytes(range(48)), bytes(range(48, 96))
+        level = 8192
+        for fade in (False, True):
+            with self.subTest(fade=fade):
+                source = TwoBlockTail(first, last, 16)
+                new = audiocore.RawSample(array("h", [level] * 16),
+                                           sample_rate=RATE, channel_count=2)
+                block = status()
+                audiopump.spawn(source, 3, block, ring=bytearray(64))
+                try:
+                    self.assertEqual(audiopump.service() & audiopump.SERVICE_MASK,
+                                     audiopump.SERVICE_FULL)
+                    self.assertEqual(source.pulls, 2)
+                    self.assertIs(audiopump.retarget(new, fade=fade), False if fade else None)
+                    out = bytearray(64)
+                    self.assertEqual(audiopump.drain(out), len(first))
+                    self.assertEqual(out[:len(first)], first)
+                    if fade:
+                        self.assertEqual(audiopump.service(), audiopump.SERVICE_FULL)
+                        self.assertEqual(words(block)[5], 0)
+                        self.assertEqual(audiopump.fades(), (1, 0, 0))
+                        self.assertEqual(audiopump.drain(out), len(last))
+                        self.assertEqual(out[:len(last)], last)
+                    self.assertEqual(audiopump.service(),
+                                     (1 << audiopump.SERVICE_SHIFT) | audiopump.SERVICE_DONE)
+                    self.assertEqual(words(block)[5], 3)
+                    self.assertEqual(audiopump.drain(out), 32)
+                    levels = [level * (k + 1) // 8 for k in range(8)] if fade else [level] * 8
+                    self.assertEqual(array("h", out[:32])[::2], array("h", levels))
+                    self.assertEqual(source.pulls, 2)
+                finally:
+                    audiopump.shutdown()
+
 
 class ParkStopAndRetarget(Base):
+    def test_retarget_zero_block_run_before_service(self):
+        old = audiocore.RawSample(tone(FRAMES), sample_rate=RATE, channel_count=2)
+        new = audiocore.RawSample(tone(FRAMES), sample_rate=RATE, channel_count=2)
+        for fade in (False, True):
+            with self.subTest(fade=fade):
+                block = status()
+                audiopump.spawn(old, 0, block)
+                try:
+                    self.assertIs(audiopump.retarget(new, fade=fade), False if fade else None)
+                    self.assertEqual(audiopump.service(), audiopump.SERVICE_DONE)
+                    self.assertEqual(words(block)[0], 0)
+                    with self.assertRaises(RuntimeError):
+                        audiopump.retarget(new, fade=fade)
+                finally:
+                    audiopump.shutdown()
+
     def test_park_holds_at_a_block_boundary(self):
         mixer, _source = graph()
         block = status()
@@ -155,6 +260,20 @@ class ParkStopAndRetarget(Base):
         self.assertEqual(audiopump.service(2) >> audiopump.SERVICE_SHIFT, 2)
         self.assertEqual(words(block)[7], 0)
         self.assertEqual(words(block)[17], 1)
+
+    def test_full_ring_delays_park_until_there_is_room(self):
+        source = TwoBlockTail(bytes(64), bytes(64), 64)
+        block = status()
+        audiopump.spawn(source, 2, block, ring=bytearray(64))
+        self.assertEqual(audiopump.service(),
+                         (1 << audiopump.SERVICE_SHIFT) | audiopump.SERVICE_FULL)
+        self.assertTrue(audiopump.park())
+        self.assertEqual(audiopump.service(), audiopump.SERVICE_FULL)
+        self.assertEqual(words(block)[17], 0)
+        self.assertEqual(audiopump.drain(bytearray(64)), 64)
+        self.assertEqual(audiopump.service(), audiopump.SERVICE_PARKED)
+        self.assertEqual(words(block)[17], 1)
+        self.assertEqual(source.pulls, 1)
 
     def test_stop_ends_the_loop_at_the_next_service(self):
         mixer, _source = graph()
@@ -222,6 +341,24 @@ class ParkStopAndRetarget(Base):
                          ramp(8000, 256, False) + ramp(-6000, 256, True))
         self.assertEqual(frames[1024:], [-6000] * (len(frames) - 1024))
         self.assertEqual(audiopump.fades(), (1, 0, 0))
+
+    def test_a_fading_retarget_at_the_limit_only_fades_out(self):
+        old = audiocore.RawSample(array("h", [8000] * 512),
+                                  sample_rate=RATE, channel_count=2)
+        new = audiocore.RawSample(array("h", [-6000] * 512),
+                                  sample_rate=RATE, channel_count=2)
+        block = status()
+        out = bytearray(1024)
+        audiopump.spawn(old, 1, block, ring=out)
+        self.assertFalse(audiopump.retarget(new, loop=True, fade=True))
+        self.assertEqual(audiopump.service(), (1 << audiopump.SERVICE_SHIFT) | audiopump.SERVICE_DONE)
+        self.assertEqual(words(block)[5], 3)
+        self.assertEqual(audiopump.fades(), (0, 0, 0))
+        drained = bytearray(len(out))
+        self.assertEqual(audiopump.drain(drained), len(out))
+        self.assertEqual(array("h", drained)[::2], array("h", [
+            (8000 * ((32768 * (255 - k)) // 256)) >> 15 for k in range(256)
+        ]))
 
     def test_a_fade_drops_a_plain_retarget_queued_before_it(self):
         # While a fade is already on its way, the outgoing tail queues a

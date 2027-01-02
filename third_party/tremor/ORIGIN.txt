@@ -26,13 +26,18 @@ The files here are that commit's, with these changes:
 - framing.c and vorbisfile.c: check Ogg pool allocations, preserve buffers
   when growth fails, and release partial references. Vorbisfile reports
   framing allocation failures as OV_ENOMEM during open, read and seek.
-- vorbisfile.c: the audiodsp read adapter sets errno to EAGAIN for an
-  explicit retry result. A streaming decode can retry a read after input
-  arrives, including while reading a later link's headers. Opening the
-  stream requires complete initial headers. A backwards page search
-  returns on a retry or when it reaches the start without finding a page.
+- ogg.h declares the Ogg allocation failure codes and makes ogg_page_dup
+  return a status. ivorbiscodec.h defines OV_ENOMEM and OV_EAGAIN.
+- vorbisfile.c treats EAGAIN from the read callback as OV_EAGAIN. Streaming
+  decode can resume when input arrives, including while reading a later
+  link's headers. ivorbisfile.h adds pending_headers to OggVorbis_File to
+  keep that progress. Opening the stream requires complete initial headers.
+  A backwards page search returns on a retry or when it reaches the start
+  without finding a page.
 
 The example program and the autotools build are left out. Nothing in this directory is compiled on its
 own: src/shared/audiodsp_vorbis.c includes the .c files into one translation
 unit, renames every external symbol to audiodsp_tremor_*, and routes the
 allocator, so a firmware that links a second copy of Tremor still links.
+Its read adapter sets errno to EAGAIN for an explicit retry result and
+clears errno on a successful read or EOF.
