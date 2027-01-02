@@ -94,7 +94,8 @@ int64_t audiodsp_vorbis_tell(audiodsp_vorbis_t *v);
 // Decode up to `frames` frames into `pcm`, interleaved, channels() samples a
 // frame, native-endian int16. Returns the frames written (fewer than asked
 // is normal: it stops at a packet's end), 0 at the end of the stream, or an
-// error, including EAGAIN for a temporary lack of input. A gap in the stream (a lost page) is skipped, not reported.
+// error, including AUDIODSP_VORBIS_EAGAIN when the input runs dry for now.
+// A gap in the stream (a lost page) is skipped, not reported.
 //
 // A chained stream whose later links change the rate or the channel count
 // ends at the first such link: one decoder plays one format.

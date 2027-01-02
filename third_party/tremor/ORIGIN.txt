@@ -26,6 +26,10 @@ The files here are that commit's, with these changes:
 - framing.c and vorbisfile.c: check Ogg pool allocations, preserve buffers
   when growth fails, and release partial references. Vorbisfile reports
   framing allocation failures as OV_ENOMEM during open, read and seek.
+- vorbisfile.c: a read callback that returns 0 with errno set to EAGAIN
+  means the input has run dry for now, not failed. _get_data reports it as
+  OV_EAGAIN, and open, read and the next link's headers return it without
+  losing state, so the caller can retry once more input arrives.
 
 The example program and the autotools build are left out. Nothing in this directory is compiled on its
 own: src/shared/audiodsp_vorbis.c includes the .c files into one translation
