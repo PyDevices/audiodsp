@@ -81,7 +81,9 @@ uint32_t audiopump_c_generation(void);
 // True until the current spawn is joined or shut down, even after playback ends.
 bool audiopump_c_spawned(void);
 // True when the requested spawn has been reaped, including by another
-// caller. Never releases a replacement that started during the wait.
+// caller. The generation check protects against replacement by callbacks.
+// Calling from multiple interpreter threads requires the GIL or external
+// serialization of pump lifecycle operations.
 bool audiopump_c_join_generation(uint32_t generation, uint32_t timeout_ms);
 bool audiopump_c_park(uint32_t timeout_us);
 // As audiopump_c_park(), but the pump may stop between the chunks of a block

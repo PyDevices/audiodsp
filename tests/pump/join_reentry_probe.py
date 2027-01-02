@@ -14,6 +14,12 @@ import audiopump
 def run():
     import micropython
 
+    if audiopump.driver() == "sinkstub":
+        import _pumpsink
+
+        _pumpsink.enable_thread()
+    assert audiopump.threaded(), "this probe needs a threaded driver"
+
     sample = audiocore.RawSample(array.array("h", [0] * 480), sample_rate=24000)
     callback_ran = [False]
 
@@ -25,7 +31,7 @@ def run():
             time.sleep_ms(1)
         callback_ran[0] = not audiopump.running()
 
-    audiopump.spawn(sample, 1, bytearray(audiopump.STATUS_BYTES), pace=True, loop=True)
+    audiopump.spawn(sample, 1 << 20, bytearray(audiopump.STATUS_BYTES), pace=True, loop=True)
     try:
         micropython.schedule(replace, None)
         assert audiopump.join(1000), "old writer did not finish"

@@ -209,8 +209,12 @@ and run on the MicroPython interpreter thread.
   needs a join when the wait expires. Zero polls without waiting. In service
   mode, advance the pump with `audiopump_c_service()` before polling it again.
   A threaded wait can run pending callbacks, allow other interpreter threads
-  to run and propagate a pending exception. The join leaves a replacement
-  alone. Use `audiopump_c_spawned()` to check whether another spawn can start.
+  to run and propagate a pending exception. The generation check leaves a
+  replacement spawned by a pending callback for its caller to join. It also
+  protects calls across interpreter threads when the build has a GIL.
+  Without a GIL, interpreter threads can race between the generation check
+  and cleanup. Serialize pump lifecycle calls across those threads.
+  Use `audiopump_c_spawned()` to check whether another spawn can start.
 
 Drivers with a blocking sink may provide
 [`thread_unblock_sink`](../how-it-works/pump-ports.md#interrupting-a-sink-write)
