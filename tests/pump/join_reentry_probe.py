@@ -1,5 +1,6 @@
+# SPDX-FileCopyrightText: 2027 Brad Barnett
+#
 # SPDX-License-Identifier: MIT
-# SPDX-FileCopyrightText: Copyright (c) 2027 PyDevices
 
 """Run on a threaded MicroPython pump."""
 
