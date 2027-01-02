@@ -403,6 +403,22 @@ def _pull_one(ctx):
     return result, data
 
 
+def _swap_now(ctx):
+    ctx.sample = ctx.swap_sample
+    ctx.swap_sample = None
+    if ctx.swap_loop >= 0:
+        ctx.loop = ctx.swap_loop != 0
+    # A plain retarget queued during the outgoing pull belonged to
+    # the tail this fade just replaced, and so did its loop flag.
+    ctx.retarget_req = False
+    ctx.retarget_loop = -1
+    ctx.max_block = _max_block(ctx.sample)
+    ctx.swap_req = False
+    ctx.swap_done = True
+    ctx.fade_in = True
+    ctx.fades += 1
+
+
 def _run_blocks(ctx, budget):
     global _fault
     why = SERVICE_DONE
@@ -411,6 +427,35 @@ def _run_blocks(ctx, budget):
         if spent >= budget:
             why = SERVICE_MORE
             break
+        if ctx.service_mode and ctx.parked and not ctx.park_req:
+            ctx.parked = False
+            ctx.put(_PARKED, 0)
+            ctx.park_us += _now_us() - ctx.park_enter_us
+            ctx.put(_PARK_US, ctx.park_us)
+
+        # A block that did not fit last time goes first once unparked,
+        # including after the pull limit. A fade queued at EOF can adopt
+        # its replacement once those bytes are out.
+        if ctx.pending is not None and not ctx.park_req:
+            if _room(ctx) < len(ctx.pending):
+                why = SERVICE_FULL
+                break
+            _ring_write(ctx, ctx.pending)
+            ctx.pending = None
+            if ctx.result == GET_BUFFER_DONE and not ctx.loop:
+                if ctx.done == ctx.blocks or not ctx.swap_req:
+                    ctx.error = 3
+                    break
+                _swap_now(ctx)
+                ctx.result = GET_BUFFER_MORE_DATA
+            if ctx.done == ctx.blocks:
+                break
+
+        if ctx.service_mode and ctx.ring is not None and ctx.done < ctx.blocks:
+            need = ctx.max_block or 1
+            if need <= ctx.ring_len and _room(ctx) < need:
+                why = SERVICE_FULL
+                break
         if ctx.park_req and ctx.service_mode:
             if not ctx.parked:
                 ctx.parks += 1
@@ -420,30 +465,7 @@ def _run_blocks(ctx, budget):
                 ctx.park_enter_us = _now_us()
             why = SERVICE_PARKED
             break
-        if ctx.service_mode and ctx.parked:
-            ctx.parked = False
-            ctx.put(_PARKED, 0)
-            ctx.park_us += _now_us() - ctx.park_enter_us
-            ctx.put(_PARK_US, ctx.park_us)
 
-        # A block that did not fit last time goes first, including after
-        # the pull limit. Only a tail that misstated its block size needs it.
-        if ctx.pending is not None:
-            if _room(ctx) < len(ctx.pending):
-                why = SERVICE_FULL
-                break
-            _ring_write(ctx, ctx.pending)
-            ctx.pending = None
-            if ctx.result == GET_BUFFER_DONE and not ctx.loop:
-                ctx.error = 3
-                break
-            if ctx.done == ctx.blocks:
-                break
-        if ctx.service_mode and ctx.ring is not None:
-            need = ctx.max_block or 1
-            if need <= ctx.ring_len and _room(ctx) < need:
-                why = SERVICE_FULL
-                break
         t0 = _now_us()
         if ctx.retarget_req:
             ctx.retarget_req = False
@@ -498,19 +520,7 @@ def _run_blocks(ctx, budget):
             ctx.put(_FRAMES, ctx.frames)
 
         if swapping and ctx.swap_req:
-            ctx.sample = ctx.swap_sample
-            ctx.swap_sample = None
-            if ctx.swap_loop >= 0:
-                ctx.loop = ctx.swap_loop != 0
-            # A plain retarget queued during the outgoing pull belonged to
-            # the tail this fade just replaced, and so did its loop flag.
-            ctx.retarget_req = False
-            ctx.retarget_loop = -1
-            ctx.max_block = _max_block(ctx.sample)
-            ctx.swap_req = False
-            ctx.swap_done = True
-            ctx.fade_in = True
-            ctx.fades += 1
+            _swap_now(ctx)
             # The result belongs to the block that just faded out.
             result = GET_BUFFER_MORE_DATA
             ctx.result = result
@@ -687,11 +697,9 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
     _refuse_unpumpable(sample)
     _check(sample)
     ctx = _ctx
-    # A zero-block spawn has not pulled anything. An EOF waiting for ring
-    # space has already chosen its final block.
+    # A zero-block spawn has not pulled anything.
     pulls_exhausted = 0 < ctx.done == ctx.blocks
-    pending_eof = ctx.pending is not None and ctx.result == GET_BUFFER_DONE and not ctx.loop
-    if _live and (ctx.finished or pulls_exhausted or pending_eof):
+    if _live and (ctx.finished or pulls_exhausted):
         raise RuntimeError("the pump has stopped; spawn it again")
     if _live and ctx.ring is not None and _max_block(sample) > ctx.ring_len:
         raise ValueError("block too large for service ring")
@@ -703,6 +711,8 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
         return False
     ctx.swap_req = False
     ctx.swap_sample = None
+    # A plain retarget discards unwritten audio from the old tail.
+    ctx.pending = None
     ctx.sample = sample
     ctx.retarget_loop = -1 if loop is None else (1 if loop else 0)
     ctx.retarget_req = True
