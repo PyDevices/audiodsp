@@ -74,6 +74,7 @@ typedef struct OggVorbis_File {
   vorbis_dsp_state *vd; /* central working state for the packet->PCM decoder */
 
   ov_callbacks callbacks;
+  int pending_headers; /* 1 + parsed headers while a streaming link waits */
 
 } OggVorbis_File;
 

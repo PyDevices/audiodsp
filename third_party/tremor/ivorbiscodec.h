@@ -96,6 +96,7 @@ extern void     vorbis_comment_clear(vorbis_comment *vc);
 #define OV_EBADLINK   -137
 #define OV_ENOSEEK    -138
 #define OV_ENOMEM     -140
+#define OV_EAGAIN     -141
 
 #ifdef __cplusplus
 }

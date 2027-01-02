@@ -7,7 +7,7 @@
     <interpreter> tests/pump/decode_probe.py [case ...] [--fault WHICH]
 
 Faults: ``nofeed`` (identity), ``noloop`` (loop), ``forever`` (finish),
-``fed`` (starved), ``inert`` (reentrant), ``noshutdown`` and ``held`` (unload),
+``fed`` (starved), ``norefills`` (gap), ``inert`` (reentrant), ``noshutdown`` and ``held`` (unload),
 and ``badcodec`` and ``hooked`` (surface). Each one must exit non-zero.
 
 Needs a MicroPython build with this repository as a usermod, ``audiovorbis``
@@ -38,6 +38,9 @@ there is nothing to test and the probe says so.
     twelve in a row, with no collection, and a valid one still works.
 ``starved``   With nothing feeding it, the worker counts a packet's worth of
     input it did not have, and carries on once it is fed.
+``gap``        Drain an incomplete Ogg page without declaring end of input,
+    then resume and compare to a direct decode. Use ``gap --file PATH``
+    to try another stereo Vorbis file.
 ``unload``    Shutting the pump down stops and releases the worker with
     ``Decode`` objects still alive; a ``Decode`` the collector takes frees its
     place; a ninth is refused.
@@ -45,6 +48,8 @@ there is nothing to test and the probe says so.
     Shutdown from the constructor's first read also raises and starts no worker.
 ``framing_oom`` Allocation failures reach both decoders and release their
     memory. Run this case explicitly with a ``SINKSTUB_FRAMING_TEST=1`` build.
+``vorbis_socket`` A nonblocking Unix socket runs out of input and the
+    standalone decoder returns done after delivering all available PCM.
 ``reference`` The reference example writes PCM to a pre-opened test sink.
 ``surface``   ``Decode`` is there, raises ``OSError`` when the driver's worker
     hooks are empty after all, takes ``codec="vorbis"`` only, refuses a file
@@ -53,6 +58,9 @@ there is nothing to test and the probe says so.
 
 import gc
 import io
+import os
+import socket
+import struct
 import sys
 import time
 
@@ -61,6 +69,7 @@ import audiopump
 import audiovorbis
 
 FILE = "tests/parity/fixtures/vorbis_stereo.ogg"
+GAP_FILE = None
 
 
 def say(name, ok, detail):
@@ -93,10 +102,10 @@ def compare(d, ref, passes, feed=None, limit_s=10):
     return seen, -1
 
 
-def reference():
+def reference(source=None):
     """The same file through VorbisDecoder, read straight from the decoder."""
     out = bytearray()
-    with open(FILE, "rb") as f:
+    with (open(FILE, "rb") if source is None else source) as f:
         decoder = audiovorbis.VorbisDecoder(f)
         while True:
             result, buf = audiocore.get_buffer(decoder)
@@ -106,6 +115,42 @@ def reference():
         real = decoder.samples_decoded * 4
         decoder.deinit()
     return bytes(out[:real])
+
+
+def vorbis_socket(_fault):
+    # An abstract Unix socket has no fixed port and leaves no filesystem entry.
+    addr = struct.pack("@H", socket.AF_UNIX) + b"\0audiodsp-" + os.urandom(8)
+    listener = socket.socket(socket.AF_UNIX)
+    sender = socket.socket(socket.AF_UNIX)
+    try:
+        listener.bind(addr)
+        listener.listen(1)
+        sender.connect(addr)
+        with open(FILE, "rb") as f:
+            sender.sendall(f.read())
+        receiver, _ = listener.accept()
+        try:
+            receiver.setblocking(False)
+            d = audiovorbis.VorbisDecoder(receiver)
+            try:
+                pcm = bytearray()
+                while True:
+                    status, buf = audiocore.get_buffer(d)
+                    if buf is not None:
+                        pcm.extend(buf)
+                    if status != 1:
+                        break
+                following, _ = audiocore.get_buffer(d)
+            finally:
+                d.deinit()
+        finally:
+            receiver.close()
+    finally:
+        sender.close()
+        listener.close()
+    want = reference()
+    return say("vorbis_socket", status == 0 and following == 0 and pcm == want,
+               "status %d then %d, %d of %d PCM bytes" % (status, following, len(pcm), len(want)))
 
 
 def identity(fault):
@@ -192,6 +237,68 @@ def starved(fault):
              "no input: %d packet(s) short, still decoding (state %d)" % (waiting[2], waiting[4]))
     return say("starved", len(got) >= size,
                "fed again: %d of %d bytes" % (len(got), size)) and ok
+
+
+class PausedInput:
+    def __init__(self, source):
+        self.source = source
+        self.left = 8192
+
+    def readinto(self, buf):
+        if self.left == 0:
+            return None
+        count = self.source.readinto(memoryview(buf)[:self.left])
+        self.left -= count
+        return count
+
+
+def gap(fault):
+    """Drain a partial page, then resume and compare with uninterrupted PCM."""
+    if GAP_FILE:
+        source = open(GAP_FILE, "rb")
+        want = reference(open(GAP_FILE, "rb"))
+    else:
+        with open(FILE, "rb") as f:
+            encoded = f.read()
+        # Put room for a pause before the final audio page. The Ogg framer
+        # skips padding between pages once the rest of the input arrives.
+        last_page = encoded.rfind(b"OggS")
+        source = io.BytesIO(encoded[:last_page] + bytes(16384) + encoded[last_page:])
+        want = reference()
+    with source:
+        slow = PausedInput(source)
+        d = audiopump.Decode(slow, ahead=8192)
+        try:
+            out = bytearray()
+            for refill in range(3):
+                deadline = time.ticks_add(time.ticks_ms(), 750)
+                if refill:
+                    slow.left = 8192
+                while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+                    d.feed()
+                    stats = d.stats()
+                    if stats[5] >= 1024:
+                        out.extend(audiocore.get_buffer(d)[1])
+                    elif stats[7] or (slow.left == 0 and stats[6] == 0 and stats[2]):
+                        break
+                    else:
+                        time.sleep_ms(1)
+                if stats[7]:
+                    break
+            ok = say("gap", stats[2] > 0 and stats[4] == 1 and stats[7] == 0,
+                     "starved %d, state %d, input left %d, error %d"
+                     % (stats[2], stats[4], stats[6], stats[7]))
+            if not ok:
+                return False
+            slow.left = 0 if fault == "norefills" else 1 << 30
+            seen, bad = compare(d, memoryview(want)[len(out):], 1, feed=d.feed, limit_s=35 if GAP_FILE else 2)
+            stats = d.stats()
+            good = (out == want[:len(out)] and seen + len(out) == len(want)
+                    and bad < 0 and stats[7] == 0)
+            return say("gap", good, "%d of %d PCM bytes, error %d"
+                       % (seen + len(out), len(want), stats[7]))
+        finally:
+            d.deinit()
 
 
 def shutdown(fault):
@@ -775,12 +882,19 @@ CASES = (("surface", surface), ("identity", identity), ("loop", loop),
          ("rewind_retry", rewind_retry), ("finish", finish), ("nested", nested),
          ("reentrant", reentrant), ("chunked", chunked),
          ("keepbuf", keepbuf), ("ctorfail", ctorfail),
-         ("starved", starved), ("shutdown", shutdown), ("unload", unload),
+         ("starved", starved), ("gap", gap), ("shutdown", shutdown), ("unload", unload),
          ("reference", reference_example))
+if sys.platform == "linux":
+    CASES += (("vorbis_socket", vorbis_socket),)
 
 
 def main():
+    global GAP_FILE
     args = sys.argv[1:]
+    if "--file" in args:
+        at = args.index("--file")
+        GAP_FILE = args[at + 1]
+        del args[at:at + 2]
     fault = None
     if "--fault" in args:
         at = args.index("--fault")

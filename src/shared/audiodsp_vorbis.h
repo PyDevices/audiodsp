@@ -44,7 +44,8 @@ extern "C" {
 
 typedef struct {
     // Copy up to `len` bytes of the stream into `buf`. Return how many, 0 at
-    // the end of the stream, or -1 when the read failed.
+    // the end of the stream, -1 on failure, or AUDIODSP_VORBIS_EAGAIN
+    // when a non-seekable stream temporarily runs dry after open().
     long (*read)(void *stream, void *buf, size_t len);
 
     // Move to `offset` relative to SEEK_SET, SEEK_CUR or SEEK_END (<stdio.h>)
@@ -69,6 +70,7 @@ typedef struct audiodsp_vorbis audiodsp_vorbis_t;
 #define AUDIODSP_VORBIS_ENOSEEK     (-6)  // a seek on a stream that can't
 #define AUDIODSP_VORBIS_EINVAL      (-7)  // a bad argument, or a closed decoder
 #define AUDIODSP_VORBIS_EFAULT      (-8)  // the decoder's state is corrupt
+#define AUDIODSP_VORBIS_EAGAIN      (-9)  // retry read() once input arrives
 
 // Open a stream and read its headers. Returns NULL and sets *error (when
 // error isn't NULL) if it isn't a stream this can play. `io` must outlive the
@@ -92,7 +94,8 @@ int64_t audiodsp_vorbis_tell(audiodsp_vorbis_t *v);
 // Decode up to `frames` frames into `pcm`, interleaved, channels() samples a
 // frame, native-endian int16. Returns the frames written (fewer than asked
 // is normal: it stops at a packet's end), 0 at the end of the stream, or an
-// error. A gap in the stream (a lost page) is skipped, not reported.
+// error, including AUDIODSP_VORBIS_EAGAIN when the input runs dry for now.
+// A gap in the stream (a lost page) is skipped, not reported.
 //
 // A chained stream whose later links change the rate or the channel count
 // ends at the first such link: one decoder plays one format.
