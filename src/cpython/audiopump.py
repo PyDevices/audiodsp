@@ -419,6 +419,9 @@ def _run_blocks(ctx, budget):
                 break
             _ring_write(ctx, ctx.pending)
             ctx.pending = None
+            if ctx.result == GET_BUFFER_DONE and not ctx.loop:
+                ctx.error = 3
+                break
             if ctx.done == ctx.blocks:
                 break
         if ctx.service_mode and ctx.ring is not None:
@@ -516,6 +519,9 @@ def _run_blocks(ctx, budget):
         ctx.put(_MAX_PULL_US, ctx.max_pull_us)
         if result == GET_BUFFER_DONE:
             if not ctx.loop:
+                if ctx.pending is not None:
+                    why = SERVICE_FULL
+                    break
                 ctx.error = 3
                 break
             # The block that came with the DONE has been played; only now is
@@ -677,7 +683,11 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
     _refuse_unpumpable(sample)
     _check(sample)
     ctx = _ctx
-    if _live and (ctx.finished or ctx.done == ctx.blocks):
+    # A zero-block spawn has not pulled anything. An EOF waiting for ring
+    # space has already chosen its final block.
+    pulls_exhausted = 0 < ctx.done == ctx.blocks
+    pending_eof = ctx.pending is not None and ctx.result == GET_BUFFER_DONE and not ctx.loop
+    if _live and (ctx.finished or pulls_exhausted or pending_eof):
         raise RuntimeError("the pump has stopped; spawn it again")
     if _live and ctx.ring is not None and _max_block(sample) > ctx.ring_len:
         raise ValueError("block too large for service ring")

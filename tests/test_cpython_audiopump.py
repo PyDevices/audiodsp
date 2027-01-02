@@ -140,8 +140,62 @@ class ServiceFillsTheRingAndStops(Base):
         self.assertTrue(audiopump.join())
         self.assertFalse(audiopump.running())
 
+    def test_pending_one_shot_is_drained_before_eof(self):
+        class UnderstatedTail:
+            channel_count = 2
+            bits_per_sample = 16
+            max_buffer_length = 16
+
+            def _reset_buffer(self, single_channel, channel):
+                self.pulls = 0
+
+            def _get_buffer(self, single_channel, channel):
+                self.pulls += 1
+                if self.pulls == 1:
+                    return audiopump.GET_BUFFER_MORE_DATA, first
+                return audiopump.GET_BUFFER_DONE, last
+
+        first, last = bytes(range(48)), bytes(range(48, 96))
+        for limit in (2, 3):
+            with self.subTest(limit=limit):
+                source = UnderstatedTail()
+                source._reset_buffer(False, 0)
+                block = status()
+                audiopump.spawn(source, limit, block, ring=bytearray(64))
+                try:
+                    self.assertEqual(audiopump.service() & audiopump.SERVICE_MASK,
+                                     audiopump.SERVICE_FULL, "48 final bytes still pending")
+                    self.assertEqual(words(block)[5], 0)
+                    self.assertEqual(audiopump.service(), audiopump.SERVICE_FULL)
+                    out = bytearray(64)
+                    self.assertEqual(audiopump.drain(out), len(first))
+                    self.assertEqual(out[:len(first)], first)
+                    self.assertEqual(audiopump.service(), audiopump.SERVICE_DONE)
+                    self.assertEqual(words(block)[5], 3)
+                    self.assertEqual(audiopump.drain(out), len(last))
+                    self.assertEqual(out[:len(last)], last)
+                    self.assertEqual(source.pulls, 2)
+                finally:
+                    audiopump.shutdown()
+
 
 class ParkStopAndRetarget(Base):
+    def test_retarget_zero_block_run_before_service(self):
+        old = audiocore.RawSample(tone(FRAMES), sample_rate=RATE, channel_count=2)
+        new = audiocore.RawSample(tone(FRAMES), sample_rate=RATE, channel_count=2)
+        for fade in (False, True):
+            with self.subTest(fade=fade):
+                block = status()
+                audiopump.spawn(old, 0, block)
+                try:
+                    self.assertIs(audiopump.retarget(new, fade=fade), False if fade else None)
+                    self.assertEqual(audiopump.service(), audiopump.SERVICE_DONE)
+                    self.assertEqual(words(block)[0], 0)
+                    with self.assertRaises(RuntimeError):
+                        audiopump.retarget(new, fade=fade)
+                finally:
+                    audiopump.shutdown()
+
     def test_park_holds_at_a_block_boundary(self):
         mixer, _source = graph()
         block = status()
