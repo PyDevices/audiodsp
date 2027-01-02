@@ -88,6 +88,7 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install pyelftools ar
       - uses: ./.github/actions/native-toolchain
+        timeout-minutes: 8
         with:
           arch: ${{ matrix.arch }}
       - name: Test the release evidence probe and validation
@@ -161,6 +162,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
         run: gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- "$TAG" dist/*.mpy dist/*.mpy.json
+
+  # A build or attach that doesn't finish would leave the release without its
+  # .mpy files, and a cancelled job doesn't fail the run, so say so here.
+  report:
+    needs: [build, attach]
+    if: >-
+      always() &&
+      (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release-ref != '')) &&
+      (needs.build.result != 'success' || needs.attach.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          BUILD: ${{ needs.build.result }}
+          ATTACH: ${{ needs.attach.result }}
+          TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
+        run: |
+          echo "::error::$TAG is missing its .mpy files: build $BUILD, attach $ATTACH. Rerun the failed jobs to attach them."
+          exit 1
 
   # The library index reads the native files from the release. Request indexing
   # through the audiodsp native release's existing audiovorbis profile.

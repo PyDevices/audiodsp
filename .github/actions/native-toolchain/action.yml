@@ -11,16 +11,39 @@ runs:
       env:
         ARCH: ${{ inputs.arch }}
       run: |
+        # A download that stalls is stopped after a few minutes and tried
+        # again, so it can't use up the job's time limit.
+        attempt() {
+          local n
+          for n in 1 2 3; do
+            if timeout 150 "$@"; then
+              return 0
+            fi
+            echo "::warning::attempt $n failed or timed out: $*"
+            sleep $((n * 10))
+          done
+          echo "::error::gave up after 3 attempts: $*"
+          return 1
+        }
+        apt_install() {
+          attempt sudo apt-get update -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+          # An install stopped mid-way leaves dpkg to finish before the retry.
+          attempt sudo bash -c 'dpkg --configure -a && apt-get install -y -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 "$@" > /dev/null' _ "$@"
+        }
+        xtensa_install() {
+          rm -rf "$RUNNER_TEMP/xtensa-esp-elf"
+          curl -fsSL --connect-timeout 30 --speed-limit 10000 --speed-time 60 \
+            https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20251107/xtensa-esp-elf-14.2.0_20251107-x86_64-linux-gnu.tar.xz \
+            | tar -xJ -C "$RUNNER_TEMP"
+        }
+        export -f xtensa_install
         if [[ "$ARCH" == all || "$ARCH" == armv6m || "$ARCH" == armv7emsp ]]; then
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi > /dev/null
+          apt_install gcc-arm-none-eabi libnewlib-arm-none-eabi
         fi
         if [[ "$ARCH" == all || "$ARCH" == rv32imc || "$ARCH" == rv32imafc ]]; then
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf > /dev/null
+          apt_install gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
         fi
         if [[ "$ARCH" == all || "$ARCH" == xtensawin ]]; then
-          curl -fsSL https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20251107/xtensa-esp-elf-14.2.0_20251107-x86_64-linux-gnu.tar.xz \
-            | tar -xJ -C "$RUNNER_TEMP"
+          attempt bash -o pipefail -c xtensa_install
           echo "$RUNNER_TEMP/xtensa-esp-elf/bin" >> "$GITHUB_PATH"
         fi
