@@ -167,7 +167,7 @@ jobs:
   request-index:
     needs: [plan, attach]
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release-ref != '')
-    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v43
+    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v44
     with:
       release-ref: ${{ github.event.release.tag_name || inputs.release-ref }}
       version: ${{ needs.plan.outputs.version }}
