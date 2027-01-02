@@ -1216,12 +1216,24 @@ static void audiopump_swap_now(audiopump_ctx_t *ctx) {
     audiodsp_pump_lock_release_pump();
 }
 
+// An unadopted replacement has no reader after the pump has decided to end.
+// Drop its root inside the lock, even when the caller already stopped waiting.
+static void audiopump_cancel_swap_locked(audiopump_ctx_t *ctx) {
+    ctx->swap_req = false;
+    ctx->swap_sample = MP_OBJ_NULL;
+    ctx->swap_protocol = NULL;
+    AUDIOPUMP_STORE_REL(&MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT], MP_OBJ_NULL);
+}
+
 // Decide under the same lock retarget takes. EOF can take a replacement
 // while pulls remain. A fault or the pull limit ends the pump outright.
 static bool audiopump_ends_locked(audiopump_ctx_t *ctx, bool can_retarget) {
     const bool ends = !can_retarget
         || (!AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)
             && !audiopump_swap_locked(ctx));
+    if (ends && ctx->swap_req) {
+        audiopump_cancel_swap_locked(ctx);
+    }
     AUDIOPUMP_STORE_REL(&ctx->ended, ends);
     return ends;
 }
@@ -1296,8 +1308,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
     uint64_t waits_seen = out.sink_us + ring_wait_us + out.park_us;
 
     const bool root_block = ctx->to_sink && !ctx->service_mode;
-    // A short write can leave one-shot bytes due after the last allowed pull.
-    while ((blocks < ctx->blocks || ctx->tail.end) && !ctx->stop) {
+    // A short write can leave bytes due after the last allowed pull.
+    while ((blocks < ctx->blocks || ctx->tail.pending || ctx->tail.end) && !ctx->stop) {
         AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_TOP);
         if (spent >= budget) {
             why = AUDIOPUMP_SERVICE_MORE;
@@ -1359,7 +1371,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         // thread back and the caller comes round again after its drain. With a
         // thread the loop SLEEPS here, and a `stop` or a `park` still gets
         // through on the next turn because both of them wake it.
-        if (ctx->service_mode && ctx->ring != NULL) {
+        if (ctx->service_mode && ctx->ring != NULL && blocks < ctx->blocks) {
             if (!audiopump_service_room(ctx)) {
                 why = AUDIOPUMP_SERVICE_FULL;
                 break;
@@ -2889,8 +2901,7 @@ void audiopump_c_retarget(mp_obj_t sample, int loop) {
     MP_STATE_VM(audiopump_held)[0] = sample;
     // A plain retarget overrides a fading one still waiting for its block:
     // the latest call is the tail that plays.
-    audiopump_ctx.swap_req = false;
-    MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = MP_OBJ_NULL;
+    audiopump_cancel_swap_locked(&audiopump_ctx);
     if (audiopump_ctx.service_mode) {
         audiopump_tail_drop(&audiopump_ctx, false);
     }
@@ -2917,8 +2928,8 @@ void audiopump_c_retarget(mp_obj_t sample, int loop) {
 // is a dip of one block each way rather than a cut that clicks. Returns True
 // once the pump has stopped pulling the old tail, so it can be released;
 // False if it gave up waiting (the pump is parked, or did not get there in
-// `timeout_us`), in which case the swap still happens at the next block and
-// the old tail stays referenced until then.
+// `timeout_us`). The swap waits for the next block and is cancelled if
+// the pump ends first. Once the last pull has used the limit, raise.
 static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
     uint32_t timeout_us) {
     audiopump_settle_swap();
@@ -2932,7 +2943,7 @@ static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
     audiosample_check_for_deinit(MP_OBJ_TO_PTR(sample));
     audiopump_fade_scratch(sample);
     audiodsp_pump_lock_acquire();
-    if (audiopump_pump_over()) {
+    if (audiopump_pump_over() || (audiopump_live && audiopump_ctx.pulls_exhausted)) {
         audiodsp_pump_lock_release();
         audiopump_raise_over();
     }
@@ -2967,7 +2978,6 @@ static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
     audiopump_settle_swap();
     // A replacement that was adopted may itself have played out by now.
     if (AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.ended) && !audiopump_ctx.swap_done) {
-        MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = MP_OBJ_NULL;
         audiopump_raise_over();
     }
     return audiopump_ctx.swap_done;

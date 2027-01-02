@@ -286,14 +286,15 @@ def retarget(
 
     Returns:
         With ``fade``, True once the pump has stopped pulling the old tail so
-        it can be released, or False if the swap will happen at the next
-        block instead. Without ``fade``, None.
+        it can be released, or False if the request is still queued. A queued
+        replacement is dropped if the pump reaches its pull limit first.
+        Without ``fade``, None.
 
     Raises:
         ValueError: The graph contains a file-backed source, or the sample
             was deinitialised.
-        RuntimeError: The pump has stopped, or a one-shot tail has played
-            out, so nothing would play the new tail. Spawn it again.
+        RuntimeError: The pump has stopped or used its last pull. Spawn it
+            again to play a new tail.
     """
 
 def reset(sample: _AudioSample, /) -> None:

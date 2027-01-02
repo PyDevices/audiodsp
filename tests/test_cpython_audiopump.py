@@ -223,6 +223,24 @@ class ParkStopAndRetarget(Base):
         self.assertEqual(frames[1024:], [-6000] * (len(frames) - 1024))
         self.assertEqual(audiopump.fades(), (1, 0, 0))
 
+    def test_a_fading_retarget_at_the_limit_only_fades_out(self):
+        old = audiocore.RawSample(array("h", [8000] * 512),
+                                  sample_rate=RATE, channel_count=2)
+        new = audiocore.RawSample(array("h", [-6000] * 512),
+                                  sample_rate=RATE, channel_count=2)
+        block = status()
+        out = bytearray(1024)
+        audiopump.spawn(old, 1, block, ring=out)
+        self.assertFalse(audiopump.retarget(new, loop=True, fade=True))
+        self.assertEqual(audiopump.service(), (1 << audiopump.SERVICE_SHIFT) | audiopump.SERVICE_DONE)
+        self.assertEqual(words(block)[5], 3)
+        self.assertEqual(audiopump.fades(), (0, 0, 0))
+        drained = bytearray(len(out))
+        self.assertEqual(audiopump.drain(drained), len(out))
+        self.assertEqual(array("h", drained)[::2], array("h", [
+            (8000 * ((32768 * (255 - k)) // 256)) >> 15 for k in range(256)
+        ]))
+
     def test_a_released_tail_is_a_fault_not_an_exception(self):
         mixer, _source = graph()
         block = status()

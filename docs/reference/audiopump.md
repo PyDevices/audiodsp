@@ -33,6 +33,13 @@ In service mode, give the output ring room for at least one full block
 from the tail. `spawn()` and `retarget()` raise `ValueError` if a block
 is larger than the entire ring.
 
+The block limit caps pulls from the graph. If the sink takes only part of
+the last block, keep calling `service()` until it returns `SERVICE_DONE`.
+A `retarget()` after the final pull raises `RuntimeError`, even while
+the sink still has bytes to accept. A fading retarget queued before that
+pull can fade out the last block, and the pump releases the unused
+replacement when it ends.
+
 ## `DriftResampler`
 
 ```python

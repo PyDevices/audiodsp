@@ -318,6 +318,8 @@ def _run_begin(ctx):
 
 
 def _run_end(ctx):
+    ctx.swap_req = False
+    ctx.swap_sample = None
     ctx.put(_WALL_US, _now_us() - ctx.wall_start)
     ctx.put(_DIGEST, ctx.digest)
     ctx.put(_LAST_RESULT, ctx.result)
@@ -405,20 +407,21 @@ def _run_blocks(ctx, budget):
     global _fault
     why = SERVICE_DONE
     spent = 0
-    while ctx.done < ctx.blocks and not ctx.stop:
+    while (ctx.done < ctx.blocks or ctx.pending is not None) and not ctx.stop:
         if spent >= budget:
             why = SERVICE_MORE
             break
+        # A block that did not fit last time goes first, including after
+        # the pull limit. Only a tail that misstated its block size needs it.
+        if ctx.pending is not None:
+            if _room(ctx) < len(ctx.pending):
+                why = SERVICE_FULL
+                break
+            _ring_write(ctx, ctx.pending)
+            ctx.pending = None
+            if ctx.done == ctx.blocks:
+                break
         if ctx.service_mode and ctx.ring is not None:
-            # A block that did not fit last time goes first. It is held rather
-            # than dropped, which only a tail that misstated its block size
-            # ever needs.
-            if ctx.pending is not None:
-                if _room(ctx) < len(ctx.pending):
-                    why = SERVICE_FULL
-                    break
-                _ring_write(ctx, ctx.pending)
-                ctx.pending = None
             need = ctx.max_block or 1
             if need <= ctx.ring_len and _room(ctx) < need:
                 why = SERVICE_FULL
@@ -452,7 +455,8 @@ def _run_blocks(ctx, budget):
             if edt > ctx.event_us_max:
                 ctx.event_us_max = edt
                 ctx.put(_EVENT_US_MAX, edt)
-        swapping = ctx.swap_req
+        fading_out = ctx.swap_req
+        swapping = fading_out and ctx.done + 1 < ctx.blocks
         got = _pull_one(ctx)
         dt = _now_us() - t0
         ctx.pull_us += dt
@@ -467,8 +471,8 @@ def _run_blocks(ctx, budget):
         length = len(data)
         ctx.digest = _fnv(data, ctx.digest)
         # The digest is the graph's audio; the fade is only what goes out.
-        if (ctx.fade_in or swapping) and length:
-            data = _ramped(ctx.sample, data, ctx.fade_in, swapping)
+        if (ctx.fade_in or fading_out) and length:
+            data = _ramped(ctx.sample, data, ctx.fade_in, fading_out)
         ctx.fade_in = False
 
         if ctx.ring is not None and length:
@@ -667,14 +671,13 @@ def retarget(sample, *, loop=None, fade=False, timeout_us=100000):
     silence and the new tail's first block fades in. The swap happens inside
     the next `service()`, so this returns False: there is no thread to wait
     for. Without `fade` it returns None, as it always has. Raises
-    RuntimeError once a spawned pump has stopped, because nothing would play
-    the new tail.
+    RuntimeError once a spawned pump has stopped or used its last pull.
     """
     del timeout_us
     _refuse_unpumpable(sample)
     _check(sample)
     ctx = _ctx
-    if _live and ctx.finished:
+    if _live and (ctx.finished or ctx.done == ctx.blocks):
         raise RuntimeError("the pump has stopped; spawn it again")
     if _live and ctx.ring is not None and _max_block(sample) > ctx.ring_len:
         raise ValueError("block too large for service ring")
