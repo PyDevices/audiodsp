@@ -16,8 +16,8 @@ Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
 ``refused`` (table), ``drop`` (tail), ``locked`` (reads), ``leak`` (hotmem),
-``kept`` (park), ``no_upgrade`` (park_control), ``noretry`` (zero_write),
-``fits`` (ring_capacity).
+``kept`` (park), ``resume_park``, ``resume_converted``, ``drop_last`` (park_control),
+``noretry`` (zero_write), ``fits`` (ring_capacity).
 Each one must make this exit non-zero; a probe whose failing mode is never
 run is not a gate.
 
@@ -157,6 +157,12 @@ What each case is for
     and the output went silent. Only a pump with a thread can time out, so
     a build without one skips it. ``--fault kept`` leaves a park standing
     after the timeout, and must fail.
+
+``park_control``    A fade request preserves an acknowledged boundary park
+    through a short timeout, a full ring and different conversion scratch
+    sizes. A bounded run still plays its final block, including when a direct
+    fading park holds it. ``resume_park`` and ``resume_converted`` release the
+    park early, and ``drop_last`` stops before the last block can play.
 """
 
 import gc
@@ -2198,27 +2204,106 @@ def park_control(fault):
         audiopump.stop()
         audiopump.shutdown()
 
-    # Drain the full ring after asking for the fade. The upgrade must hold
-    # and fade the next block before it can feed silence.
+    # An acknowledged park must survive a short fade request, even when
+    # trying to pull another block would stall and the ring is full.
     ring = bytearray(4 * size)
-    audiopump.spawn(_flat(8000), 100, status(), ring=ring, loop=True)
+    ledger = status()
+    audiopump.spawn(_flat(8000), 100, ledger, ring=ring, loop=True)
     try:
-        assert wait_for(lambda: audiopump.now() >= 4 * BLOCK_FRAMES)
+        assert wait_for(lambda: read(ledger)[BLOCKS_AT] == 4)
         assert audiopump.park(300000)
-        before = audiopump.now()
-        upgraded = audiopump.park(300000, fade=fault != "no_upgrade")
-        out = bytearray(len(ring))
-        assert audiopump.drain(out) == len(ring)
-        audible = wait_for(lambda: audiopump.now() > before)
-        faded = _frames(out[:audiopump.drain(out)])[:BLOCK_FRAMES]
-        good = upgraded and audible and faded == _ramp(8000, BLOCK_FRAMES, False)
-        ok = say("boundary_to_fade", good, "upgrade acknowledged: %s, ramp played: %s"
-                 % (upgraded, good)) and ok
+        sink.delay_pull(150)
+        upgraded = audiopump.park(1000, fade=True)
+        if fault == "resume_park":
+            audiopump.unpark()
+        still_parked = sink.at_boundary()
+        assert audiopump.drain(bytearray(len(ring))) == len(ring)
+        advanced = wait_for(lambda: read(ledger)[BLOCKS_AT] > 4, timeout_ms=300)
+        pulled = read(ledger)[BLOCKS_AT]
+        ok = say("boundary_to_fade", upgraded and still_parked and not advanced,
+                 "1 ms request returned %s, boundary held: %s, blocks: 4 -> %d"
+                 % (upgraded, still_parked, pulled)) and ok
+    finally:
+        sink.delay_pull(0)
         audiopump.stop()
-        ok = say("stop_fade", audiopump.join(250), "stop released the fading park") and ok
+        audiopump.shutdown()
+
+    # Both conversion buffers hold the same 12 KiB output block. Neither
+    # scratch size should affect an already acknowledged boundary park.
+    frames = 3072
+    source = audiocore.RawSample(bytearray(frames), sample_rate=RATE)
+    for scratch_size in (12288, 24576):
+        ledger = status()
+        sink.spawn_u8_mono(source, ledger, bytearray(scratch_size), True)
+        try:
+            assert audiopump.park(500000)
+            before = read(ledger)[BLOCKS_AT]
+            upgraded = audiopump.park(500000, fade=True)
+            if fault == "resume_converted":
+                audiopump.unpark()
+            advanced = wait_for(lambda: read(ledger)[BLOCKS_AT] > before, timeout_ms=200)
+            pulled = read(ledger)[BLOCKS_AT]
+            ok = say("boundary_to_fade_converted", upgraded and not advanced,
+                     "%d output bytes, %d scratch bytes, blocks: %d -> %d"
+                     % (sink.max_block(), scratch_size, before, pulled)) and ok
+        finally:
+            audiopump.stop()
+            audiopump.shutdown()
+
+    # Compare the two blocks byte for byte. The first fills the ring, so
+    # the boundary park is guaranteed to land before the last pull.
+    ring = bytearray(size)
+    piece = bytearray(size)
+    ledger = status()
+    audiopump.spawn(_flat(8000), 2, ledger, ring=ring, loop=True)
+    try:
+        assert wait_for(lambda: read(ledger)[BLOCKS_AT] == 1)
+        assert audiopump.park(300000)
+        upgraded = audiopump.park(300000, fade=True)
+        pulled = read(ledger)[BLOCKS_AT]
+        assert audiopump.drain(piece) == size
+        first = bytes(piece)
+        if fault == "drop_last":
+            audiopump.stop()
+        audiopump.unpark()
+        joined = audiopump.join(500)
+        last = audiopump.drain(piece)
+        ok = say("boundary_to_fade_last", upgraded and pulled == 1
+                 and joined and last == size and first == piece,
+                 "blocks while parked: %d, final bytes: %d of %d, joined: %s"
+                 % (pulled, last, size, joined)) and ok
     finally:
         audiopump.stop()
         audiopump.shutdown()
+
+    # A direct fade can hold the final pull, even when the source ends
+    # there too. Check the exact ramp and exercise both ways out of the park.
+    frames = BLOCK_FRAMES
+    size_mono = frames * 2
+    source = audiocore.RawSample(array("h", [8000] * frames), sample_rate=RATE)
+    for loop in (True, False):
+        capture = bytearray(2 * size_mono)
+        sink.arm(capture, len(capture))
+        sink.delay_write(1, 80)
+        audiopump.spawn(source, 2, status(), sink="stub", loop=True)
+        try:
+            assert wait_for(lambda: sink.taken()[1] > 0)
+            if not loop:
+                audiopump.retarget(source, loop=False)
+            parked = audiopump.park(300000, fade=True)
+            heard = wait_for(lambda: sink.taken()[0] == len(capture))
+            ramp = list(array("h", bytes(capture[size_mono:]))) == _ramp(8000, frames, False)
+            if loop:
+                audiopump.stop()
+            else:
+                audiopump.unpark()
+            joined = audiopump.join(250)
+            ok = say("fade_last", parked and heard and ramp and joined,
+                     "loop: %s, final ramp: %s, sink bytes: %d of %d, joined: %s"
+                     % (loop, ramp, sink.taken()[0], len(capture), joined)) and ok
+        finally:
+            audiopump.stop()
+            audiopump.shutdown()
 
     # A block larger than the fade scratch (16 KiB) cannot be held there.
     # Upgrading an acknowledged pause with a full ring must leave the graph
@@ -2230,13 +2315,16 @@ def park_control(fault):
         assert wait_for(lambda: audiopump.now() == frames)
         assert audiopump.park(300000)
         upgraded = audiopump.park(30000, fade=True)
-        assert audiopump.drain(bytearray(len(ring))) == len(ring)
+        piece = bytearray(len(ring))
+        assert audiopump.drain(piece) == len(ring)
+        first = bytes(piece)
         advanced = wait_for(lambda: audiopump.now() > frames, timeout_ms=50)
-        ok = say("boundary_to_fade_large", upgraded and not advanced,
-                 "%d-byte block, upgrade acknowledged: %s, advanced while parked: %s"
-                 % (len(ring), upgraded, advanced)) and ok
         audiopump.unpark()
-        assert wait_for(lambda: audiopump.now() >= 2 * frames)
+        resumed = wait_for(lambda: audiopump.now() == 2 * frames)
+        intact = resumed and audiopump.drain(piece) == len(ring) and first == piece
+        ok = say("boundary_to_fade_large", upgraded and not advanced and intact,
+                 "%d-byte block, upgrade acknowledged: %s, advanced while parked: %s, "
+                 "intact after unpark: %s" % (len(ring), upgraded, advanced, intact)) and ok
     finally:
         audiopump.stop()
         audiopump.shutdown()

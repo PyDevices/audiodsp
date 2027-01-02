@@ -347,6 +347,7 @@ static audiodsp_port_ops_t pumpsink_ops = {
 static pthread_t pumpsink_pump_thread;
 static pumpsink_worker_boot_t pumpsink_pump_boot;
 static bool pumpsink_pump_up;
+static atomic_uint pumpsink_pull_delay_ms;
 static pthread_mutex_t pumpsink_lock;
 static pthread_once_t pumpsink_lock_init_once = PTHREAD_ONCE_INIT;
 
@@ -386,6 +387,12 @@ static void pumpsink_lock_init(void) {
 }
 
 static void pumpsink_lock_take(void) {
+    if (pumpsink_on_pump) {
+        const uint32_t delay = atomic_exchange(&pumpsink_pull_delay_ms, 0);
+        if (delay) {
+            pumpsink_sleep_us((uint64_t)delay * 1000u);
+        }
+    }
     pthread_mutex_lock(&pumpsink_lock);
     pumpsink_lock_depth++;
 }
@@ -469,6 +476,13 @@ static mp_obj_t pumpsink_enable_thread(void) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_enable_thread_obj, pumpsink_enable_thread);
+
+// Arm after a boundary park: delay the pump's next acquisition for a pull.
+static mp_obj_t pumpsink_delay_pull(mp_obj_t ms) {
+    atomic_store(&pumpsink_pull_delay_ms, mp_obj_get_int(ms));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_delay_pull_obj, pumpsink_delay_pull);
 
 static mp_obj_t pumpsink_park_in_write(mp_obj_t timeout) {
     return mp_obj_new_bool(audiopump_c_park_in_write(mp_obj_get_int(timeout)));
@@ -761,15 +775,15 @@ static mp_obj_t pumpsink_max_block(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_max_block_obj, pumpsink_max_block);
 
-static mp_obj_t pumpsink_spawn_u8_mono(mp_obj_t sample, mp_obj_t status,
-    mp_obj_t scratch) {
+static mp_obj_t pumpsink_spawn_u8_mono(size_t n_args, const mp_obj_t *args) {
     const audiopump_convert_t conv = {
-        .scratch = scratch, .bits = 8, .channels = 1, .is_signed = false,
+        .scratch = args[2], .bits = 8, .channels = 1, .is_signed = false,
     };
-    return mp_obj_new_int(audiopump_c_spawn(sample, status, 8,
-        mp_const_none, true, false, -1, 200, &conv));
+    const bool pace = n_args > 3 && mp_obj_is_true(args[3]);
+    return mp_obj_new_int(audiopump_c_spawn(args[0], args[1], 8,
+        mp_const_none, true, pace, -1, 200, &conv));
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(pumpsink_spawn_u8_mono_obj, pumpsink_spawn_u8_mono);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pumpsink_spawn_u8_mono_obj, 3, 4, pumpsink_spawn_u8_mono);
 
 static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_max_block), MP_ROM_PTR(&pumpsink_max_block_obj) },
@@ -778,6 +792,7 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&pumpsink_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_Ending), MP_ROM_PTR(&pumpsink_ending_type) },
     { MP_ROM_QSTR(MP_QSTR_delayed_timeout_ms), MP_ROM_PTR(&pumpsink_delayed_timeout_obj) },
+    { MP_ROM_QSTR(MP_QSTR_delay_pull), MP_ROM_PTR(&pumpsink_delay_pull_obj) },
     { MP_ROM_QSTR(MP_QSTR_delay_write), MP_ROM_PTR(&pumpsink_delay_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_retarget_on_write), MP_ROM_PTR(&pumpsink_retarget_on_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_taken), MP_ROM_PTR(&pumpsink_taken_obj) },

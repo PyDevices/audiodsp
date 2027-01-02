@@ -841,13 +841,11 @@ static uint32_t AUDIODSP_HOT audiopump_csink_write(audiopump_ctx_t *ctx,
 
 // A pump that has stayed parked can acknowledge a new request in place.
 // Inside a write, a boundary request has to wait for the block to finish.
-static inline bool audiopump_ack_park(audiopump_ctx_t *ctx, bool in_write,
-    bool fade_ready) {
+static inline bool audiopump_ack_park(audiopump_ctx_t *ctx, bool in_write) {
     const uint32_t request = AUDIOPUMP_LOAD_ACQ(&ctx->park_req);
-    const uint32_t mode = request & AUDIOPUMP_PARK_MODE_MASK;
-    if (!request || ctx->stop
-        || (in_write && (mode != AUDIOPUMP_PARK_IN_WRITE || audiopump_drop_requested(ctx)))
-        || (mode == AUDIOPUMP_PARK_FADE && !fade_ready)) {
+    if (!request || ctx->stop || (in_write
+        && ((request & AUDIOPUMP_PARK_MODE_MASK) != AUDIOPUMP_PARK_IN_WRITE
+            || audiopump_drop_requested(ctx)))) {
         return false;
     }
     AUDIOPUMP_STORE_REL(&ctx->park_ack, request);
@@ -863,7 +861,7 @@ static uint64_t AUDIODSP_HOT audiopump_park_in_write(audiopump_ctx_t *ctx,
     const uint64_t start = audiopump_now_us();
     ctx->status[STATUS_PARKED] = 1;
     ctx->status[STATUS_PARKS] = ++out->parks;
-    while (audiopump_ack_park(ctx, true, false)) {
+    while (audiopump_ack_park(ctx, true)) {
         port->park_spin(AUDIOPUMP_RING_WAIT_US);
     }
     AUDIOPUMP_STORE_REL(&ctx->park_ack, 0);
@@ -1093,7 +1091,7 @@ static void AUDIODSP_HOT audiopump_hold(audiopump_ctx_t *ctx,
     const uint32_t len = ctx->held_len < ctx->fade_len ? ctx->held_len : ctx->fade_len;
     bool faded = ctx->held_faded;
     bool silent = false;
-    while (audiopump_ack_park(ctx, false, true)) {
+    while (audiopump_ack_park(ctx, false)) {
         uint32_t level = 0;
         const bool known = audiopump_level(ctx, port, out, &level);
         // Three blocks, not one: the deadline is polled every millisecond, a
@@ -1298,8 +1296,8 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
     uint64_t waits_seen = out.sink_us + ring_wait_us + out.park_us;
 
     const bool root_block = ctx->to_sink && !ctx->service_mode;
-    // A short write can leave one-shot bytes due after the last allowed pull.
-    while ((blocks < ctx->blocks || ctx->tail.end) && !ctx->stop) {
+    // A short write or fading park can leave bytes due after the last pull.
+    while ((blocks < ctx->blocks || ctx->tail.end || ctx->holding) && !ctx->stop) {
         AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_TOP);
         if (spent >= budget) {
             why = AUDIOPUMP_SERVICE_MORE;
@@ -1322,7 +1320,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         // The unwritten bytes and anything waiting on them resume only
         // after unpark().
         if ((ctx->tail.pending || ctx->tail.swap || ctx->tail.reset || ctx->tail.end)
-            && !AUDIOPUMP_LOAD_ACQ(&ctx->park_req)) {
+            && !ctx->holding && !AUDIOPUMP_LOAD_ACQ(&ctx->park_req)) {
             if (ctx->tail.pending && !audiopump_tail_resume(ctx, port, &out)) {
                 why = AUDIOPUMP_SERVICE_FULL;
                 break;
@@ -1458,8 +1456,7 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             ctx->parked = true;
             ctx->status[STATUS_PARKED] = 1;
             ctx->status[STATUS_PARKS] = out.parks;
-            // A fade upgrade needs a held block before it can acknowledge.
-            while (audiopump_ack_park(ctx, false, port->park_spin == NULL)) {
+            while (audiopump_ack_park(ctx, false)) {
                 if (port->park_spin == NULL) {
                     // No driver, and service_mode left above -- so this is a
                     // pull() that somehow got here. Break rather than spin, so
@@ -1489,13 +1486,13 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // above exists to keep.
             continue;
         }
-        // The extra pass at the limit is only for the already-counted tail.
-        if (blocks >= ctx->blocks) {
-            break;
-        }
         if (ctx->holding) {
             audiopump_release_held(ctx, port, &out);
             continue;
+        }
+        // Only finish output already in hand after the last allowed pull.
+        if (blocks >= ctx->blocks) {
+            break;
         }
         // A starved ring in front of a sink that still has plenty queued:
         // wait for the ring rather than write silence into the middle of
@@ -1814,6 +1811,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
                 if (AUDIOPUMP_LOAD_ACQ(&ctx->retarget_req)) {
                     audiopump_tail_drop(ctx, false);
                     result = AUDIODSP_BUFFER_MORE_DATA;
+                    continue;
+                }
+                if (ctx->holding) {
+                    ctx->tail.end = true;
                     continue;
                 }
                 if (kept) {
@@ -2704,22 +2705,15 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade, bool mid) {
     if (!audiopump_live || audiopump_ctx.finished) {
         return true;
     }
-    if (fade && !audiopump_ctx.service_mode) {
-        audiopump_fade_scratch(MP_OBJ_NULL);
-    }
     const uint32_t previous = AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.park_req);
     if (fade && (previous & AUDIOPUMP_PARK_MODE_MASK) == AUDIOPUMP_PARK_BOUNDARY
         && AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.park_ack) == previous) {
-        // Keep an acknowledged park in place if the next block cannot be
-        // held. An oversized fade would write before acknowledging, and a
-        // full ring may need this very caller to drain it. Read the sample
-        // itself because a parked retarget may have changed the next block.
-        audiodsp_pump_lock_acquire();
-        const audiosample_base_t *sample = MP_OBJ_TO_PTR(audiopump_ctx.sample);
-        const uint32_t max_length = audiopump_ctx.conv != NULL
-            ? audiopump_ctx.conv_len : sample->max_buffer_length;
-        fade = max_length != 0 && max_length <= audiopump_ctx.fade_len;
-        audiodsp_pump_lock_release();
+        // Keep the pause the caller owns. The next pull belongs to unpark(),
+        // even if there is room for it in the ring and fade scratch.
+        return true;
+    }
+    if (fade && !audiopump_ctx.service_mode) {
+        audiopump_fade_scratch(MP_OBJ_NULL);
     }
     const uint32_t mode = fade ? AUDIOPUMP_PARK_FADE
         : mid ? AUDIOPUMP_PARK_IN_WRITE : AUDIOPUMP_PARK_BOUNDARY;
@@ -2782,7 +2776,7 @@ bool audiopump_c_park_in_write(uint32_t timeout_us) {
 // park(timeout_us=100000, *, fade=False). With fade=True it is a park with a
 // deadline: see audiopump_hold(). It returns once the pump is parked, which
 // with a fade is one block later, because the pump pulls the block it holds
-// first. A boundary park stays in place if that block is too big to hold.
+// first. An acknowledged boundary park stays in place until unpark().
 static mp_obj_t audiopump_park(size_t n_args, const mp_obj_t *pos_args,
     mp_map_t *kw_args) {
     enum { ARG_timeout_us, ARG_fade };

@@ -252,8 +252,9 @@ def park(timeout_us: int = 100000, *, fade: bool = False) -> bool:
             microseconds.
         fade: True makes the park a hold with a deadline: the block the pump
             holds goes out faded, and the pump feeds silence until `unpark`.
-            An existing boundary park stays in place if the next block is
-            too large for the fade buffer.
+            If the pump is already parked at a boundary, it stays there
+            and returns True. The graph resumes with the next block on
+            `unpark`.
 
     Returns:
         True once the pump is parked, or has ended. False when it did not
