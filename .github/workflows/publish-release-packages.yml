@@ -74,7 +74,7 @@ jobs:
     if: ${{ !inputs.dry-run }}
     needs:
       - parity
-    uses: PyDevices/.github/.github/workflows/reusable-publish-release-packages.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-publish-release-packages.yml@publishing-v43
     with:
       build-kind: native-and-wasm
       distribution-name: omnipython-audiodsp
@@ -172,7 +172,7 @@ jobs:
     if: >-
       !cancelled() && needs.pypi.result == 'success'
       && !inputs.dry-run && needs.attach-sdist.result == 'success'
-    uses: PyDevices/.github/.github/workflows/reusable-verify-release.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-verify-release.yml@publishing-v43
     with:
       release-ref: v${{ needs.publish.outputs.version }}
       distribution-names: omnipython-audiodsp
@@ -189,7 +189,7 @@ jobs:
       - pypi
     if: >-
       !cancelled() && needs.publish.outputs.pypi-publish == 'true'
-    uses: PyDevices/.github/.github/workflows/reusable-report-pypi-result.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-report-pypi-result.yml@publishing-v43
     with:
       distribution-name: omnipython-audiodsp
       version: ${{ needs.publish.outputs.version }}
@@ -203,7 +203,7 @@ jobs:
   request-index:
     needs: publish
     if: ${{ !inputs.dry-run }}
-    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-request-mip-publication.yml@publishing-v43
     with:
       release-ref: v${{ needs.publish.outputs.version }}
       version: ${{ needs.publish.outputs.version }}
