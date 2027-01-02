@@ -729,7 +729,9 @@ static bool relabel_link(uint8_t *link, size_t len) {
 
 static void case_chaingap(void) {
     sink_t *k;
-    audiopump_decode_stream_t *s = make(32768, 1, false, &k, 1024, 1 << 18);
+    // Let Tremor drain its cached pages even after the input ring is empty.
+    // The worker must see the gap during a read of the second link's headers.
+    audiopump_decode_stream_t *s = make(32768, 0, false, &k, 1024, 1 << 18);
     uint32_t ch, rate;
     uint8_t *next = malloc(data_len);
     memcpy(next, data, data_len);
@@ -758,7 +760,7 @@ static void case_chaingap(void) {
     }
     printf("     at gap: %" PRIu64 " decoded, %u input bytes, %u stalls, error %d\n",
         st.decoded_bytes, st.input_level, st.input_starved, st.error);
-    check(st.state == AUDIOPUMP_DECODE_RUN && st.input_starved == 1
+    check(st.state == AUDIOPUMP_DECODE_RUN && st.input_starved > 0
         && st.input_level == 0 && st.decoded_bytes == len && st.error == 0,
         "the decoder waits inside the next link's headers");
     push(s, k, next + cut, data_len - cut);
