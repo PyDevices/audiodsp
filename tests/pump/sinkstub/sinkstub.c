@@ -356,6 +356,7 @@ static _Thread_local unsigned pumpsink_lock_depth;
 static atomic_int pumpsink_pull_count;
 static atomic_uint pumpsink_pull_epoch = 1;
 static atomic_uint pumpsink_pull_held;
+static atomic_int pumpsink_pull_on_wake = -1;
 static bool pumpsink_release_on_fade;
 
 // audiopump_held[7] is the pending fade's root.
@@ -377,6 +378,14 @@ static mp_obj_t pumpsink_at_pull(void) {
     return mp_obj_new_bool(atomic_load(&pumpsink_pull_held) == atomic_load(&pumpsink_pull_epoch));
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_at_pull_obj, pumpsink_at_pull);
+
+// Release the entry gate on the next wake, optionally holding after a pull.
+static mp_obj_t pumpsink_release_pull_on_wake(mp_obj_t count) {
+    atomic_store(&pumpsink_pull_on_wake, mp_obj_get_int(count));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(pumpsink_release_pull_on_wake_obj,
+    pumpsink_release_pull_on_wake);
 
 static void pumpsink_lock_init(void) {
     pthread_mutexattr_t attr;
@@ -449,6 +458,11 @@ static bool pumpsink_pump_start(void (*entry)(void *), void *arg,
 }
 
 static void pumpsink_pump_wake(void) {
+    const int count = atomic_exchange(&pumpsink_pull_on_wake, -1);
+    if (count >= 0) {
+        atomic_store(&pumpsink_pull_count, count);
+        atomic_fetch_add(&pumpsink_pull_epoch, 1);
+    }
     atomic_store(&pumpsink_woken, true);
 }
 
@@ -801,6 +815,7 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_at_boundary), MP_ROM_PTR(&pumpsink_at_boundary_obj) },
     { MP_ROM_QSTR(MP_QSTR_hold_park_wait), MP_ROM_PTR(&pumpsink_hold_park_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_park_wait_held), MP_ROM_PTR(&pumpsink_park_wait_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_release_pull_on_wake), MP_ROM_PTR(&pumpsink_release_pull_on_wake_obj) },
     { MP_ROM_QSTR(MP_QSTR_hold_pull), MP_ROM_PTR(&pumpsink_hold_pull_obj) },
     { MP_ROM_QSTR(MP_QSTR_at_pull), MP_ROM_PTR(&pumpsink_at_pull_obj) },
     { MP_ROM_QSTR(MP_QSTR_next_root), MP_ROM_PTR(&pumpsink_next_root_obj) },

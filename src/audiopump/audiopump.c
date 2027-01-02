@@ -1359,12 +1359,14 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         // thread back and the caller comes round again after its drain. With a
         // thread the loop SLEEPS here, and a `stop` or a `park` still gets
         // through on the next turn because both of them wake it.
+        // Release an already written oversized fade before reserving room
+        // for any further pull.
         if (ctx->service_mode && ctx->ring != NULL) {
             if (!audiopump_service_room(ctx)) {
                 why = AUDIOPUMP_SERVICE_FULL;
                 break;
             }
-        } else if (ring_waits_here && !AUDIOPUMP_LOAD_ACQ(&ctx->park_req)
+        } else if (ring_waits_here && !ctx->held_faded && !AUDIOPUMP_LOAD_ACQ(&ctx->park_req)
                    && ctx->max_block_bytes && ctx->max_block_bytes <= ctx->ring_len) {
             // `!park_req` is not belt and braces. Without it a park asked for
             // while the ring is full is a LIVE LOCK: the wait below exits at
@@ -1420,20 +1422,23 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
         // A park that may fade pulls one block more first and holds it: the
         // pull below runs with `hold_this` set, and the next turn round comes
         // back here holding it, to wait out the park against the deadline.
-        bool hold_this = false;
         bool kept = false;
         const uint32_t park_req = AUDIOPUMP_LOAD_ACQ(&ctx->park_req);
-        if ((park_req & AUDIOPUMP_PARK_MODE_MASK) == AUDIOPUMP_PARK_FADE
-            && !ctx->service_mode && ctx->fade != NULL && port->park_spin != NULL) {
-            if (ctx->holding) {
+        const bool hold_this = (park_req & AUDIOPUMP_PARK_MODE_MASK) == AUDIOPUMP_PARK_FADE
+            && !ctx->service_mode && ctx->fade != NULL && port->park_spin != NULL;
+        if (ctx->holding && (hold_this || !park_req)) {
+            if (hold_this) {
                 audiopump_hold(ctx, port, &out);
-                if (ctx->stop) {
-                    break;
-                }
-                continue;
+            } else {
+                audiopump_release_held(ctx, port, &out);
             }
-            hold_this = true;
-        } else if (park_req) {
+            if (ctx->csink_gone) {
+                error = 6;
+                break;
+            }
+            continue;
+        }
+        if (park_req && !hold_this) {
             // Nothing can clear park_req while this call holds the only
             // thread, so waiting here is a hang, not a park. Give the thread
             // back parked, count the park once however many service() calls
@@ -1484,10 +1489,6 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             // this was parked -- an unpark is not a promise that there is
             // room -- and pulling here would drop exactly the block the wait
             // above exists to keep.
-            continue;
-        }
-        if (ctx->holding) {
-            audiopump_release_held(ctx, port, &out);
             continue;
         }
         // Only finish output already in hand after the last allowed pull.

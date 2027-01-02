@@ -475,6 +475,7 @@ jobs:
                          "pump_probe.py park_control --fault resume_park" \
                          "pump_probe.py park_control --fault resume_converted" \
                          "pump_probe.py park_control --fault drop_last" \
+                         "pump_probe.py held_final --fault open_last" \
                          "route_probe.py ring --fault flip" \
                          "route_probe.py underrun --fault drop" \
                          "route_probe.py overrun --fault drop" \
