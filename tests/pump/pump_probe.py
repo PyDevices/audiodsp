@@ -1859,23 +1859,26 @@ def retarget_eof(_fault):
     return ok
 
 
-def fade_retarget_eof(_fault):
+def fade_retarget_eof(fault):
     """Fade out a one-shot's final block, then fade in its replacement."""
     old_level, new_level = 8000, -6000
 
+    ended = False
+
     def run(block, sink=None, ring=None):
+        nonlocal ended
         audiopump.spawn(_flat(old_level), 4, block, sink=sink, ring=ring, loop=False)
         audiopump.retarget(_flat(new_level), loop=False, fade=True)
-        _tail_service(block, lambda why: why == 3, limit=6)
+        ended = _tail_service(block, lambda why: why == 3 and fault != "no-end", limit=6)
 
     ramps = _ramp(old_level, BLOCK_FRAMES, False) + _ramp(new_level, BLOCK_FRAMES, True)
     want = bytes(array("h", [frame for frame in ramps for _ in range(CHANNELS)]))
 
     def check(got, path):
         new_frames = sum(frame < 0 for frame in _frames(got))
-        return say("fade_retarget_eof", bytes(got) == want,
-                   "%s, %d of %d bytes, %d frames from the new sample"
-                   % (path, len(got), len(want), new_frames))
+        return say("fade_retarget_eof", bytes(got) == want and ended,
+                   "%s, %d of %d bytes, %d frames from the new sample, ended=%s"
+                   % (path, len(got), len(want), new_frames, ended))
 
     if sys.implementation.name == "cpython":
         got = bytearray(len(want) * 2)
@@ -1935,7 +1938,7 @@ def retarget_room(_fault):
                % (room, large_bytes, dropped, drained, pulled, new_frames))
 
 
-def fade_retarget_null(_fault):
+def fade_retarget_null(fault):
     """Fade in a replacement when the one-shot ends with no final block."""
     try:
         import _pumpsink
@@ -1945,14 +1948,17 @@ def fade_retarget_null(_fault):
         return say("fade_retarget_null", True, "skipped: the pump has a thread here, so no service mode")
     old_level, new_level = 8000, -6000
 
+    ended = False
+
     def run(block):
+        nonlocal ended
         # Ending says DONE with no block on the pull after the old sample's
         # last one, the way audiopump.Decode ends a file.
         audiopump.spawn(_pumpsink.Ending(_flat(old_level)), 1 << 30, block,
                         sink="stub", loop=False)
         audiopump.service(1)
         audiopump.retarget(_flat(new_level), loop=False, fade=True)
-        _tail_service(block, lambda why: why == 3, limit=6)
+        ended = _tail_service(block, lambda why: why == 3 and fault != "no-end", limit=6)
 
     frames = [old_level] * BLOCK_FRAMES + _ramp(new_level, BLOCK_FRAMES, True)
     want = bytes(array("h", [frame for frame in frames for _ in range(CHANNELS)]))
@@ -1961,10 +1967,10 @@ def fade_retarget_null(_fault):
     for step in (block_bytes, block_bytes // 2):
         got, writes = _tail_capture(step, False, run)
         new_frames = sum(frame < 0 for frame in _frames(got))
-        ok = say("fade_retarget_null", bytes(got) == want,
+        ok = say("fade_retarget_null", bytes(got) == want and ended,
                  "%d-byte sink step, %d of %d bytes in %d writes, "
-                 "%d frames from the new sample"
-                 % (step, len(got), len(want), writes, new_frames)) and ok
+                 "%d frames from the new sample, ended=%s"
+                 % (step, len(got), len(want), writes, new_frames, ended)) and ok
     return ok
 
 
