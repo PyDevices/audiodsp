@@ -1,3 +1,15 @@
+## v0.7.1.dev7 (2027-01-02)
+
+- audiopump: stop wakes the pacing sleep; an upgraded park is honoured (#626)
+- audiopump: a fading retarget drops a plain retarget queued before it (#637)
+- audiopump: Vorbis decode waits out a gap in its input instead of failing (#627)
+- audiopump: retargets as the pump stops on an error or block limit raise (#624)
+- audiopump: a zero-byte write is not republished; oversized blocks refused (#625)
+- Clean build: the toolchain install stops after 10 minutes (#622)
+- Native modules: a stalled toolchain download retries, and a release missing its .mpy files fails (#621)
+- Release workflows: verification waits for PyPI's file list (#620)
+- Release workflows: verification waits for PyPI's index (#617)
+
 ## v0.7.1.dev6 (2027-01-02)
 
 - audiopump: retarget after a one-shot ends raises instead of not playing (#610)
