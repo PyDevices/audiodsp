@@ -2902,6 +2902,7 @@ static bool audiopump_c_retarget_fade(mp_obj_t sample, int loop,
     audiopump_settle_swap();
     // A replacement that was adopted may itself have played out by now.
     if (audiopump_ctx.ended && !audiopump_ctx.swap_done) {
+        MP_STATE_VM(audiopump_held)[AUDIOPUMP_HELD_NEXT] = MP_OBJ_NULL;
         audiopump_raise_over();
     }
     return audiopump_ctx.swap_done;

@@ -2078,6 +2078,44 @@ def _pumpsink_bytes():
     return _pumpsink.taken()[0]
 
 
+def _wait_thread(predicate):
+    start = _ticks_us()
+    while not predicate():
+        if _ticks_us() - start >= 1000000:
+            raise RuntimeError("pump did not reach the probe's boundary")
+
+
+def _fade_outcome(sample):
+    try:
+        return audiopump.retarget(sample, loop=False, fade=True, timeout_us=1500000)
+    except RuntimeError as err:
+        return err
+
+
+def threaded_fade_root(_fault):
+    """Release a fading retarget refused while waiting for the pump to end."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_fade_root", True, "skipped: this build has no _pumpsink test driver")
+    sink.enable_thread()
+    block = status()
+    ring = bytearray(BLOCK_FRAMES * CHANNELS * 4)
+    sink.hold_pull(1, True)
+    try:
+        audiopump.spawn(_flat(8000), 1, block, ring=ring, loop=False)
+        _wait_thread(sink.at_pull)
+        outcome = _fade_outcome(_flat(-6000))
+        rooted = sink.next_root()
+        assert audiopump.join(2000)
+    finally:
+        sink.hold_pull(0)
+        audiopump.shutdown()
+    error = read(block)[ERROR_AT]
+    return say("threaded_fade_root", isinstance(outcome, RuntimeError) and not rooted and error == 3,
+               "retarget %r, pending root=%s, error %d" % (outcome, rooted, error))
+
+
 CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
@@ -2087,7 +2125,7 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("retarget_room", retarget_room),
          ("fade_retarget_null", fade_retarget_null),
          ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
-         ("park", park))
+         ("park", park), ("threaded_fade_root", threaded_fade_root))
 
 
 def main():
