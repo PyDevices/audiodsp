@@ -2116,6 +2116,78 @@ def threaded_fade_root(_fault):
                "retarget %r, pending root=%s, error %d" % (outcome, rooted, error))
 
 
+def threaded_hard_end(_fault):
+    """A terminal pull refuses plain and fading replacements."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_hard_end", True, "skipped: this build has no _pumpsink test driver")
+    sink.enable_thread()
+    ok = True
+    for expected in (0, 1, 5):
+        old = _flat(8000)
+        if expected:
+            old = sink.Ending(old, expected)
+        block = status()
+        ring = bytearray(BLOCK_FRAMES * CHANNELS * 8)
+        sink.hold_pull(2 if expected else 1)
+        sink.hold_end(True)
+        try:
+            audiopump.spawn(old, 4 if expected else 1, block, ring=ring, loop=not expected)
+            _wait_thread(sink.at_pull)
+            try:
+                audiopump.retarget(_flat(-6000))
+                plain_refused = False
+            except RuntimeError:
+                plain_refused = True
+            sink.hold_pull(0)
+            _wait_thread(sink.end_held)
+            fade = _fade_outcome(_flat(-6000))
+            error = read(block)[ERROR_AT]
+            ok = say("threaded_hard_end",
+                     plain_refused and isinstance(fade, RuntimeError) and error == expected,
+                     "expected error %d, got %d, plain refused=%s, fade=%r"
+                     % (expected, error, plain_refused, fade)) and ok
+        finally:
+            sink.hold_pull(0)
+            sink.hold_end(False)
+            audiopump.shutdown()
+    return ok
+
+
+def threaded_fade_limit(_fault):
+    """A fade queued before the final pull cannot play its replacement."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("threaded_fade_limit", True, "skipped: this build has no _pumpsink test driver")
+    sink.enable_thread()
+    ok = True
+    for loop in (True, False):
+        block = status()
+        ring = bytearray(BLOCK_FRAMES * CHANNELS * 4)
+        sink.hold_pull(-1, True)
+        try:
+            audiopump.spawn(_flat(8000), 1, block, ring=ring, loop=loop)
+            _wait_thread(sink.at_pull)
+            fade = _fade_outcome(_flat(-6000))
+            rooted = sink.next_root()
+            _wait_thread(lambda: not read(block)[RUNNING_AT])
+            got = bytearray(len(ring))
+            taken = audiopump.drain(got)
+            error = read(block)[ERROR_AT]
+            expected = bytes(array("h", [8000] * (BLOCK_FRAMES * CHANNELS)))
+            ok = say("threaded_fade_limit",
+                     isinstance(fade, RuntimeError) and not rooted and got[:taken] == expected
+                     and error == (0 if loop else 3),
+                     "loop=%s, retarget %r, pending root=%s, error %d, %d of %d bytes"
+                     % (loop, fade, rooted, error, taken, len(expected))) and ok
+        finally:
+            sink.hold_pull(0)
+            audiopump.shutdown()
+    return ok
+
+
 CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("driver", driver), ("unpumpable", unpumpable), ("swap", swap),
          ("writes", writes), ("reads", reads), ("tear", tear), ("fade", fade),
@@ -2125,7 +2197,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("retarget_room", retarget_room),
          ("fade_retarget_null", fade_retarget_null),
          ("fade_retarget_limit", fade_retarget_limit), ("csink", csink), ("hotmem", hotmem),
-         ("park", park), ("threaded_fade_root", threaded_fade_root))
+         ("park", park), ("threaded_fade_root", threaded_fade_root),
+         ("threaded_hard_end", threaded_hard_end), ("threaded_fade_limit", threaded_fade_limit))
 
 
 def main():
