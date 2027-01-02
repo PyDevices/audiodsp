@@ -223,9 +223,9 @@ typedef struct {
     void (*worker_release)(void);
 
     // Optional. Called after requesting stop and before waiting for the pump.
-    // Unblock an in-flight write and make any write that starts after this
-    // hook returns return promptly. Keep writes unblocked until sink_close
-    // or teardown releases the sink.
+    // Unblock an in-flight write. A write that starts after the hook returns
+    // must return within its sink timeout. Keep this interruption in effect
+    // until sink_close or teardown releases the sink.
     void (*thread_unblock_sink)(void);
 } audiodsp_port_ops_t;
 

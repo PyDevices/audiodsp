@@ -134,10 +134,10 @@ they read zero on a port with no DMA to ask.
 `void (*thread_unblock_sink)(void)` is the optional last member of
 `audiodsp_port_ops_t`. During teardown of a spawned threaded pump, the
 engine requests stop, wakes the thread and calls the hook before waiting
-for thread exit. The hook must let an in-flight write return and make a
-write that starts after the hook returns finish promptly. A pump can
-pass its stop check before the hook runs and reach the sink afterward.
-Keep writes unblocked until `sink_close` or `teardown` releases the sink,
+for thread exit. The hook must unblock an in-flight write. A write that
+starts after the hook returns must finish within its sink timeout. A pump
+can pass its stop check before the hook runs and reach the sink afterward.
+Keep the interruption in effect until `sink_close` or `teardown` releases the sink,
 and keep any resources the pump still uses alive until the thread is
 released. The hook can run during a garbage collection finaliser and must
 return normally. Leave it NULL if the sink can return without a driver
