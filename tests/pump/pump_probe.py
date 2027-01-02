@@ -12,12 +12,13 @@ Cases: ``identity``, ``alloc``, ``storm``, ``driver``, ``unpumpable``,
 ``retarget_room``, ``fade_retarget_null``, ``fade_retarget_limit``, ``hotmem``,
 ``zero_write``, ``converted_retarget``, ``ring_capacity``,
 ``service_limit``, ``threaded_fade_release``,
-``park`` (all by default).
+``park``, ``park_control``, ``held_final`` (all by default).
 Faults: ``short`` and ``reuse`` (identity), ``alloc`` (alloc),
 ``stall`` (storm), ``unpumpable`` (unpumpable), ``unlocked`` (swap, writes),
 ``split`` (tear, graph), ``cut`` (fade), ``late`` and ``unqueued`` (graph),
 ``refused`` (table), ``drop`` (tail, service_limit), ``locked`` (reads), ``leak`` (hotmem),
-``kept`` (park), ``noretry`` (zero_write), ``fits`` (ring_capacity).
+``kept`` (park), ``resume_park``, ``resume_converted``, ``drop_last`` (park_control),
+``noretry`` (zero_write), ``fits`` (ring_capacity), ``open_last`` (held_final).
 Each one must make this exit non-zero; a probe whose failing mode is never
 run is not a gate.
 
@@ -157,6 +158,17 @@ What each case is for
     and the output went silent. Only a pump with a thread can time out, so
     a build without one skips it. ``--fault kept`` leaves a park standing
     after the timeout, and must fail.
+
+``park_control``    A fade request preserves an acknowledged boundary park
+    through a short timeout, a full ring and different conversion scratch
+    sizes. A bounded run still plays its final block, including when a direct
+    fading park holds it. ``resume_park`` and ``resume_converted`` release the
+    park early, and ``drop_last`` stops before the last block can play.
+
+``held_final``    An oversized final fade fills its ring and joins before any
+    drain. A C sink that closes on the final held block reports error 6
+    whether the park was acknowledged or withdrawn. ``open_last`` leaves
+    the sink open and must fail.
 """
 
 import gc
@@ -2233,6 +2245,181 @@ def park(fault):
     return ok
 
 
+def park_control(fault):
+    """Stop during pacing and upgrade parks that the pump already acknowledged."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("park_control", True, "skipped: needs the threaded test sink")
+    import time
+
+    def wait_for(condition, timeout_ms=1000):
+        start = time.ticks_ms()
+        while not condition():
+            if time.ticks_diff(time.ticks_ms(), start) >= timeout_ms:
+                return False
+            _sleep_us(1000)
+        return True
+
+    sink.enable_thread()
+    size = BLOCK_FRAMES * CHANNELS * 2
+    frames = RATE * 2
+    ring = bytearray(frames * CHANNELS * 2)
+    audiopump.spawn(_flat(8000, frames), 8, status(), ring=ring, pace=True, loop=True)
+    try:
+        assert wait_for(lambda: audiopump.now() == frames), "paced block never reached the ring"
+        _sleep_us(30000)
+        audiopump.stop()
+        stopped = audiopump.join(250)
+        ok = say("pace_stop", stopped, "joined within 250 ms: %s" % stopped)
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # An acknowledged park must survive a short fade request, even when
+    # trying to pull another block would stall and the ring is full.
+    ring = bytearray(4 * size)
+    ledger = status()
+    audiopump.spawn(_flat(8000), 100, ledger, ring=ring, loop=True)
+    try:
+        assert wait_for(lambda: read(ledger)[BLOCKS_AT] == 4)
+        assert audiopump.park(300000)
+        sink.delay_pull(150)
+        upgraded = audiopump.park(1000, fade=True)
+        if fault == "resume_park":
+            audiopump.unpark()
+        still_parked = sink.at_boundary()
+        assert audiopump.drain(bytearray(len(ring))) == len(ring)
+        advanced = wait_for(lambda: read(ledger)[BLOCKS_AT] > 4, timeout_ms=300)
+        pulled = read(ledger)[BLOCKS_AT]
+        ok = say("boundary_to_fade", upgraded and still_parked and not advanced,
+                 "1 ms request returned %s, boundary held: %s, blocks: 4 -> %d"
+                 % (upgraded, still_parked, pulled)) and ok
+    finally:
+        sink.delay_pull(0)
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # Both conversion buffers hold the same 12 KiB output block. Neither
+    # scratch size should affect an already acknowledged boundary park.
+    frames = 3072
+    source = audiocore.RawSample(bytearray(frames), sample_rate=RATE)
+    for scratch_size in (12288, 24576):
+        ledger = status()
+        sink.spawn_u8_mono(source, ledger, bytearray(scratch_size), True)
+        try:
+            assert audiopump.park(500000)
+            before = read(ledger)[BLOCKS_AT]
+            upgraded = audiopump.park(500000, fade=True)
+            if fault == "resume_converted":
+                audiopump.unpark()
+            advanced = wait_for(lambda: read(ledger)[BLOCKS_AT] > before, timeout_ms=200)
+            pulled = read(ledger)[BLOCKS_AT]
+            ok = say("boundary_to_fade_converted", upgraded and not advanced,
+                     "%d output bytes, %d scratch bytes, blocks: %d -> %d"
+                     % (sink.max_block(), scratch_size, before, pulled)) and ok
+        finally:
+            audiopump.stop()
+            audiopump.shutdown()
+
+    # Compare the two blocks byte for byte. The first fills the ring, so
+    # the boundary park is guaranteed to land before the last pull.
+    ring = bytearray(size)
+    piece = bytearray(size)
+    ledger = status()
+    audiopump.spawn(_flat(8000), 2, ledger, ring=ring, loop=True)
+    try:
+        assert wait_for(lambda: read(ledger)[BLOCKS_AT] == 1)
+        assert audiopump.park(300000)
+        upgraded = audiopump.park(300000, fade=True)
+        pulled = read(ledger)[BLOCKS_AT]
+        assert audiopump.drain(piece) == size
+        first = bytes(piece)
+        if fault == "drop_last":
+            audiopump.stop()
+        audiopump.unpark()
+        joined = audiopump.join(500)
+        last = audiopump.drain(piece)
+        ok = say("boundary_to_fade_last", upgraded and pulled == 1
+                 and joined and last == size and first == piece,
+                 "blocks while parked: %d, final bytes: %d of %d, joined: %s"
+                 % (pulled, last, size, joined)) and ok
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # A direct fade can hold the final pull, even when the source ends
+    # there too. Check the exact ramp and exercise both ways out of the park.
+    frames = BLOCK_FRAMES
+    size_mono = frames * 2
+    source = audiocore.RawSample(array("h", [8000] * frames), sample_rate=RATE)
+    for loop in (True, False):
+        capture = bytearray(2 * size_mono)
+        sink.arm(capture, len(capture))
+        sink.delay_write(1, 80)
+        audiopump.spawn(source, 2, status(), sink="stub", loop=True)
+        try:
+            assert wait_for(lambda: sink.taken()[1] > 0)
+            if not loop:
+                audiopump.retarget(source, loop=False)
+            parked = audiopump.park(300000, fade=True)
+            heard = wait_for(lambda: sink.taken()[0] == len(capture))
+            ramp = list(array("h", bytes(capture[size_mono:]))) == _ramp(8000, frames, False)
+            if loop:
+                audiopump.stop()
+            else:
+                audiopump.unpark()
+            joined = audiopump.join(250)
+            ok = say("fade_last", parked and heard and ramp and joined,
+                     "loop: %s, final ramp: %s, sink bytes: %d of %d, joined: %s"
+                     % (loop, ramp, sink.taken()[0], len(capture), joined)) and ok
+        finally:
+            audiopump.stop()
+            audiopump.shutdown()
+
+    # A block larger than the fade scratch (16 KiB) cannot be held there.
+    # Upgrading an acknowledged pause with a full ring must leave the graph
+    # parked. This thread cannot drain the ring until park() returns.
+    frames = 8192 + BLOCK_FRAMES
+    ring = bytearray(frames * CHANNELS * 2)
+    audiopump.spawn(_flat(8000, frames), 8, status(), ring=ring, loop=True)
+    try:
+        assert wait_for(lambda: audiopump.now() == frames)
+        assert audiopump.park(300000)
+        upgraded = audiopump.park(30000, fade=True)
+        piece = bytearray(len(ring))
+        assert audiopump.drain(piece) == len(ring)
+        first = bytes(piece)
+        advanced = wait_for(lambda: audiopump.now() > frames, timeout_ms=50)
+        audiopump.unpark()
+        resumed = wait_for(lambda: audiopump.now() == 2 * frames)
+        intact = resumed and audiopump.drain(piece) == len(ring) and first == piece
+        ok = say("boundary_to_fade_large", upgraded and not advanced and intact,
+                 "%d-byte block, upgrade acknowledged: %s, advanced while parked: %s, "
+                 "intact after unpark: %s" % (len(ring), upgraded, advanced, intact)) and ok
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # Finish the in-flight block before acknowledging a boundary park.
+    block = RATE // 10
+    capture = bytearray(block * 2 * 2)
+    sink.arm(capture, len(capture))
+    sample = audiocore.RawSample(array("h", [8000] * block), sample_rate=RATE)
+    audiopump.spawn(sample, 8, status(), sink="stub", loop=True)
+    try:
+        assert wait_for(lambda: sink.taken()[1] > 0)
+        assert sink.park_in_write(300000) and not sink.at_boundary()
+        upgraded = audiopump.park(500000)
+        got = sink.taken()[0]
+        good = upgraded and sink.at_boundary() and got == block * 2
+        return say("write_to_boundary", good, "upgrade acknowledged: %s after %d of %d bytes"
+                   % (upgraded, got, block * 2)) and ok
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+
 def _pumpsink_bytes():
     import _pumpsink
     return _pumpsink.taken()[0]
@@ -2244,6 +2431,76 @@ def _wait_thread(predicate):
     while not predicate():
         if time.ticks_diff(time.ticks_ms(), start) >= 1000:
             raise RuntimeError("pump did not reach the probe's boundary")
+
+
+def _park_final_pull(sink, withdraw):
+    # The pump waits at entry until park publishes its request and wakes it.
+    # To withdraw the request, hold the pump again after the pull until
+    # park times out, before the pump can acknowledge it.
+    _wait_thread(sink.at_pull)
+    sink.release_pull_on_wake(1 if withdraw else 0)
+    parked = audiopump.park(20000 if withdraw else 300000, fade=True)
+    if withdraw:
+        _wait_thread(sink.at_pull)
+        sink.hold_pull(0)
+    return parked
+
+
+def held_final(fault):
+    """Finish an already written fade and report a closed sink on a held one."""
+    try:
+        import _pumpsink as sink
+    except ImportError:
+        return say("held_final", True, "skipped: needs the threaded test sink")
+    sink.enable_thread()
+
+    frames = 4097
+    ring = bytearray(frames * CHANNELS * 2)
+    block = status()
+    sink.hold_pull(-1)
+    try:
+        audiopump.spawn(_flat(8000, frames), 1, block, ring=ring, loop=True)
+        parked = _park_final_pull(sink, True)
+        joined = audiopump.join(250)
+        waits = struct.unpack_from("<Q", block, RING_WAITS_AT * 8)[0]
+        piece = bytearray(len(ring))
+        taken = audiopump.drain(piece)
+        intact = taken == len(ring) and _frames(piece) == _ramp(8000, frames, False)
+        ok = say("held_final_ring", not parked and joined and waits == 0 and intact,
+                 "joined before drain within 250 ms: %s, ring waits: %d, %d of %d bytes, ramp: %s"
+                 % (joined, waits, taken, len(ring), intact))
+    finally:
+        sink.release_pull_on_wake(-1)
+        sink.hold_pull(0)
+        audiopump.stop()
+        audiopump.shutdown()
+
+    for withdraw in (False, True):
+        size = BLOCK_FRAMES * CHANNELS * 2
+        sink.arm(bytearray(size), size)
+        close_at = -1 if fault == "open_last" else 0
+        output = sink.c_sink(RATE, CHANNELS, 0, close_at)
+        block = status()
+        sink.hold_pull(-1)
+        try:
+            audiopump.spawn(_flat(8000), 1, block, sink=output, loop=True)
+            parked = _park_final_pull(sink, withdraw)
+            _wait_thread(lambda: sink.taken()[1] > 0)
+            if not withdraw:
+                audiopump.unpark()
+            joined = audiopump.join(250)
+            error = read(block)[ERROR_AT]
+            taken, writes = sink.taken()
+            good = parked == (not withdraw) and joined and error == 6 and taken == 0
+            ok = say("held_final_sink", good,
+                     "park acknowledged: %s, joined: %s, error: %d, %d bytes in %d writes"
+                     % (parked, joined, error, taken, writes)) and ok
+        finally:
+            sink.release_pull_on_wake(-1)
+            sink.hold_pull(0)
+            audiopump.stop()
+            audiopump.shutdown()
+    return ok
 
 
 def _fade_outcome(sample):
@@ -2513,7 +2770,8 @@ CASES = (("identity", identity), ("alloc", alloc), ("storm", storm),
          ("fade_retarget_null", fade_retarget_null),
          ("fade_retarget_limit", fade_retarget_limit), ("service_limit", service_limit),
          ("csink", csink), ("hotmem", hotmem),
-         ("park", park), ("threaded_fade_root", threaded_fade_root),
+         ("park", park), ("park_control", park_control), ("held_final", held_final),
+         ("threaded_fade_root", threaded_fade_root),
          ("threaded_hard_end", threaded_hard_end), ("threaded_fade_limit", threaded_fade_limit),
          ("threaded_fade_release", threaded_fade_release),
          ("threaded_retarget_loop", threaded_retarget_loop),

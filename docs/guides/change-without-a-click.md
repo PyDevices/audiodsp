@@ -39,6 +39,8 @@ first, the block goes out faded, the pump feeds the speaker silence for as
 long as the park lasts, and the first block after `unpark()` fades in. It
 needs a pump on a thread of its own and a ring, or a sink whose driver counts
 what it clocked; where nothing can say how full the queue is, it fades at once.
+If you already hold a boundary park, `park(fade=True)` returns True and
+leaves the pump at that boundary. The next block plays after `unpark()`.
 
 `fades()` says what happened since `spawn()`: `(fades, clean holds, silence
 bytes)`. The status block's digest is still the graph's own audio; only what
