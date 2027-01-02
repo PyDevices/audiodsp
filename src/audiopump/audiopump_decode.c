@@ -30,9 +30,9 @@
 // so the decoder's state is built there. Tremor's framing pool can still
 // refill from the driver's memory hooks as a stream goes on, and a chained
 // link allocates its own state, so those hooks have to be safe on the worker
-// (docs/how-it-works/pump-ports.md). A stream decodes only while the input holds `in_min` bytes (or has
-// ended), so the read callback is never left waiting for a byte; if the input
-// runs dry anyway, the stream ends with an error rather than hang.
+// (docs/how-it-works/pump-ports.md). The worker starts a packet when the ring
+// holds at least `in_min` bytes. If a page needs more, the decoder preserves
+// its place while the worker checks its other streams.
 
 #include <stdlib.h>
 #include <string.h>
@@ -92,7 +92,7 @@ struct audiopump_decode_stream {
     uint32_t in_w;              // interpreter writes, worker reads
     uint32_t in_r;              // worker writes, interpreter reads
     uint32_t in_end;            // interpreter writes
-    uint32_t underflow;         // worker: the input ran dry inside a packet
+    bool can_wait;             // headers have opened
     bool loop;
     uint32_t rewind;            // worker sets: parked at the end, to start over
 
@@ -173,10 +173,9 @@ static long decode_in_read(void *ctx, void *buf, size_t len) {
         }
         #endif
         if (n == 0) {
-            if (!ended) {
-                STORE_RLX(&s->underflow, 1);
-            }
-            return 0;
+            // Fault 13 reports EOF on a stale read of the input.
+            return AUDIOPUMP_DECODE_FAULT != 13 && !ended && s->can_wait
+                ? AUDIODSP_VORBIS_EAGAIN : 0;
         }
     }
     if (n > len) {
@@ -255,6 +254,7 @@ void audiopump_decode_input_end(audiopump_decode_stream_t *s) {
 
 int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
     uint32_t *channels) {
+    s->can_wait = false;
     int err = 0;
     s->dec = audiodsp_vorbis_open(&decode_io, s, &err);
     if (s->dec == NULL) {
@@ -270,6 +270,7 @@ int audiopump_decode_open(audiopump_decode_stream_t *s, uint32_t *rate,
         return AUDIOPUMP_DECODE_ECHANNELS;
     }
     s->frame = (uint32_t)audiodsp_vorbis_channels(s->dec) * 2;
+    s->can_wait = true;
     // Decode the first packet here. Tremor builds its synthesis state, and
     // the pool its framing draws from, on the first read; they should be
     // allocated on this thread, so the worker starts with them in place. What
@@ -318,7 +319,6 @@ void audiopump_decode_rewind(audiopump_decode_stream_t *s) {
     // input left by an earlier rewind attempt before seeking back again.
     STORE_RLX(&s->in_r, 0);
     STORE_RLX(&s->in_w, 0);
-    STORE_RLX(&s->underflow, 0);
     STORE_REL(&s->in_end, 0);
 }
 
@@ -560,6 +560,13 @@ static void decode_set(audiopump_decode_stream_t *s, uint32_t to) {
     STORE_REL(&s->state, to);
 }
 
+static void decode_starved(audiopump_decode_stream_t *s) {
+    if (!s->starving) {
+        s->starving = true;
+        STORE_RLX(&s->starved, s->starved + 1);
+    }
+}
+
 // One packet's worth of work for one stream. True when it moved.
 static bool decode_step(audiopump_decode_stream_t *s) {
     // A parked stream is the interpreter's: it is rewriting pend, pend_at, pcm,
@@ -594,13 +601,9 @@ static bool decode_step(audiopump_decode_stream_t *s) {
 
     const bool ended = LOAD_ACQ(&s->in_end) != 0;
     if (!ended && audiopump_decode_input_level(s) < s->in_min) {
-        if (!s->starving) {
-            s->starving = true;
-            STORE_RLX(&s->starved, s->starved + 1);
-        }
+        decode_starved(s);
         return false;
     }
-    s->starving = false;
 
     const uint32_t space = s->sink.space(s->sink.ctx);
     if (space < s->sink.block) {
@@ -622,6 +625,7 @@ static bool decode_step(audiopump_decode_stream_t *s) {
     }
     const audiodsp_port_ops_t *p = audiodsp_port();
     const uint64_t t0 = p->now_us != NULL ? p->now_us() : 0;
+    s->starving = false;
     const long got = audiodsp_vorbis_read(s->dec, s->pcm, frames);
     if (p->now_us != NULL) {
         const uint32_t us = (uint32_t)(p->now_us() - t0);
@@ -630,6 +634,10 @@ static bool decode_step(audiopump_decode_stream_t *s) {
         }
     }
 
+    if (got == AUDIODSP_VORBIS_EAGAIN) {
+        decode_starved(s);
+        return false;
+    }
     if (got > 0) {
         s->pend = (uint32_t)got * s->frame;
         s->pend_at = 0;
@@ -638,15 +646,10 @@ static bool decode_step(audiopump_decode_stream_t *s) {
         decode_flush(s);
         return true;
     }
-    // The end of the stream, or a decoder error, or an input that ran dry
-    // inside a packet: all three end it, and the last says so.
     if (got < 0) {
         STORE_RLX(&s->error, (int32_t)got);
-    } else if (LOAD_RLX(&s->underflow)) {
-        STORE_RLX(&s->error, AUDIODSP_VORBIS_EREAD);
-        STORE_RLX(&s->starved, s->starved + 1);
     }
-    if (s->loop && got == 0 && !LOAD_RLX(&s->underflow)) {
+    if (s->loop && got == 0) {
         // The decoder is the interpreter's again until it starts over; the
         // block in progress stays unfinished, to be filled by the next pass.
         STORE_REL(&s->rewind, 1);
