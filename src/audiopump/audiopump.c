@@ -2647,6 +2647,19 @@ static bool audiopump_c_park_fade(uint32_t timeout_us, bool fade, bool mid) {
         audiopump_fade_scratch(MP_OBJ_NULL);
     }
     const uint32_t previous = AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.park_req);
+    if (fade && (previous & AUDIOPUMP_PARK_MODE_MASK) == AUDIOPUMP_PARK_BOUNDARY
+        && AUDIOPUMP_LOAD_ACQ(&audiopump_ctx.park_ack) == previous) {
+        // Keep an acknowledged park in place if the next block cannot be
+        // held. An oversized fade would write before acknowledging, and a
+        // full ring may need this very caller to drain it. Read the sample
+        // itself because a parked retarget may have changed the next block.
+        audiodsp_pump_lock_acquire();
+        const audiosample_base_t *sample = MP_OBJ_TO_PTR(audiopump_ctx.sample);
+        const uint32_t max_length = audiopump_ctx.conv != NULL
+            ? audiopump_ctx.conv_len : sample->max_buffer_length;
+        fade = max_length != 0 && max_length <= audiopump_ctx.fade_len;
+        audiodsp_pump_lock_release();
+    }
     const uint32_t mode = fade ? AUDIOPUMP_PARK_FADE
         : mid ? AUDIOPUMP_PARK_IN_WRITE : AUDIOPUMP_PARK_BOUNDARY;
     audiopump_ctx.park_generation += AUDIOPUMP_PARK_GENERATION_STEP;
@@ -2708,7 +2721,7 @@ bool audiopump_c_park_in_write(uint32_t timeout_us) {
 // park(timeout_us=100000, *, fade=False). With fade=True it is a park with a
 // deadline: see audiopump_hold(). It returns once the pump is parked, which
 // with a fade is one block later, because the pump pulls the block it holds
-// first.
+// first. A boundary park stays in place if that block is too big to hold.
 static mp_obj_t audiopump_park(size_t n_args, const mp_obj_t *pos_args,
     mp_map_t *kw_args) {
     enum { ARG_timeout_us, ARG_fade };

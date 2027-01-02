@@ -2058,10 +2058,10 @@ def park_control(fault):
         return say("park_control", True, "skipped: needs the threaded test sink")
     import time
 
-    def wait_for(condition):
+    def wait_for(condition, timeout_ms=1000):
         start = time.ticks_ms()
         while not condition():
-            if time.ticks_diff(time.ticks_ms(), start) >= 1000:
+            if time.ticks_diff(time.ticks_ms(), start) >= timeout_ms:
                 return False
             _sleep_us(1000)
         return True
@@ -2099,6 +2099,27 @@ def park_control(fault):
                  % (upgraded, good)) and ok
         audiopump.stop()
         ok = say("stop_fade", audiopump.join(250), "stop released the fading park") and ok
+    finally:
+        audiopump.stop()
+        audiopump.shutdown()
+
+    # A block larger than the fade scratch (16 KiB) cannot be held there.
+    # Upgrading an acknowledged pause with a full ring must leave the graph
+    # parked. This thread cannot drain the ring until park() returns.
+    frames = 8192 + BLOCK_FRAMES
+    ring = bytearray(frames * CHANNELS * 2)
+    audiopump.spawn(_flat(8000, frames), 8, status(), ring=ring, loop=True)
+    try:
+        assert wait_for(lambda: audiopump.now() == frames)
+        assert audiopump.park(300000)
+        upgraded = audiopump.park(30000, fade=True)
+        assert audiopump.drain(bytearray(len(ring))) == len(ring)
+        advanced = wait_for(lambda: audiopump.now() > frames, timeout_ms=50)
+        ok = say("boundary_to_fade_large", upgraded and not advanced,
+                 "%d-byte block, upgrade acknowledged: %s, advanced while parked: %s"
+                 % (len(ring), upgraded, advanced)) and ok
+        audiopump.unpark()
+        assert wait_for(lambda: audiopump.now() >= 2 * frames)
     finally:
         audiopump.stop()
         audiopump.shutdown()
