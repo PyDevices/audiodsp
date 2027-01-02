@@ -109,9 +109,7 @@ static inline uint64_t AUDIODSP_HOT audiopump_now_us(void) {
     if (port->now_us != NULL) {
         return port->now_us();
     }
-    // 32 bits and wraps, on a port with no pump thread and nothing to pace.
-    // Deltas across the wrap are still right for anything shorter than the
-    // wrap; absolute wall time on such a port is not a number anybody reads.
+    // The HAL clock can wrap at 32 bits. Pacing compares it modulo 2^32.
     return (uint64_t)mp_hal_ticks_us();
 }
 
@@ -226,6 +224,8 @@ enum {
 // whose wake is lost -- or one whose park_spin is still the old yield -- costs
 // a bounded stall rather than a hung pump.
 #define AUDIOPUMP_RING_WAIT_US (20000)
+// Bound the time stop() waits for the pump to leave a precision sleep.
+#define AUDIOPUMP_PACE_SLICE_US (20000)
 // One wait for a starved ring in front of a sink with a lead: short, so the
 // first block after the ring refills goes out soon after.
 #define AUDIOPUMP_LEAD_WAIT_US (5000)
@@ -1692,19 +1692,31 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
             && port->sleep_us != NULL) {
             const uint64_t due = wall_start
                 + (uint64_t)ctx->frames * 1000000ULL / ctx->stream_rate;
-            uint64_t at = audiopump_now_us();
-            while (!ctx->stop && due > at) {
-                AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_PACE);
-                const uint64_t delay = due - at;
-                if (!ctx->service_mode && port->park_spin != NULL) {
-                    // stop() wakes this wait; other wakes keep the deadline.
-                    port->park_spin(delay < AUDIOPUMP_RING_WAIT_US
-                        ? (uint32_t)delay : AUDIOPUMP_RING_WAIT_US);
-                } else {
-                    port->sleep_us(delay < AUDIOPUMP_RING_WAIT_US || ctx->service_mode
-                        ? delay : AUDIOPUMP_RING_WAIT_US);
+            const bool hal_clock = port->now_us == NULL;
+            const uint64_t block_us = hal_clock
+                ? ((uint64_t)(length / ctx->frame_bytes) * 1000000ULL
+                    + ctx->stream_rate - 1) / ctx->stream_rate : 0;
+            while (!ctx->stop) {
+                const uint64_t at = audiopump_now_us();
+                uint64_t delay = due > at ? due - at : 0;
+                if (hal_clock) {
+                    // A wrapped deadline can still be ahead by the rest of
+                    // this block. A larger delta is stale, not a pace wait.
+                    delay = (uint32_t)(due - at);
+                    if (delay > block_us || delay > INT32_MAX) {
+                        break;
+                    }
                 }
-                at = audiopump_now_us();
+                if (!delay) {
+                    break;
+                }
+                AUDIODSP_PUMP_PHASE(AUDIODSP_PUMP_PHASE_PACE);
+                // park_spin may round to a scheduler tick. Keep the precise
+                // sleep and check stop() between slices on the pump thread.
+                if (!ctx->service_mode && delay > AUDIOPUMP_PACE_SLICE_US) {
+                    delay = AUDIOPUMP_PACE_SLICE_US;
+                }
+                port->sleep_us(delay);
             }
         }
 
