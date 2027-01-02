@@ -1,3 +1,16 @@
+## v0.7.1.dev6 (2027-01-02)
+
+- audiopump: retarget after a one-shot ends raises instead of not playing (#610)
+- Publish release packages: refuse a wrong ref before the gates (#616)
+- Release workflows: shared publishing-v42 and release verification (#611)
+- Gate: count other jobs named gate or evaluate (#607)
+- audiopump: a fading retarget plays when a one-shot ends with no last block (#606)
+- audiopump: a retarget to bigger blocks waits for ring room in service mode (#602)
+- Gate: decide from events and never hold a runner while other checks wait (#601)
+- audiopump: keep writing while the sink makes progress (#587) (#600)
+- audiopump: wait for the current park request to be acknowledged (#584) (#599)
+- audiopump: keep the rest of a service-mode write on pause (#585) (#598)
+
 ## v0.7.1.dev5 (2027-01-01)
 
 - audiopump: deinit of a held sample waits for the writer (#594)
