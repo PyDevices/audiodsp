@@ -32,7 +32,7 @@ jobs:
   # tag, and CHANGELOG.md has its section. The scope below already leaves the
   # suites out of one.
   release:
-    uses: PyDevices/.github/.github/workflows/reusable-release-pr-check.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-release-pr-check.yml@publishing-v43
 
   # What this change can reach (tools/ci_scope.py). A pull request is diffed
   # against its base and a push to main from the commit it moved from; a manual
