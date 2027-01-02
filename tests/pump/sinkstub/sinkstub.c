@@ -513,6 +513,12 @@ static bool pumpsink_c_never;
 static bool pumpsink_c_closed;
 static size_t pumpsink_c_close_at;
 
+static mp_obj_t pumpsink_close_c_sink(void) {
+    pumpsink_c_closed = true;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(pumpsink_close_c_sink_obj, pumpsink_close_c_sink);
+
 static int pumpsink_c_write(void *ctx, const uint8_t *data, size_t len) {
     (void)ctx;
     pumpsink_writes++;
@@ -703,6 +709,7 @@ static const mp_rom_map_elem_t pumpsink_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_worker), MP_ROM_PTR(&pumpsink_worker_obj) },
     { MP_ROM_QSTR(MP_QSTR_hooks), MP_ROM_PTR(&pumpsink_hooks_obj) },
     { MP_ROM_QSTR(MP_QSTR_c_sink), MP_ROM_PTR(&pumpsink_c_sink_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close_c_sink), MP_ROM_PTR(&pumpsink_close_c_sink_obj) },
     { MP_ROM_QSTR(MP_QSTR_space_cut), MP_ROM_PTR(&pumpsink_space_cut_obj) },
 };
 static MP_DEFINE_CONST_DICT(pumpsink_globals, pumpsink_globals_table);

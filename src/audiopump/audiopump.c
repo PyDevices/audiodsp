@@ -1298,6 +1298,10 @@ static int AUDIODSP_HOT audiopump_run_blocks(audiopump_ctx_t *ctx,
                 why = AUDIOPUMP_SERVICE_FULL;
                 break;
             }
+            if (ctx->csink_gone) {
+                error = 6;
+                break;
+            }
             if (ctx->tail.swap) {
                 ctx->tail.swap = false;
                 audiopump_swap_now(ctx);

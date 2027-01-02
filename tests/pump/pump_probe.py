@@ -1756,6 +1756,23 @@ def csink(fault):
              "%d frames, every one at half level" % len(frames) if halved else
              "%d bytes, first frame %s" % (taken, frames[:1])) and ok
 
+    # Take half of the final block, then close before the next service.
+    partial = _flat(8000)
+    step = BLOCK_FRAMES * CHANNELS
+    _pumpsink.arm(bytearray(step), step)
+    block = status()
+    audiopump.spawn(partial, 1, block, sink=_pumpsink.c_sink(RATE, CHANNELS), loop=False)
+    try:
+        first = audiopump.service(1) & 3
+        _pumpsink.close_c_sink()
+        done = audiopump.service(1) & 3
+        taken, _ = _pumpsink.taken()
+        error = read(block)[ERROR_AT]
+    finally:
+        audiopump.shutdown()
+    ok = say("csink: closes during EOF", first == 1 and done == 3 and taken == step and error == 6,
+             "%d bytes accepted, service %d then %d, error %d" % (taken, first, done, error)) and ok
+
     # The wrong format is refused, and the next spawn still works.
     got = bytearray(64)
     _pumpsink.arm(got, 4)
