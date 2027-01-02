@@ -609,7 +609,7 @@ static void case_endlater(void) {
 // land: the whole file is committed and the worker has drained it, so its next
 // read finds the ring empty. The end arrives while it lingers, and a worker
 // that took the empty read for a truncated stream would report an error.
-static void case_lateend(void) {
+static void case_lateend(bool wait_for_input) {
     sink_t *k;
     audiopump_decode_stream_t *s = make(16384, 1, false, &k, 1024, 1 << 18);
     uint32_t ch, rate;
@@ -621,6 +621,13 @@ static void case_lateend(void) {
     check(start(s, k, &ch, &rate) == 0, "the decoder opens");
     struct timespec t = { 0, 100000000 };
     nanosleep(&t, NULL);
+    if (wait_for_input) {
+        audiopump_decode_stats_t st;
+        audiopump_decode_stats(s, &st);
+        check(st.state == AUDIOPUMP_DECODE_RUN && st.input_starved == 1
+            && st.input_level == 0 && st.error == 0,
+            "a partial page stalls once with no error");
+    }
     push(s, k, data + cut, data_len - cut);
     audiopump_decode_input_end(s);
     check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "the stream reaches its end");
@@ -631,6 +638,74 @@ static void case_lateend(void) {
     free(direct(1, &len, &dch, &drate));
     printf("     error %d, decoded %" PRIu64 " of %zu\n", st.error, st.decoded_bytes, len);
     check(st.error == 0 && st.decoded_bytes == len, "whole, and without an underflow error");
+    check(audiopump_decode_stop(s), "and is stopped");
+    audiopump_decode_free(s);
+    audiopump_decode_shutdown();
+}
+
+// Give the second link its own serial, recomputing each page's Ogg CRC.
+static bool relabel_link(uint8_t *link, size_t len) {
+    for (size_t at = 0; at < len;) {
+        uint8_t *page = link + at;
+        if (len - at < 27 || memcmp(page, "OggS", 4) != 0 || len - at - 27 < page[26]) {
+            return false;
+        }
+        size_t size = 27 + page[26];
+        for (size_t i = 27; i < 27u + page[26]; i++) {
+            size += page[i];
+        }
+        if (size > len - at) {
+            return false;
+        }
+        page[14] ^= 1;
+        memset(page + 22, 0, 4);
+        uint32_t crc = 0;
+        for (size_t i = 0; i < size; i++) {
+            crc ^= (uint32_t)page[i] << 24;
+            for (int bit = 0; bit < 8; bit++) {
+                crc = (crc << 1) ^ ((crc >> 31) ? 0x04c11db7u : 0u);
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            page[22 + i] = (uint8_t)(crc >> (i * 8));
+        }
+        at += size;
+    }
+    return true;
+}
+
+static void case_chaingap(void) {
+    sink_t *k;
+    audiopump_decode_stream_t *s = make(32768, 1, false, &k, 1024, 1 << 18);
+    uint32_t ch, rate;
+    uint8_t *next = malloc(data_len);
+    memcpy(next, data, data_len);
+    if (!relabel_link(next, data_len)) {
+        check(false, "the chained fixture is valid Ogg");
+        exit(1);
+    }
+    got_len = 0;
+    push(s, NULL, data, data_len);
+    // Enough to start parsing the next link, short of its setup header.
+    push(s, NULL, next, 128);
+    check(start(s, k, &ch, &rate) == 0, "the chained decoder opens");
+    struct timespec t = { 0, 100000000 };
+    nanosleep(&t, NULL);
+    audiopump_decode_stats_t st;
+    audiopump_decode_stats(s, &st);
+    check(st.state == AUDIOPUMP_DECODE_RUN && st.input_starved == 1,
+        "the decoder waits inside the next link's headers");
+    push(s, k, next + 128, data_len - 128);
+    audiopump_decode_input_end(s);
+    check(wait_state(s, k, AUDIOPUMP_DECODE_DONE), "both links play out");
+    audiopump_decode_stats(s, &st);
+    size_t len;
+    uint8_t *want = direct(1, &len, &ch, &rate);
+    check(st.error == 0 && st.decoded_bytes == 2 * len && got_len >= 2 * len
+        && memcmp(got, want, len) == 0 && memcmp(got + len, want, len) == 0,
+        "both links match the uninterrupted PCM");
+    free(want);
+    free(next);
     check(audiopump_decode_stop(s), "and is stopped");
     audiopump_decode_free(s);
     audiopump_decode_shutdown();
@@ -815,7 +890,11 @@ int main(int argc, char **argv) {
     } else if (strcmp(c, "endlater") == 0) {
         case_endlater();
     } else if (strcmp(c, "lateend") == 0) {
-        case_lateend();
+        case_lateend(false);
+    } else if (strcmp(c, "midpage") == 0) {
+        case_lateend(true);
+    } else if (strcmp(c, "chaingap") == 0) {
+        case_chaingap();
     } else if (strcmp(c, "busy") == 0) {
         case_busy();
     } else if (strcmp(c, "stopfree") == 0) {

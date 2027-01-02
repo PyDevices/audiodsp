@@ -121,13 +121,9 @@ the constructor, on your thread, and a long file can ask the allocator for a
 small pool refill on the worker now and then, so a driver's memory hooks have
 to be callable from its worker.
 
-Keep `feed()` ahead of the worker. The worker starts a packet only with a few
-thousand bytes queued, and an Ogg page can be larger than that, so a `feed()`
-that comes late costs a gap only while the worker waits to start; if the input
-runs dry **inside** a packet the stream ends there for good, with
-`stats()[7]` (the error) set, and a `Decode` of a file that does not loop
-reports done. Pick `ahead` larger than the biggest page you expect and call
-`feed()` often.
+Call `feed()` often enough to keep audio flowing. If the compressed input
+runs dry, even partway through an Ogg page, the worker counts the shortage
+in `input_starved` and resumes when more bytes arrive.
 
 The constructor also reads the file's headers from the first `ahead` bytes. A
 file whose headers are bigger than that, with a large comment block or cover

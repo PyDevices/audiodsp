@@ -492,6 +492,7 @@ jobs:
                          "starved --fault fed" "unload --fault noshutdown" \
                          "unload --fault held" "surface --fault badcodec" \
                          "finish --fault forever" \
+                         "gap --fault norefills" \
                          "reentrant --fault inert" \
                          "surface --fault hooked"; do
             if (cd audiodsp && "../$MP" -X heapsize=64M tests/pump/decode_probe.py $planted > /dev/null); then

@@ -74,7 +74,7 @@ static long _get_data(OggVorbis_File *vf){
     if(!buffer)return OV_ENOMEM;
     bytes=(vf->callbacks.read_func)(buffer,1,CHUNKSIZE,vf->datasource);
     if(bytes>0)ogg_sync_wrote(vf->oy,bytes);
-    if(bytes==0 && errno)return -1;
+    if(bytes==0 && errno)return errno==EAGAIN?OV_EAGAIN:-1;
     return bytes;
   }else
     return 0;
@@ -127,7 +127,7 @@ static ogg_int64_t _get_next_page(OggVorbis_File *vf,ogg_page *og,
 	{
 	  long ret=_get_data(vf);
 	  if(ret==0)return OV_EOF;
-	  if(ret==OV_ENOMEM)return OV_ENOMEM;
+	  if(ret==OV_ENOMEM || ret==OV_EAGAIN)return ret;
 	  if(ret<0)return OV_EREAD;
 	}
       }else{
@@ -269,52 +269,65 @@ static int _fetch_headers(OggVorbis_File *vf,
 			  ogg_page *og_ptr){
   ogg_page og={0,0,0,0};
   ogg_packet op={0,0,0,0,0,0};
-  int i,ret;
-  
-  if(vf->ready_state>OPENED)_decode_clear(vf);
+  int i=0,ret;
+  int read_page=0;
 
-  if(!og_ptr){
-    ogg_int64_t llret=_get_next_page(vf,&og,CHUNKSIZE);
-    if(llret==OV_EREAD || llret==OV_ENOMEM)return llret;
-    if(llret<0)return OV_ENOTVORBIS;
-    og_ptr=&og;
+  if(vf->pending_headers){
+    i=vf->pending_headers-1;
+    vf->pending_headers=0;
+    read_page=1;
+    if(!og_ptr)og_ptr=&og;
+  }else{
+    if(vf->ready_state>OPENED)_decode_clear(vf);
+
+    if(!og_ptr){
+      ogg_int64_t llret=_get_next_page(vf,&og,CHUNKSIZE);
+      if(llret==OV_EREAD || llret==OV_ENOMEM)return llret;
+      if(llret<0)return OV_ENOTVORBIS;
+      og_ptr=&og;
+    }
+
+    ogg_stream_reset_serialno(vf->os,ogg_page_serialno(og_ptr));
+    if(serialno)*serialno=vf->os->serialno;
+
+    /* extract the initial header from the first page and verify Vorbis */
+    vorbis_info_init(vi);
+    vorbis_comment_init(vc);
   }
 
-  ogg_stream_reset_serialno(vf->os,ogg_page_serialno(og_ptr));
-  if(serialno)*serialno=vf->os->serialno;
-  
-  /* extract the initial header from the first page and verify that the
-     Ogg bitstream is in fact Vorbis data */
-  
-  vorbis_info_init(vi);
-  vorbis_comment_init(vc);
-  
-  i=0;
   while(i<3){
+    if(read_page){
+      ogg_int64_t next=_get_next_page(vf,og_ptr,CHUNKSIZE);
+      if(next==OV_EAGAIN){
+        /* Keep the new link's serial and parsed headers on retry. */
+        vf->pending_headers=i+1;
+        ogg_packet_release(&op);
+        ogg_page_release(&og);
+        return OV_EAGAIN;
+      }
+      if(next<0){
+        ret=next==OV_ENOMEM?OV_ENOMEM:OV_EBADHEADER;
+        goto bail_header;
+      }
+    }
     ogg_stream_pagein(vf->os,og_ptr);
     while(i<3){
       int result=ogg_stream_packetout(vf->os,&op);
       if(result==0)break;
       if(result==OGG_ENOMEM){
-	ret=OV_ENOMEM;
-	goto bail_header;
+        ret=OV_ENOMEM;
+        goto bail_header;
       }
       if(result==-1){
-	ret=OV_EBADHEADER;
-	goto bail_header;
+        ret=OV_EBADHEADER;
+        goto bail_header;
       }
       if((ret=vorbis_dsp_headerin(vi,vc,&op))){
-	goto bail_header;
+        goto bail_header;
       }
       i++;
     }
-    if(i<3){
-      ogg_int64_t next=_get_next_page(vf,og_ptr,CHUNKSIZE);
-      if(next<0){
-	ret=next==OV_ENOMEM?OV_ENOMEM:OV_EBADHEADER;
-	goto bail_header;
-      }
-    }
+    read_page=1;
   }
 
   ogg_packet_release(&op);
@@ -634,7 +647,7 @@ static int _fetch_and_process_packet(OggVorbis_File *vf,
       }
     }
 
-    if(vf->ready_state>=OPENED){
+    if(vf->ready_state>=OPENED && !vf->pending_headers){
       ogg_int64_t next;
       if(!readp){
 	ret=0;
@@ -642,7 +655,7 @@ static int _fetch_and_process_packet(OggVorbis_File *vf,
       }
       next=_get_next_page(vf,&og,-1);
       if(next<0){
-	ret=next==OV_ENOMEM?OV_ENOMEM:OV_EOF;
+	ret=(next==OV_ENOMEM || next==OV_EAGAIN)?(int)next:OV_EOF;
 	goto cleanup;
       }
 
@@ -700,7 +713,7 @@ static int _fetch_and_process_packet(OggVorbis_File *vf,
 	  if(!result)vf->current_link++;
 	}
 	if(result){
-	  if(result==OV_ENOMEM)ret=OV_ENOMEM;
+	  if(result==OV_ENOMEM || result==OV_EAGAIN)ret=result;
 	  goto cleanup;
 	}
       }

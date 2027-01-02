@@ -22,7 +22,7 @@ build() {
 }
 out=test; build || exit 1
 status=0
-for case in crc chain loop race restart eofrestart midrestart endlater stopfree starve slots stop alloc; do
+for case in crc chain loop race restart eofrestart midrestart endlater midpage chaingap stopfree starve slots stop alloc; do
     if ! timeout 60 "$work/test" "$case" "$fixture"; then
         echo "FAILED: $case" >&2; status=1
     fi

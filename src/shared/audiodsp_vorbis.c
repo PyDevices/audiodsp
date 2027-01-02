@@ -296,7 +296,7 @@ static size_t vorbis_cb_read(void *ptr, size_t size, size_t nmemb, void *ds) {
     long got = v->io->read(v->stream, ptr, want);
     if (got < 0) {
         // Tremor tells a failed read from the end of the stream by errno.
-        errno = EIO;
+        errno = got == AUDIODSP_VORBIS_EAGAIN ? EAGAIN : EIO;
         return 0;
     }
     return (size_t)got / (size ? size : 1);
@@ -325,6 +325,8 @@ static int vorbis_error(int ov) {
     switch (ov) {
         case OV_ENOMEM:
             return AUDIODSP_VORBIS_ENOMEM;
+        case OV_EAGAIN:
+            return AUDIODSP_VORBIS_EAGAIN;
         case OV_EREAD:
             return AUDIODSP_VORBIS_EREAD;
         case OV_ENOTVORBIS:
@@ -475,6 +477,8 @@ const char *audiodsp_vorbis_strerror(int error) {
     switch (error) {
         case 0:
             return "no error";
+        case AUDIODSP_VORBIS_EAGAIN:
+            return "the stream needs more input";
         case AUDIODSP_VORBIS_EREAD:
             return "reading the stream failed";
         case AUDIODSP_VORBIS_ENOTVORBIS:
